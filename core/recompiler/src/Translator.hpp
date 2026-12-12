@@ -23,7 +23,18 @@ struct TranslationOutput {
     TranslationReport report;
 };
 
+struct TranslatedFile {
+    std::string name;
+    std::string source;
+};
+
+struct SplitTranslation {
+    std::vector<TranslatedFile> files;
+    TranslationReport report;
+};
+
 TranslationOutput Translate(const ElfImage& image, const std::vector<ImageSymbol>& functions);
+SplitTranslation TranslateSplit(const ElfImage& image, const std::vector<ImageSymbol>& functions, std::size_t parts);
 
 }
 

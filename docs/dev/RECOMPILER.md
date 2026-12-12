@@ -13,6 +13,8 @@ x86-64 image ──► decode (Zydis) ──► one C++ function per guest funct
 3. **Emit C++.** Each guest function becomes `static void F_<address>(rx::GuestContext* ctx)`. Each instruction becomes a few lines of C++ that do exactly what the instruction does.
 4. **Compile** the C++ with clang `-O2`. The optimizer does most of the work that makes the result fast.
 
+`rx <input> -o <file.cpp>` writes one file. For a title, `rx <input> --output-dir <directory> --parts <count>` writes `Module.hpp` with every function's declaration, `Module.cpp` with `rx_module_base`, the lookup table and the registration, and `Part0000.cpp` onwards with the functions in address order, balanced by size so the parts compile in parallel. The functions have hidden visibility, so they link across the parts without being exported; a guest module is one library.
+
 ### The guest context
 
 `include/rx/GuestContext.hpp` holds the guest CPU's state per thread: the 16 general registers, `rip`, `rflags`, the `fs` and `gs` bases (thread-local storage), MXCSR, the x87 state and the 16 vector registers (32 bytes each, for AVX). The recompiled code and, later, the system libraries share this one definition, so a library can read a thread's registers or set its `fs` base without knowing how the code was produced.
@@ -29,7 +31,7 @@ Around a call, `rx` relies on the System V calling convention: it writes back ev
 
 A call or jump to a PLT stub (`jmp [rip + slot]`, with or without `endbr64`) becomes a dispatch through the GOT slot the stub reads, so imported functions are reached the way the loader bound them.
 
-A jump to another function's start becomes a tail call. A jump or call to an address that is not known when converting goes through `rx_lookup`, a sorted table of every translated function. Inside a function with an indirect jump (a `switch` compiled to a jump table) every instruction gets a label and the jump becomes a C++ `switch` on the target.
+A jump to another function's start becomes a tail call. A jump or call to an address that is not known when converting goes through `rx_lookup`, a sorted table of every translated function. Inside a function with an indirect jump (a `switch` compiled to a jump table) every instruction gets a label. Each indirect jump stores its target and goes to one `switch` at the end of the function, so a function with many jump tables carries the list of its labels once.
 
 ### Memory
 
@@ -118,17 +120,18 @@ Not modelled yet: the MXCSR rounding mode and its flush-to-zero and denormals-ar
 
 ### Dreaming Sarah
 
-The first title's executable is 7,538 functions and 706,897 instructions, which the unwind table covers except for 112 bytes before the entry point and the PLT at the end of the code segment. Every instruction has a translation, with 5,122 traps. It uses no x87, and like code compiled for the PS5's Zen 2 it uses the AVX (VEX) forms. The output is one file of 142 MB, which compiles in slices.
+The first title's executable is 7,538 functions and 706,897 instructions, which the unwind table covers except for 112 bytes before the entry point and the PLT at the end of the code segment. Every instruction has a translation, with 5,122 traps. It uses no x87, and like code compiled for the PS5's Zen 2 it uses the AVX (VEX) forms. Split into 32 parts it is 127 MB of C++, and every part compiles for ARM64 at `-O2`. Most parts take 17 to 40 seconds and about 300 MB; six parts with the largest functions take 1.5 to 8 minutes, and the slowest, with several functions of 200 to 800 KB of C++, takes 16 minutes and 1 GB. All 33 files take 30 minutes on two cores.
 
 ## Testing
 
 Three sets of C functions cover the translated instructions:
 
-- `tests/Functions.c`: arithmetic in every width, loops, signed and unsigned division, 128-bit products and sums, shifts, a `switch` compiled to a jump table, recursion, calls, comparisons, bit scans, arrays, structs, strings and a linked list;
+- `tests/Functions.c`: arithmetic in every width, loops, signed and unsigned division, 128-bit products and sums, shifts, a `switch` compiled to a jump table and a function with two of them, recursion, calls, comparisons, bit scans, arrays, structs, strings and a linked list;
 - `tests/Floats.c`: float and double arithmetic, every comparison including NaN, conversions both ways, `min` and `max` with NaN and signed zeros, square roots, polynomials and rounding;
 - `tests/Vectors.c`: loops that the compiler vectorizes (`-O3 -ftree-vectorize -msse4.2`) over floats, doubles and 8-, 16- and 32-bit integers, with saturation, averages, conversions, widening sums and reversed copies;
 - `tests/Bridges.c`, with the native side in `tests/BridgeHost.cpp`: the guest library calls functions of the test program through its PLT, with eight integer arguments, thirteen mixed integer and floating-point arguments, structs of every System V class by value and as results, a large struct through the hidden pointer, callbacks (an insertion sort calling a guest comparator, a callback with nine arguments, a callback that takes and returns structs), guest-to-host-to-guest-to-host nesting, host function pointers passed and returned, variadic calls with arguments in registers and on the stack, and a `va_list` built by the guest. Swapping two argument registers or dropping the return-address slot in the bridges makes the test fail;
 - `tests/Atomics.c`: every atomic builtin in every width, compare-and-swap that succeeds and fails, `cmpxchg16b`, fences, and inline assembly for the locked forms compilers rarely emit (`lock inc`, `neg`, `not`, `adc`, `sbb`, `xadd`, `bts`, `cmpxchg8b`, a split lock). `rx_atomic_threads` runs on four threads at once, natively and then recompiled, incrementing shared counters with locked instructions, compare-and-swap loops and a 128-bit compare-and-swap, and updating plain data under a spinlock released with an ordinary store. The final memory must match. With the atomics replaced by plain read-modify-write, the test fails at the first counter;
+- `rx_integer_split` runs the `tests/Functions.c` cases again from a translation split into three parts;
 - `tests/UnwindFunctions.cmake`: strips the section headers from the integer test library and checks that every function its symbol table lists is found again from the unwind table;
 - `tests/Avx.c`: the same kinds of loops vectorized for AVX2, plus functions written with intrinsics so that each cross-half permute, broadcast, insert, extract, variable shift, masked load and store, FMA form, F16C conversion and BMI instruction runs at least once.
 
@@ -147,5 +150,5 @@ All 62 functions match in every run with the test libraries built at each of `-O
 1. **Non-local control flow and guest threads**: `setjmp`/`longjmp`, user contexts, fibers and C++ exceptions through recompiled frames, guest TLS through `fsBase`, guest stacks of the size libkernel asks for, and bridges for the exports declared only in source files. libc and libkernel already work on the guest context ([IOS](IOS.md#where-the-port-stands)).
 2. **x87**: translate the x87 instructions that `long double` code uses, as `double`.
 3. **Faster calls**: pass the argument and return registers in host registers instead of through the context.
-4. **Split output and the game's loader**: write a title's translation as several files that compile in parallel and within a phone build's memory, and connect it to AnyPS5's loader for the title's data segments, relocations and imports.
+4. **The game's loader**: connect a title's translation to AnyPS5's loader for its data segments, relocations and imports.
 5. **The remaining vector gaps**, when a game needs them: gathers, MXCSR rounding modes and flush-to-zero, and the SSE4.2 string instructions.

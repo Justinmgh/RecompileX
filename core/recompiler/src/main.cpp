@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <exception>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -12,7 +13,7 @@
 namespace {
 
 int Usage() {
-    std::cerr << "usage: rx <input.elf> -o <output.cpp> [--function <name>]... [--report]\n";
+    std::cerr << "usage: rx <input.elf> (-o <output.cpp> | --output-dir <directory> --parts <count>) [--function <name>]... [--report]\n";
     return 2;
 }
 
@@ -22,17 +23,21 @@ int main(int argc, char** argv) {
     try {
         std::string input;
         std::string output;
+        std::string directory;
+        std::size_t parts = 0;
         std::vector<std::string> names;
         bool report = false;
         for (int index = 1; index < argc; ++index) {
             const std::string argument = argv[index];
             if (argument == "-o" && index + 1 < argc) output = argv[++index];
             else if (argument == "--function" && index + 1 < argc) names.push_back(argv[++index]);
+            else if (argument == "--output-dir" && index + 1 < argc) directory = argv[++index];
+            else if (argument == "--parts" && index + 1 < argc) parts = std::stoul(argv[++index]);
             else if (argument == "--report") report = true;
             else if (!argument.empty() && argument[0] != '-' && input.empty()) input = argument;
             else return Usage();
         }
-        if (input.empty() || output.empty()) return Usage();
+        if (input.empty() || output.empty() == directory.empty() || directory.empty() != (parts == 0)) return Usage();
 
         const auto image = rx::ElfImage::Load(input);
         std::vector<rx::ImageSymbol> functions;
@@ -50,15 +55,29 @@ int main(int argc, char** argv) {
             std::sort(functions.begin(), functions.end(), [](const rx::ImageSymbol& left, const rx::ImageSymbol& right) { return left.address < right.address; });
         }
 
-        const auto translation = rx::Translate(image, functions);
-        std::ofstream stream(output, std::ios::binary);
-        if (!stream) {
-            std::cerr << "rx: cannot write " << output << "\n";
-            return 1;
+        rx::TranslationReport summary;
+        if (directory.empty()) {
+            const auto translation = rx::Translate(image, functions);
+            std::ofstream stream(output, std::ios::binary);
+            if (!stream) {
+                std::cerr << "rx: cannot write " << output << "\n";
+                return 1;
+            }
+            stream << translation.source;
+            summary = translation.report;
+        } else {
+            const auto translation = rx::TranslateSplit(image, functions, parts);
+            std::filesystem::create_directories(directory);
+            for (const auto& file : translation.files) {
+                const auto path = std::filesystem::path(directory) / file.name;
+                std::ofstream stream(path, std::ios::binary);
+                if (!stream || !(stream << file.source)) {
+                    std::cerr << "rx: cannot write " << path.string() << "\n";
+                    return 1;
+                }
+            }
+            summary = translation.report;
         }
-        stream << translation.source;
-
-        const auto& summary = translation.report;
         std::cout << "rx: " << summary.functions << " functions, " << summary.instructions << " instructions, " << summary.unsupportedInstructions
                   << " without a translation, " << summary.traps << " traps\n";
         if (report) {

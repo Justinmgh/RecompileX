@@ -351,3 +351,30 @@ TEST uint64_t rx_byte_swaps(uint64_t a, uint64_t b, uint64_t c) {
     __asm__ volatile("cpuid" : "+a"(leaf1), "=b"(ebx), "+c"(ecx), "=d"(edx));
     return loadedWide ^ ((uint64_t)loadedNarrow << 13) ^ (loadedHalf * 31) ^ storedWide ^ ((uint64_t)storedNarrow << 29) ^ ((uint64_t)storedHalf << 47) ^ ((uint64_t)((ecx >> 22) & 1) << 63);
 }
+
+TEST uint64_t rx_two_switches(uint64_t a, uint64_t b, uint64_t c) {
+    uint64_t value = c;
+    for (int round = 0; round < 6; ++round) {
+        switch ((a >> round) & 7) {
+        case 0: value = value * 3 + b; break;
+        case 1: value ^= value >> 7; break;
+        case 2: value += 0x9E3779B97F4A7C15ull; break;
+        case 3: value = (value << 13) | (value >> 51); break;
+        case 4: value -= b ^ c; break;
+        case 5: value *= 0xBF58476D1CE4E5B9ull; break;
+        case 6: value = ~value + round; break;
+        default: value ^= a; break;
+        }
+        switch ((b >> round) & 7) {
+        case 0: value += 17; break;
+        case 1: value = value * 5 - a; break;
+        case 2: value ^= 0x94D049BB133111EBull; break;
+        case 3: value = (value >> 3) | (value << 61); break;
+        case 4: value += c * round; break;
+        case 5: value -= value >> 11; break;
+        case 6: value ^= b << round; break;
+        default: value = value * 7 + 1; break;
+        }
+    }
+    return value;
+}

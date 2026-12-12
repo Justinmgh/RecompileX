@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstdio>
 #include <format>
 #include <optional>
 #include <set>
@@ -136,10 +137,10 @@ public:
     FunctionEmitter(const ElfImage& image, const std::set<std::uint64_t>& starts, const ImageSymbol& function, TranslationReport& report)
         : image_(image), starts_(starts), function_(function), report_(report) {}
 
-    std::string Emit() {
+    std::string Emit(const char* linkage = "static ") {
         Decode();
         Analyze();
-        out_ << "static void " << FunctionName(function_.address) << "(rx::GuestContext* ctx) {\n";
+        out_ << linkage << "void " << FunctionName(function_.address) << "(rx::GuestContext* ctx) {\n";
         for (int index = 0; index < 16; ++index) {
             if (usedGpr_ & (1u << index)) out_ << std::format("    std::uint64_t r{0} = ctx->gpr[{0}];\n", index);
             if (usedVector_ & (1u << index)) out_ << std::format("    rx::V128 v{0} = rx::ContextVector(ctx, {0});\n", index);
@@ -147,6 +148,10 @@ public:
         }
         out_ << "    rx::Flags flags;\n";
         out_ << "    static_cast<void>(flags);\n";
+        const bool indirect = std::any_of(instructions_.begin(), instructions_.end(), [](const Decoded& decoded) {
+            return decoded.instruction.mnemonic == ZYDIS_MNEMONIC_JMP && decoded.Op(0).type != ZYDIS_OPERAND_TYPE_IMMEDIATE;
+        });
+        if (indirect) out_ << "    std::uint64_t rx_jump_target = 0;\n    std::uint64_t rx_jump_source = 0;\n";
         for (const auto& decoded : instructions_) {
             if (labels_.contains(decoded.address)) out_ << LabelName(decoded.address) << ":;\n";
             EmitInstruction(decoded);
@@ -158,6 +163,13 @@ public:
             Line(std::format("{}rx::Unimplemented(ctx, rx_module_base + {}, \"undecodable bytes\");", SyncOut(), Literal(undecodable_)));
         } else if (instructions_.empty() || !IsTerminator(instructions_.back())) {
             EmitTransfer(end, end);
+        }
+        if (indirect) {
+            out_ << "rx_indirect:;\n";
+            Line("switch (rx_jump_target - rx_module_base) {");
+            for (const std::uint64_t label : labels_) Line(std::format("case {}: goto {};", Literal(label), LabelName(label)));
+            Line(std::format("default: {}rx::Dispatch(ctx, rx_jump_source, rx_jump_target); return;", SyncOut()));
+            Line("}");
         }
         out_ << "}\n\n";
         return out_.str();
@@ -450,11 +462,9 @@ private:
             EmitTransfer(decoded.address, target);
             return;
         }
-        Line(std::format("const std::uint64_t target = {};", Read(operand, 64)));
-        Line("switch (target - rx_module_base) {");
-        for (const std::uint64_t label : labels_) Line(std::format("case {}: goto {};", Literal(label), LabelName(label)));
-        Line(std::format("default: {}rx::Dispatch(ctx, {}, target); return;", SyncOut(), Address(decoded)));
-        Line("}");
+        Line(std::format("rx_jump_target = {};", Read(operand, 64)));
+        Line(std::format("rx_jump_source = {};", Address(decoded)));
+        Line("goto rx_indirect;");
     }
 
     void EmitVectorMove(const Decoded& decoded) {
@@ -1769,22 +1779,12 @@ private:
 
 }
 
-TranslationOutput Translate(const ElfImage& image, const std::vector<ImageSymbol>& functions) {
-    TranslationOutput output;
-    std::set<std::uint64_t> starts;
-    for (const auto& function : functions) starts.insert(function.address);
+namespace {
+
+std::string LookupSource(const std::vector<ImageSymbol>& functions, const std::string& qualifier) {
     std::ostringstream source;
-    source << "#include \"rx/Vector.hpp\"\n\n";
-    source << "extern \"C\" std::uint64_t rx_module_base = 0;\n\n";
-    for (const auto& function : functions) source << "static void " << FunctionName(function.address) << "(rx::GuestContext* ctx);\n";
-    source << "\n";
-    for (const auto& function : functions) {
-        FunctionEmitter emitter(image, starts, function, output.report);
-        source << emitter.Emit();
-        ++output.report.functions;
-    }
     source << "static const rx::FunctionEntry rx_functions[] = {\n";
-    for (const auto& function : functions) source << "    {" << Literal(function.address) << ", " << FunctionName(function.address) << "},\n";
+    for (const auto& function : functions) source << "    {" << Literal(function.address) << ", " << qualifier << FunctionName(function.address) << "},\n";
     source << "};\n\n";
     source << "extern \"C\" rx::GuestFunction rx_lookup(std::uint64_t address) {\n";
     source << "    const std::uint64_t offset = address - rx_module_base;\n";
@@ -1799,6 +1799,87 @@ TranslationOutput Translate(const ElfImage& image, const std::vector<ImageSymbol
     source << "    return nullptr;\n";
     source << "}\n\n";
     source << "static const bool rx_module_registered = (rx::RegisterGuestModule(&rx_lookup, &rx_module_base), true);\n";
+    return source.str();
+}
+
+std::string PartName(std::size_t index) {
+    char name[32];
+    std::snprintf(name, sizeof(name), "Part%04zu.cpp", index);
+    return name;
+}
+
+}
+
+SplitTranslation TranslateSplit(const ElfImage& image, const std::vector<ImageSymbol>& functions, std::size_t parts) {
+    if (parts == 0) throw std::runtime_error("a split translation needs at least one part");
+    SplitTranslation output;
+    std::set<std::uint64_t> starts;
+    for (const auto& function : functions) starts.insert(function.address);
+    std::vector<std::string> definitions;
+    definitions.reserve(functions.size());
+    std::size_t total = 0;
+    for (const auto& function : functions) {
+        FunctionEmitter emitter(image, starts, function, output.report);
+        definitions.push_back(emitter.Emit(""));
+        total += definitions.back().size();
+        ++output.report.functions;
+    }
+
+    std::ostringstream header;
+    header << "#pragma once\n\n#include \"rx/Vector.hpp\"\n\n";
+    header << "extern \"C\" std::uint64_t rx_module_base;\n\n";
+    header << "#pragma GCC visibility push(hidden)\n";
+    header << "namespace rx_guest {\n\n";
+    for (const auto& function : functions) header << "void " << FunctionName(function.address) << "(rx::GuestContext* ctx);\n";
+    header << "\n}\n";
+    header << "#pragma GCC visibility pop\n";
+    output.files.push_back({"Module.hpp", header.str()});
+
+    std::ostringstream module;
+    module << "#include \"Module.hpp\"\n\n";
+    module << "extern \"C\" std::uint64_t rx_module_base = 0;\n\n";
+    module << LookupSource(functions, "rx_guest::");
+    output.files.push_back({"Module.cpp", module.str()});
+
+    std::vector<std::ostringstream> sources(parts);
+    for (auto& source : sources) source << "#include \"Module.hpp\"\n\nnamespace rx_guest {\n\n";
+    std::size_t part = 0;
+    std::size_t inPart = 0;
+    std::size_t remaining = total;
+    std::size_t budget = total / parts;
+    for (auto& definition : definitions) {
+        if (inPart != 0 && inPart + definition.size() / 2 > budget && part + 1 < parts) {
+            ++part;
+            inPart = 0;
+            budget = remaining / (parts - part);
+        }
+        sources[part] << definition;
+        inPart += definition.size();
+        remaining -= definition.size();
+        std::string().swap(definition);
+    }
+    for (std::size_t index = 0; index < parts; ++index) {
+        sources[index] << "}\n";
+        output.files.push_back({PartName(index), sources[index].str()});
+    }
+    return output;
+}
+
+TranslationOutput Translate(const ElfImage& image, const std::vector<ImageSymbol>& functions) {
+    TranslationOutput output;
+    std::set<std::uint64_t> starts;
+    for (const auto& function : functions) starts.insert(function.address);
+    std::ostringstream source;
+    source << "#include \"rx/Vector.hpp\"\n\n";
+    source << "extern \"C\" std::uint64_t rx_module_base = 0;\n\n";
+    for (const auto& function : functions) source << "static void " << FunctionName(function.address) << "(rx::GuestContext* ctx);\n";
+    source << "\n";
+    for (const auto& function : functions) {
+        FunctionEmitter emitter(image, starts, function, output.report);
+        source << emitter.Emit();
+        ++output.report.functions;
+    }
+    source << LookupSource(functions, "");
     output.source = source.str();
     return output;
 }

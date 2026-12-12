@@ -42,17 +42,35 @@ if(rxStandalone)
 endif()
 
 function(rx_differential_test name source)
-    cmake_parse_arguments(PARSE_ARGV 2 test "" "HOST" "OPTIONS;CASES")
+    cmake_parse_arguments(PARSE_ARGV 2 test "" "HOST;PARTS" "OPTIONS;CASES")
     add_library(rx_${name}_functions SHARED tests/${source})
     target_compile_options(rx_${name}_functions PRIVATE -fno-inline -fno-semantic-interposition -fno-tree-loop-distribute-patterns -fno-builtin
         -fno-stack-protector -fcf-protection=none -fno-omit-frame-pointer ${test_OPTIONS})
-    set(generated ${CMAKE_CURRENT_BINARY_DIR}/Recompiled_${name}.cpp)
-    add_custom_command(
-        OUTPUT ${generated}
-        COMMAND rx $<TARGET_FILE:rx_${name}_functions> -o ${generated} --report
-        DEPENDS rx rx_${name}_functions
-        COMMENT "Recompiling the x86-64 ${name} test functions"
-        VERBATIM)
+    if(test_PARTS)
+        set(directory ${CMAKE_CURRENT_BINARY_DIR}/Recompiled_${name})
+        set(generated ${directory}/Module.cpp)
+        math(EXPR last "${test_PARTS} - 1")
+        foreach(index RANGE ${last})
+            string(LENGTH "${index}" digits)
+            math(EXPR padding "4 - ${digits}")
+            string(REPEAT "0" ${padding} zeros)
+            list(APPEND generated ${directory}/Part${zeros}${index}.cpp)
+        endforeach()
+        add_custom_command(
+            OUTPUT ${generated} ${directory}/Module.hpp
+            COMMAND rx $<TARGET_FILE:rx_${name}_functions> --output-dir ${directory} --parts ${test_PARTS} --report
+            DEPENDS rx rx_${name}_functions
+            COMMENT "Recompiling the x86-64 ${name} test functions into ${test_PARTS} parts"
+            VERBATIM)
+    else()
+        set(generated ${CMAKE_CURRENT_BINARY_DIR}/Recompiled_${name}.cpp)
+        add_custom_command(
+            OUTPUT ${generated}
+            COMMAND rx $<TARGET_FILE:rx_${name}_functions> -o ${generated} --report
+            DEPENDS rx rx_${name}_functions
+            COMMENT "Recompiling the x86-64 ${name} test functions"
+            VERBATIM)
+    endif()
     add_executable(rx_${name}_differential tests/Differential.cpp ${generated})
     if(test_HOST)
         target_sources(rx_${name}_differential PRIVATE tests/${test_HOST})
@@ -76,7 +94,12 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_PROCESSOR MATCHES
     rx_differential_test(integer Functions.c
         OPTIONS -O2 -fno-tree-vectorize
         CASES rx_arithmetic rx_mixed_widths rx_loop_sum rx_gcd rx_signed_division rx_wide_multiply rx_shifts rx_switch rx_fibonacci rx_calls
-            rx_compare rx_bits rx_array_sum:bytes rx_records:bytes rx_string_length:bytes rx_linked_list:pointers rx_struct_copy:bytes rx_carry_chain rx_double_shift rx_strings:bytes rx_struct_copies:bytes rx_cpu_state rx_byte_swaps)
+            rx_compare rx_bits rx_array_sum:bytes rx_records:bytes rx_string_length:bytes rx_linked_list:pointers rx_struct_copy:bytes rx_carry_chain rx_double_shift rx_strings:bytes rx_struct_copies:bytes rx_cpu_state rx_byte_swaps rx_two_switches)
+    rx_differential_test(integer_split Functions.c
+        PARTS 3
+        OPTIONS -O2 -fno-tree-vectorize
+        CASES rx_arithmetic rx_mixed_widths rx_loop_sum rx_gcd rx_signed_division rx_wide_multiply rx_shifts rx_switch rx_fibonacci rx_calls
+            rx_compare rx_bits rx_array_sum:bytes rx_records:bytes rx_string_length:bytes rx_linked_list:pointers rx_struct_copy:bytes rx_carry_chain rx_double_shift rx_strings:bytes rx_struct_copies:bytes rx_cpu_state rx_byte_swaps rx_two_switches)
     rx_differential_test(float Floats.c
         OPTIONS -O2 -fno-tree-vectorize -fno-math-errno -msse4.1
         CASES rx_f_arithmetic rx_f_compare rx_f_convert rx_f_min_max rx_f_sqrt_abs rx_f_polynomial rx_f_round rx_f_mixed)
