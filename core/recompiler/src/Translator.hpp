@@ -14,6 +14,7 @@ struct TranslationReport {
     std::size_t functions = 0;
     std::size_t instructions = 0;
     std::size_t unsupportedInstructions = 0;
+    std::size_t traps = 0;
     std::map<std::string, std::size_t> unsupported;
 };
 

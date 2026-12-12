@@ -327,3 +327,27 @@ TEST uint64_t rx_cpu_state(uint64_t a, uint64_t b, uint64_t c) {
     const uint64_t second = ((uint64_t)high << 32) | low;
     return (uint64_t)read ^ ((uint64_t)controlRead << 32) ^ (vendorOk << 50) ^ (sse2 << 51) ^ ((uint64_t)(second >= first) << 52);
 }
+
+TEST uint64_t rx_byte_swaps(uint64_t a, uint64_t b, uint64_t c) {
+    uint64_t wide = a ^ (b << 7);
+    uint32_t narrow = (uint32_t)(b * 2654435761u);
+    uint16_t half = (uint16_t)(c * 40503u);
+    uint64_t loadedWide;
+    uint32_t loadedNarrow;
+    uint64_t loadedHalf = c | 0xA5A5A5A5A5A50000ull;
+    __asm__ volatile("movbe %1, %0" : "=r"(loadedWide) : "m"(wide));
+    __asm__ volatile("movbe %1, %0" : "=r"(loadedNarrow) : "m"(narrow));
+    __asm__ volatile("movbe %1, %w0" : "+r"(loadedHalf) : "m"(half));
+    uint64_t storedWide;
+    uint32_t storedNarrow;
+    uint16_t storedHalf;
+    __asm__ volatile("movbe %1, %0" : "=m"(storedWide) : "r"(a + c));
+    __asm__ volatile("movbe %1, %0" : "=m"(storedNarrow) : "r"((uint32_t)(a - b)));
+    __asm__ volatile("movbe %w1, %0" : "=m"(storedHalf) : "r"(b));
+    uint32_t leaf1 = 1;
+    uint32_t ebx;
+    uint32_t ecx = 0;
+    uint32_t edx;
+    __asm__ volatile("cpuid" : "+a"(leaf1), "=b"(ebx), "+c"(ecx), "=d"(edx));
+    return loadedWide ^ ((uint64_t)loadedNarrow << 13) ^ (loadedHalf * 31) ^ storedWide ^ ((uint64_t)storedNarrow << 29) ^ ((uint64_t)storedHalf << 47) ^ ((uint64_t)((ecx >> 22) & 1) << 63);
+}

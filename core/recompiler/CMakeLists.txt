@@ -67,10 +67,16 @@ endfunction()
 
 if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND UNIX AND NOT APPLE)
     find_package(Threads REQUIRED)
+    find_program(RX_OBJCOPY NAMES llvm-objcopy objcopy)
+    if(RX_OBJCOPY)
+        add_test(NAME rx_unwind_functions COMMAND ${CMAKE_COMMAND} -DRX=$<TARGET_FILE:rx> -DOBJCOPY=${RX_OBJCOPY}
+            -DLIBRARY=$<TARGET_FILE:rx_integer_functions> -DWORK=${CMAKE_CURRENT_BINARY_DIR}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/UnwindFunctions.cmake)
+    endif()
     rx_differential_test(integer Functions.c
         OPTIONS -O2 -fno-tree-vectorize
         CASES rx_arithmetic rx_mixed_widths rx_loop_sum rx_gcd rx_signed_division rx_wide_multiply rx_shifts rx_switch rx_fibonacci rx_calls
-            rx_compare rx_bits rx_array_sum:bytes rx_records:bytes rx_string_length:bytes rx_linked_list:pointers rx_struct_copy:bytes rx_carry_chain rx_double_shift rx_strings:bytes rx_struct_copies:bytes rx_cpu_state)
+            rx_compare rx_bits rx_array_sum:bytes rx_records:bytes rx_string_length:bytes rx_linked_list:pointers rx_struct_copy:bytes rx_carry_chain rx_double_shift rx_strings:bytes rx_struct_copies:bytes rx_cpu_state rx_byte_swaps)
     rx_differential_test(float Floats.c
         OPTIONS -O2 -fno-tree-vectorize -fno-math-errno -msse4.1
         CASES rx_f_arithmetic rx_f_compare rx_f_convert rx_f_min_max rx_f_sqrt_abs rx_f_polynomial rx_f_round rx_f_mixed)

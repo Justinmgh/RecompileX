@@ -23,6 +23,10 @@ void Unimplemented(GuestContext* context, std::uint64_t address, const char* ins
     Stop(context, "unimplemented instruction", address, 0);
 }
 
+void Trap(GuestContext* context, std::uint64_t address) {
+    Stop(context, "trap instruction", address, 0);
+}
+
 void DivideError(GuestContext* context, std::uint64_t address) {
     Stop(context, "divide error", address, 0);
 }

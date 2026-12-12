@@ -33,6 +33,8 @@ public:
     std::optional<ImageSymbol> FunctionNamed(const std::string& name) const;
 
 private:
+    std::vector<ImageSymbol> UnwindFunctions(std::uint64_t header) const;
+
     std::uint64_t base_ = 0;
     std::vector<std::uint8_t> memory_;
     std::vector<ImageSegment> segments_;

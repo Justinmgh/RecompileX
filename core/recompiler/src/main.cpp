@@ -60,7 +60,7 @@ int main(int argc, char** argv) {
 
         const auto& summary = translation.report;
         std::cout << "rx: " << summary.functions << " functions, " << summary.instructions << " instructions, " << summary.unsupportedInstructions
-                  << " without a translation\n";
+                  << " without a translation, " << summary.traps << " traps\n";
         if (report) {
             std::vector<std::pair<std::string, std::size_t>> missing(summary.unsupported.begin(), summary.unsupported.end());
             std::sort(missing.begin(), missing.end(), [](const auto& left, const auto& right) { return left.second > right.second; });

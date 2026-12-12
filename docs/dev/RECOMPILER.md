@@ -8,7 +8,7 @@
 x86-64 image ──► decode (Zydis) ──► one C++ function per guest function ──► clang for arm64 ──► part of the iOS app
 ```
 
-1. **Find the functions.** For now `rx` reads them from the ELF symbol table. Relinked PS5 games will add the `.eh_frame` function table and the call targets found while decoding.
+1. **Find the functions.** `rx` reads them from the ELF symbol table. A shipped PS5 executable has none, so when there is no symbol table `rx` reads the function table that `PT_GNU_EH_FRAME` points to (`.eh_frame_hdr` and the FDE of each entry) and names each function `sub_<address>`. A SELF taken from a title is first unwrapped with `tools/unwrap_self.py`, which only accepts decrypted containers.
 2. **Decode** every instruction with [Zydis](https://github.com/zyantific/zydis) (`3rdparty/zydis`, v4.1.1).
 3. **Emit C++.** Each guest function becomes `static void F_<address>(rx::GuestContext* ctx)`. Each instruction becomes a few lines of C++ that do exactly what the instruction does.
 4. **Compile** the C++ with clang `-O2`. The optimizer does most of the work that makes the result fast.
@@ -86,7 +86,7 @@ Built with `-mcpu=apple-a12` or newer, the iOS target for iOS 18, clang turns al
 
 ### What is translated so far
 
-Integer moves (`mov`, `movzx`, `movsx`, `movsxd`, `lea`, `xchg`, `bswap`, `cbw` … `cqo`), arithmetic and logic with their flags (`add`, `adc`, `sub`, `sbb`, `cmp`, `and`, `or`, `xor`, `test`, `not`, `neg`, `inc`, `dec`), shifts and rotates, all multiplies and divides (a divide by zero raises the guest's divide error instead of returning ARM's 0), `shld`, `shrd`, `clc`, `stc`, `cmc`, the string instructions (`movs`, `stos`, `lods`, `cmps`, `scas` in every width, with `rep`, `repe` and `repne`; an overlapping forward copy is done element by element as on the CPU, any other copy with `memmove`), `push`, `pop`, `leave`, `call`, `ret`, `jmp`, every `jcc`, `setcc` and `cmovcc`, `bt`, `bts`, `btr`, `btc`, `bsf`, `bsr`, `tzcnt`, `lzcnt` and `popcnt`.
+Integer moves (`mov`, `movzx`, `movsx`, `movsxd`, `lea`, `xchg`, `bswap`, `movbe`, `cbw` … `cqo`), arithmetic and logic with their flags (`add`, `adc`, `sub`, `sbb`, `cmp`, `and`, `or`, `xor`, `test`, `not`, `neg`, `inc`, `dec`), shifts and rotates, all multiplies and divides (a divide by zero raises the guest's divide error instead of returning ARM's 0), `shld`, `shrd`, `clc`, `stc`, `cmc`, the string instructions (`movs`, `stos`, `lods`, `cmps`, `scas` in every width, with `rep`, `repe` and `repne`; an overlapping forward copy is done element by element as on the CPU, any other copy with `memmove`), `push`, `pop`, `leave`, `call`, `ret`, `jmp`, every `jcc`, `setcc` and `cmovcc`, `bt`, `bts`, `btr`, `btc`, `bsf`, `bsr`, `tzcnt`, `lzcnt` and `popcnt`.
 
 SSE through SSE4.2 in its legacy (non-VEX) encoding, with the helpers in `include/rx/Vector.hpp`:
 
@@ -114,6 +114,12 @@ Anything else becomes a call to `rx::Unimplemented`, which stops with the instru
 
 Not modelled yet: the MXCSR rounding mode and its flush-to-zero and denormals-are-zero bits (everything runs round-to-nearest), floating-point exception flags, and the exact results of `rcpps`, `rcpss`, `rsqrtps` and `rsqrtss`. These four are approximations whose last bits differ between CPU models; `rx` returns the exact reciprocal for now. Code that refines them with a Newton step can end one bit away from the console's result.
 
+`ud2`, `int3` and `hlt` stop the guest with a trap (`rx::Trap`). The report counts them apart from the instructions without a translation, since a compiler emits `ud2` for code it knows is unreachable.
+
+### Dreaming Sarah
+
+The first title's executable is 7,538 functions and 706,897 instructions, which the unwind table covers except for 112 bytes before the entry point and the PLT at the end of the code segment. Every instruction has a translation, with 5,122 traps. It uses no x87, and like code compiled for the PS5's Zen 2 it uses the AVX (VEX) forms. The output is one file of 142 MB, which compiles in slices.
+
 ## Testing
 
 Three sets of C functions cover the translated instructions:
@@ -123,6 +129,7 @@ Three sets of C functions cover the translated instructions:
 - `tests/Vectors.c`: loops that the compiler vectorizes (`-O3 -ftree-vectorize -msse4.2`) over floats, doubles and 8-, 16- and 32-bit integers, with saturation, averages, conversions, widening sums and reversed copies;
 - `tests/Bridges.c`, with the native side in `tests/BridgeHost.cpp`: the guest library calls functions of the test program through its PLT, with eight integer arguments, thirteen mixed integer and floating-point arguments, structs of every System V class by value and as results, a large struct through the hidden pointer, callbacks (an insertion sort calling a guest comparator, a callback with nine arguments, a callback that takes and returns structs), guest-to-host-to-guest-to-host nesting, host function pointers passed and returned, variadic calls with arguments in registers and on the stack, and a `va_list` built by the guest. Swapping two argument registers or dropping the return-address slot in the bridges makes the test fail;
 - `tests/Atomics.c`: every atomic builtin in every width, compare-and-swap that succeeds and fails, `cmpxchg16b`, fences, and inline assembly for the locked forms compilers rarely emit (`lock inc`, `neg`, `not`, `adc`, `sbb`, `xadd`, `bts`, `cmpxchg8b`, a split lock). `rx_atomic_threads` runs on four threads at once, natively and then recompiled, incrementing shared counters with locked instructions, compare-and-swap loops and a 128-bit compare-and-swap, and updating plain data under a spinlock released with an ordinary store. The final memory must match. With the atomics replaced by plain read-modify-write, the test fails at the first counter;
+- `tests/UnwindFunctions.cmake`: strips the section headers from the integer test library and checks that every function its symbol table lists is found again from the unwind table;
 - `tests/Avx.c`: the same kinds of loops vectorized for AVX2, plus functions written with intrinsics so that each cross-half permute, broadcast, insert, extract, variable shift, masked load and store, FMA form, F16C conversion and BMI instruction runs at least once.
 
 The test builds each set as an x86-64 shared library, recompiles that library with `rx`, then runs each function both natively and recompiled with the same 400 inputs (random values and edge cases such as 0, -1 and the smallest signed values) and compares the results, the memory each one changed, `rsp` and the callee-saved registers. The harness takes the functions to run on its command line; a `:bytes`, `:floats` or `:pointers` suffix gives the function a buffer filled with random bytes or floats, `:threads` runs it on four threads sharing one zeroed buffer, and `--require=avx2,fma,f16c,bmi2` skips the test (exit code 77, which CTest reports as skipped) on a CPU without those features. It needs an x86-64 Linux machine, where the native run is possible:
@@ -140,5 +147,5 @@ All 62 functions match in every run with the test libraries built at each of `-O
 1. **Non-local control flow and guest threads**: `setjmp`/`longjmp`, user contexts, fibers and C++ exceptions through recompiled frames, guest TLS through `fsBase`, guest stacks of the size libkernel asks for, and bridges for the exports declared only in source files. libc and libkernel already work on the guest context ([IOS](IOS.md#where-the-port-stands)).
 2. **x87**: translate the x87 instructions that `long double` code uses, as `double`.
 3. **Faster calls**: pass the argument and return registers in host registers instead of through the context.
-4. **Relinked PS5 executables as input**: the relinker's output in place of a test ELF, functions from `.eh_frame`, and a report of what Dreaming Sarah needs.
+4. **Split output and the game's loader**: write a title's translation as several files that compile in parallel and within a phone build's memory, and connect it to AnyPS5's loader for the title's data segments, relocations and imports.
 5. **The remaining vector gaps**, when a game needs them: gathers, MXCSR rounding modes and flush-to-zero, and the SSE4.2 string instructions.

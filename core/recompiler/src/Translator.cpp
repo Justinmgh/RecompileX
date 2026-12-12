@@ -929,6 +929,9 @@ private:
         case ZYDIS_MNEMONIC_BSWAP:
             Line(Write(op0, width, std::format("__builtin_bswap{}({})", width, Read(op0, width))));
             return;
+        case ZYDIS_MNEMONIC_MOVBE:
+            Line(Write(op0, width, std::format("__builtin_bswap{}({})", width, Read(decoded.Op(1), width))));
+            return;
         case ZYDIS_MNEMONIC_CBW: Line("r0 = (r0 & ~0xFFFFull) | static_cast<std::uint16_t>(static_cast<std::int16_t>(static_cast<std::int8_t>(r0)));"); return;
         case ZYDIS_MNEMONIC_CWDE: Line("r0 = static_cast<std::uint32_t>(static_cast<std::int32_t>(static_cast<std::int16_t>(r0)));"); return;
         case ZYDIS_MNEMONIC_CDQE: Line("r0 = static_cast<std::uint64_t>(static_cast<std::int64_t>(static_cast<std::int32_t>(r0)));"); return;
@@ -995,7 +998,8 @@ private:
         case ZYDIS_MNEMONIC_UD2:
         case ZYDIS_MNEMONIC_INT3:
         case ZYDIS_MNEMONIC_HLT:
-            Unsupported(decoded, "trap");
+            ++report_.traps;
+            Line(std::format("{}rx::Trap(ctx, {});", SyncOut(), Address(decoded)));
             return;
         default:
             if (!EmitVector(decoded)) Unsupported(decoded);
