@@ -54,6 +54,8 @@ Most of the code is portable C++ and should build as it is. The failures fall in
 
 ### Where the port stands
 
+All 414 libraries build for iOS ARM64 and are NID-patched, with no failed steps, on the `ios-libs` workflow's macOS runner.
+
 libc and libkernel no longer depend on running on an x86-64 CPU, and neither do `libSceLibcInternal`, `libSceFiber`, `libSceAudio3d` and `libSceAudioPropagation`:
 
 - The guest's MXCSR, x87 control word and flags are read and written through `GuestCpu.hpp`, which on ARM64 goes to the calling thread's recompiler context.
