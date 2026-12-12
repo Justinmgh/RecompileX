@@ -655,6 +655,12 @@ target_link_libraries(libSceAgcDriver PRIVATE
 if(WIN32)
     target_link_libraries(libSceAgcDriver PRIVATE pdh)
 endif()
+if(APPLE)
+    target_link_options(libSceAgcDriver PRIVATE
+        LINKER:-u,_SDL_GetClipboardText
+        LINKER:-u,_SDL_HasClipboardText
+        LINKER:-u,_SDL_SetClipboardText)
+endif()
 set(APS5_AGC_PROFILE "" CACHE STRING "Profile-guided build of the AGC driver: generate or use")
 if(APS5_AGC_PROFILE STREQUAL "generate")
     foreach(agcProfileTarget libSceAgcDriver shader_recompiler_agc_driver)
