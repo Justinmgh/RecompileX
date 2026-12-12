@@ -1,5 +1,591 @@
 #include "prx/libc/include/general/AsmMacros.hpp"
 
+#if defined(__aarch64__)
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("JSRemoteInspectorDisableAutoStart")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector15RemoteInspector13startDisabledEv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("WKAccessibilityEnableEnhancedAccessibility")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore13AXObjectCache37setEnhancedUserInterfaceAccessibilityEb") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("WKContextGetApplicationCacheManager")
+        "b " APS5_ASM_SYMBOL("WKWebsiteDataStoreGetDefaultDataStore") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("WKContextGetKeyValueStorageManager")
+        "b " APS5_ASM_SYMBOL("WKWebsiteDataStoreGetDefaultDataStore") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("WKContextGetResourceCacheManager")
+        "b " APS5_ASM_SYMBOL("WKWebsiteDataStoreGetDefaultDataStore") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("WKContextGetWebsiteDataStore")
+        "b " APS5_ASM_SYMBOL("WKWebsiteDataStoreGetDefaultDataStore") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("WKUserMediaPermissionRequestAudioDeviceUIDs")
+        "b " APS5_ASM_SYMBOL("WKMutableArrayCreate") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("WKUserMediaPermissionRequestVideoDeviceUIDs")
+        "b " APS5_ASM_SYMBOL("WKMutableArrayCreate") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3JSC11createErrorEPNS_14JSGlobalObjectENS_9ErrorTypeERKN3WTF6StringE")
+        "b " APS5_ASM_SYMBOL("_ZN3JSC11createErrorEPNS_14JSGlobalObjectENS_22ErrorTypeWithExtensionERKN3WTF6StringE") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3JSC12HeapCellTypeD0Ev")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3JSC17DeferredWorkTimerD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN3JSC17DeferredWorkTimerD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3JSC18GCActivityCallbackD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN3JSC14JSRunLoopTimerD1Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3JSC19HeapSnapshotBuilderdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3JSC19HeapSnapshotBuilderdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3JSC19HeapSnapshotBuildernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3JSC19HeapSnapshotBuildernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3JSC22EdenGCActivityCallbackD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN3JSC14JSRunLoopTimerD1Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3JSC22EdenGCActivityCallbackD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN3JSC14JSRunLoopTimerD1Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3JSC22FullGCActivityCallbackD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN3JSC14JSRunLoopTimerD1Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3JSC22FullGCActivityCallbackD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN3JSC14JSRunLoopTimerD1Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3JSC32JSDestructibleObjectHeapCellTypeD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN3JSC12HeapCellTypeD1Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3JSC32JSDestructibleObjectHeapCellTypeD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN3JSC12HeapCellTypeD1Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3JSC4Yarr17RegularExpressiondaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3JSC4Yarr17RegularExpressiondlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3JSC4Yarr17RegularExpressionnaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3JSC4Yarr17RegularExpressionnwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3JSC6JSLock12DropAllLocksC1ERNS_2VME")
+        "b " APS5_ASM_SYMBOL("_ZN3JSC6JSLock12DropAllLocksC1EPNS_2VME") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3JSC6JSLock12DropAllLocksC2ERNS_2VME")
+        "b " APS5_ASM_SYMBOL("_ZN3JSC6JSLock12DropAllLocksC1EPNS_2VME") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3WTF9BitVector13OutOfLineBits7destroyEPS1_")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3WTF9MediaTimedaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3WTF9MediaTimedlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3WTF9MediaTimenaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN3WTF9MediaTimenwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore11EventRegionC1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore6RegionC2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore11EventRegionC2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore6RegionC2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore11MediaPlayerdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore11MediaPlayerdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore11MediaPlayernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore11MediaPlayernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore12ISOWebVTTCueD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore12ISOWebVTTCueD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore13MIMETypeCacheD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore13MIMETypeCacheD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore13MIMETypeCachedaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore13MIMETypeCachedlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore13MIMETypeCachenaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore13MIMETypeCachenwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore14SocketProviderD0Ev")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore14StaticNodeListdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore14StaticNodeListdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore14StaticNodeListnaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore14StaticNodeListnwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore15AsyncFileStreamdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore15AsyncFileStreamdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore15AsyncFileStreamnaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore15AsyncFileStreamnwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore16BlobRegistryImpldaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore16BlobRegistryImpldlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore16BlobRegistryImplnaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore16BlobRegistryImplnwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore16HTMLMediaElement15clearMediaCacheERKN3WTF6StringENS1_8WallTimeE")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore11MediaPlayer15clearMediaCacheERKN3WTF6StringENS1_8WallTimeE") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore16TrackPrivateBasedaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore16TrackPrivateBasedlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore16TrackPrivateBasenaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore16TrackPrivateBasenwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore17NowPlayingManagerdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore17NowPlayingManagerdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore17NowPlayingManagernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore17NowPlayingManagernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore17PageConsoleClientdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore17PageConsoleClientdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore17PageConsoleClientnaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore17PageConsoleClientnwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore18CustomHeaderFieldsD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore18CustomHeaderFieldsD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore18PlatformTimeRangesdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore18PlatformTimeRangesdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore18PlatformTimeRangesnaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore18PlatformTimeRangesnwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore18PrewarmInformationdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore18PrewarmInformationdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore18PrewarmInformationnaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore18PrewarmInformationnwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore18TextureMapperLayerdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore18TextureMapperLayerdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore18TextureMapperLayernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore18TextureMapperLayernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore21MediaRecorderProviderD0Ev")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore21MediaRecorderProviderdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore21MediaRecorderProviderdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore21MediaRecorderProvidernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore21MediaRecorderProvidernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore22DefaultFilterOperationD0Ev")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore22EmptyFrameLoaderClientD0Ev")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore26ISOProtectionSchemeInfoBoxD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore26ISOProtectionSchemeInfoBoxD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore28InspectorFrontendClientLocal8SettingsD0Ev")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore28InspectorFrontendClientLocal8SettingsdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore28InspectorFrontendClientLocal8SettingsdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore28InspectorFrontendClientLocal8SettingsnaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore28InspectorFrontendClientLocal8SettingsnwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore30InspectorInstrumentationWebKit16interceptRequestERNS_14ResourceLoaderEON3WTF8FunctionIFvRKNS_15ResourceRequestEEEE")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore30InspectorInstrumentationWebKit24interceptRequestInternalERNS_14ResourceLoaderEON3WTF8FunctionIFvRKNS_15ResourceRequestEEEE") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore30InvertLightnessFilterOperationD0Ev")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore31BasicColorMatrixFilterOperationD0Ev")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore36ISOProtectionSystemSpecificHeaderBoxC1ERKS0_")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore36ISOProtectionSystemSpecificHeaderBoxC2ERKS0_") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore37BasicComponentTransferFilterOperationD0Ev")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore5Image12supportsTypeERKN3WTF6StringE")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore16MIMETypeRegistry24isSupportedImageMIMETypeERKN3WTF6StringE") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore6Path2DdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore6Path2DdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore6Path2DnaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore6Path2DnwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector14ConsoleMessagedaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector14ConsoleMessagedlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector14ConsoleMessagenaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector14ConsoleMessagenwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector14InspectorAgentdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector14InspectorAgentdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector14InspectorAgentnwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector15RemoteInspectorD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector15RemoteInspectorD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector17BackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector17BackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector18InspectorHeapAgentdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector18InspectorHeapAgentdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector18InspectorHeapAgentnaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector18InspectorHeapAgentnwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector19InspectorAuditAgentdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector19InspectorAuditAgentdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector19InspectorAuditAgentnaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector19InspectorAuditAgentnwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector20CSSBackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector20CSSBackendDispatcherD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector20DOMBackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector20DOMBackendDispatcherD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector20InjectedScriptModuleD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector18InjectedScriptBaseD1Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector20InjectedScriptModuleD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector18InjectedScriptBaseD1Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector20InspectorTargetAgentdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector20InspectorTargetAgentdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector20InspectorTargetAgentnaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector20InspectorTargetAgentnwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21CSSFrontendDispatcherdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21CSSFrontendDispatcherdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21CSSFrontendDispatchernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21CSSFrontendDispatchernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21DOMFrontendDispatcherdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21DOMFrontendDispatcherdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21DOMFrontendDispatchernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21DOMFrontendDispatchernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21HeapBackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21HeapBackendDispatcherD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21InjectedScriptManagerdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21InjectedScriptManagerdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21InjectedScriptManagernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21InjectedScriptManagernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21InspectorConsoleAgentdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21InspectorConsoleAgentdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21InspectorConsoleAgentnaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21InspectorConsoleAgentnwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21InspectorRuntimeAgentdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21InspectorRuntimeAgentdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21InspectorRuntimeAgentnaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21InspectorRuntimeAgentnwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21PageBackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector21PageBackendDispatcherD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector22AuditBackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector22AuditBackendDispatcherD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector22HeapFrontendDispatcherdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector22HeapFrontendDispatcherdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector22HeapFrontendDispatchernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector22HeapFrontendDispatchernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector22InspectorDebuggerAgentdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector22InspectorDebuggerAgentdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector22InspectorDebuggerAgentnwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector22PageFrontendDispatcherdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector22PageFrontendDispatcherdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector22PageFrontendDispatchernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector22PageFrontendDispatchernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector22RemoteInspectionTargetD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector24RemoteControllableTargetD1Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector23CanvasBackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector23CanvasBackendDispatcherD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector23TargetBackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector23TargetBackendDispatcherD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector23WorkerBackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector23WorkerBackendDispatcherD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector24BrowserBackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector24BrowserBackendDispatcherD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector24CanvasFrontendDispatcherdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector24CanvasFrontendDispatcherdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector24CanvasFrontendDispatchernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector24CanvasFrontendDispatchernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector24ConsoleBackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector24ConsoleBackendDispatcherD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector24NetworkBackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector24NetworkBackendDispatcherD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector24RuntimeBackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector24RuntimeBackendDispatcherD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector24TargetFrontendDispatcherdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector24TargetFrontendDispatcherdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector24TargetFrontendDispatchernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector24TargetFrontendDispatchernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector24WorkerFrontendDispatcherdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector24WorkerFrontendDispatcherdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector24WorkerFrontendDispatchernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector24WorkerFrontendDispatchernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector25BrowserFrontendDispatcherdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector25BrowserFrontendDispatcherdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector25BrowserFrontendDispatchernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector25BrowserFrontendDispatchernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector25ConsoleFrontendDispatcherdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector25ConsoleFrontendDispatcherdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector25ConsoleFrontendDispatchernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector25ConsoleFrontendDispatchernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector25DatabaseBackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector25DatabaseBackendDispatcherD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector25DebuggerBackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector25DebuggerBackendDispatcherD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector25NetworkFrontendDispatcherdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector25NetworkFrontendDispatcherdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector25NetworkFrontendDispatchernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector25NetworkFrontendDispatchernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector25RuntimeFrontendDispatcherdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector25RuntimeFrontendDispatcherdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector25RuntimeFrontendDispatchernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector25RuntimeFrontendDispatchernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector25TimelineBackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector25TimelineBackendDispatcherD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector26AnimationBackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector26AnimationBackendDispatcherD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector26DatabaseFrontendDispatcherdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector26DatabaseFrontendDispatcherdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector26DatabaseFrontendDispatchernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector26DatabaseFrontendDispatchernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector26DebuggerFrontendDispatcherdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector26DebuggerFrontendDispatcherdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector26DebuggerFrontendDispatchernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector26DebuggerFrontendDispatchernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector26InspectorBackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector26InspectorBackendDispatcherD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector26LayerTreeBackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector26LayerTreeBackendDispatcherD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector26TimelineFrontendDispatcherdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector26TimelineFrontendDispatcherdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector26TimelineFrontendDispatchernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector26TimelineFrontendDispatchernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector27AnimationFrontendDispatcherdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector27AnimationFrontendDispatcherdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector27AnimationFrontendDispatchernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector27AnimationFrontendDispatchernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector27DOMStorageBackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector27DOMStorageBackendDispatcherD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector27InspectorFrontendDispatcherdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector27InspectorFrontendDispatcherdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector27InspectorFrontendDispatchernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector27InspectorFrontendDispatchernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector27LayerTreeFrontendDispatcherdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector27LayerTreeFrontendDispatcherdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector27LayerTreeFrontendDispatchernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector27LayerTreeFrontendDispatchernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector28DOMDebuggerBackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector28DOMDebuggerBackendDispatcherD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector28DOMStorageFrontendDispatcherdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector28DOMStorageFrontendDispatcherdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector28DOMStorageFrontendDispatchernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector28DOMStorageFrontendDispatchernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector28InspectorScriptProfilerAgentdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector28InspectorScriptProfilerAgentdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector28InspectorScriptProfilerAgentnaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector28InspectorScriptProfilerAgentnwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector31ScriptProfilerBackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector31ScriptProfilerBackendDispatcherD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector32ScriptProfilerFrontendDispatcherdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector32ScriptProfilerFrontendDispatcherdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector32ScriptProfilerFrontendDispatchernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector32ScriptProfilerFrontendDispatchernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector33ApplicationCacheBackendDispatcherD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector33ApplicationCacheBackendDispatcherD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN9Inspector29SupplementalBackendDispatcherD2Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector34ApplicationCacheFrontendDispatcherdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector34ApplicationCacheFrontendDispatcherdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector34ApplicationCacheFrontendDispatchernaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN9Inspector34ApplicationCacheFrontendDispatchernwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZNK9Inspector15ScriptCallFrameeqERKS0_")
+        "b " APS5_ASM_SYMBOL("_ZNK9Inspector15ScriptCallFrame7isEqualERKS0_") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore10JSDocument14finishCreationERN3JSC2VME")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore6JSNode14finishCreationERN3JSC2VME") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore11JSDOMWindowD1Ev")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore15JSDOMWindowBaseD1Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore11JSDOMWindowD2Ev")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore15JSDOMWindowBaseD1Ev") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore13JSHTMLElement14finishCreationERN3JSC2VME")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore9JSElement14finishCreationERN3JSC2VME") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore15JSSVGSVGElement14finishCreationERN3JSC2VME")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore9JSElement14finishCreationERN3JSC2VME") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore17FrameLoaderClientdaEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore17FrameLoaderClientdlEPv")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore17FrameLoaderClientnaEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore17FrameLoaderClientnwEm")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF10fastMallocEm") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore17JSHTMLLinkElement14finishCreationERN3JSC2VME")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore13JSHTMLElement14finishCreationERN3JSC2VME") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore17LibWebRTCProviderD0Ev")
+        "b " APS5_ASM_SYMBOL("_ZN3WTF8fastFreeEPv") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore18JSHTMLImageElement14finishCreationERN3JSC2VME")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore13JSHTMLElement14finishCreationERN3JSC2VME") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore18JSHTMLInputElement14finishCreationERN3JSC2VME")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore13JSHTMLElement14finishCreationERN3JSC2VME") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore18JSHTMLMediaElement14finishCreationERN3JSC2VME")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore13JSHTMLElement14finishCreationERN3JSC2VME") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore18JSHTMLVideoElement14finishCreationERN3JSC2VME")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore18JSHTMLMediaElement14finishCreationERN3JSC2VME") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore19JSHTMLSelectElement14finishCreationERN3JSC2VME")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore13JSHTMLElement14finishCreationERN3JSC2VME") "\n");
+__asm__(".p2align 2\n" APS5_ASM_FUNCTION("_ZN7WebCore9JSElement14finishCreationERN3JSC2VME")
+        "b " APS5_ASM_SYMBOL("_ZN7WebCore6JSNode14finishCreationERN3JSC2VME") "\n");
+#else
 __asm__(APS5_ASM_FUNCTION("JSRemoteInspectorDisableAutoStart") "jmp " APS5_ASM_SYMBOL("_ZN9Inspector15RemoteInspector13startDisabledEv") "\n");
 __asm__(APS5_ASM_FUNCTION("WKAccessibilityEnableEnhancedAccessibility") "jmp " APS5_ASM_SYMBOL("_ZN7WebCore13AXObjectCache37setEnhancedUserInterfaceAccessibilityEb") "\n");
 __asm__(APS5_ASM_FUNCTION("WKContextGetApplicationCacheManager") "jmp " APS5_ASM_SYMBOL("WKWebsiteDataStoreGetDefaultDataStore") "\n");
@@ -292,3 +878,4 @@ __asm__(APS5_ASM_FUNCTION("_ZN7WebCore18JSHTMLMediaElement14finishCreationERN3JS
 __asm__(APS5_ASM_FUNCTION("_ZN7WebCore18JSHTMLVideoElement14finishCreationERN3JSC2VME") "jmp " APS5_ASM_SYMBOL("_ZN7WebCore18JSHTMLMediaElement14finishCreationERN3JSC2VME") "\n");
 __asm__(APS5_ASM_FUNCTION("_ZN7WebCore19JSHTMLSelectElement14finishCreationERN3JSC2VME") "jmp " APS5_ASM_SYMBOL("_ZN7WebCore13JSHTMLElement14finishCreationERN3JSC2VME") "\n");
 __asm__(APS5_ASM_FUNCTION("_ZN7WebCore9JSElement14finishCreationERN3JSC2VME") "jmp " APS5_ASM_SYMBOL("_ZN7WebCore6JSNode14finishCreationERN3JSC2VME") "\n");
+#endif
