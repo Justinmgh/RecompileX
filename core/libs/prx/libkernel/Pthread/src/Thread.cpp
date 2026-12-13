@@ -1,4 +1,4 @@
-#if !defined(__x86_64__)
+#if defined(APS5_RX_GUEST)
 #include "rx/Bridge.hpp"
 #endif
 #include "prx/libc/include/GuestCpu.hpp"
@@ -256,7 +256,7 @@ static std::size_t GuestMainStackBytes() {
 
 extern "C" [[noreturn]] void APS5_VABI Aps5CallOnGuestMainStack_nid_no_patch(std::uintptr_t top, void* arguments, void (APS5_VABI* entry)(void*));
 
-#if defined(__x86_64__)
+#if defined(__x86_64__) && !defined(APS5_RX_GUEST)
 asm(".text\n"
     APS5_ASM_FUNCTION("Aps5CallOnGuestMainStack_nid_no_patch") R"(
     .cfi_startproc
@@ -274,6 +274,7 @@ asm(".text\n"
 #else
 extern "C" [[noreturn]] void APS5_VABI Aps5CallOnGuestMainStack_nid_no_patch(std::uintptr_t top, void* arguments, void (APS5_VABI* entry)(void*)) {
     rx::GuestContext* guest = rx::CurrentContext();
+    guest->mxcsr = 0x9fc0;
     guest->gpr[rx::Rsp] = top - 16;
     guest->gpr[rx::Rbp] = top - 16;
     std::memset(reinterpret_cast<void*>(top - 16), 0, 16);
@@ -1134,7 +1135,7 @@ void ThreadCancel::EndWait() {
 
 extern "C" void* APS5_VABI Aps5CallGuestEntry_nid_no_patch(PthreadEntry entry, void* arg);
 
-#if defined(__x86_64__)
+#if defined(__x86_64__) && !defined(APS5_RX_GUEST)
 asm(".text\n"
     APS5_ASM_FUNCTION("Aps5CallGuestEntry_nid_no_patch") R"(
     .cfi_startproc

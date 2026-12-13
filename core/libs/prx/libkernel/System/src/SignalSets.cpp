@@ -72,7 +72,7 @@ int APS5_VABI sigismember_nid_postfix(const GuestSignalSet* set, int signal) {
 #define APS5_SIGNAL_ASM_CALL(name) "    call " name "@PLT\n"
 #endif
 
-#if defined(__x86_64__)
+#if defined(__x86_64__) && !defined(APS5_RX_GUEST)
 asm(".text\n"
     APS5_SIGNAL_ASM_FUNCTION("sigsetjmp_nid_postfix")
     "    movl %esi, 88(%rdi)\n"

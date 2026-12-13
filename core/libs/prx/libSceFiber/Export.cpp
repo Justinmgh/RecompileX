@@ -257,7 +257,7 @@ static void UnpinStack(const void* context, std::uint64_t bytes) {
 extern "C" void Aps5FiberSwitchStack_nid_no_patch(void** save, void** load, Fiber* start);
 extern "C" void Aps5FiberTrampoline_nid_no_patch();
 
-#if defined(__x86_64__)
+#if defined(__x86_64__) && !defined(APS5_RX_GUEST)
 asm(".text\n"
     APS5_ASM_FUNCTION("Aps5FiberSwitchStack_nid_no_patch") R"(
     push %rbp

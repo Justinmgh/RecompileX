@@ -15,6 +15,9 @@
 #include <stdexcept>
 #include <string>
 #include <algorithm>
+#if defined(APS5_RX_GUEST)
+#include "rx/Bridge.hpp"
+#endif
 
 namespace {
 
@@ -59,6 +62,38 @@ int APS5_VABI defaultPosixAlign(void** pointer, std::size_t alignment, std::size
 }
 
 int APS5_VABI defaultStatsFast(void* stats) { return GuestHeap::GuestHeapStatsFast_nid_postfix(stats); }
+
+#if defined(APS5_RX_GUEST)
+template<typename TCallback>
+void* HostCallableEntry(void* entry) {
+    return reinterpret_cast<void*>(rx::GuestCallable<TCallback>(reinterpret_cast<std::uint64_t>(entry)));
+}
+
+template<typename TCallback>
+TCallback HostCallable(TCallback callback) {
+    return rx::GuestCallable<TCallback>(reinterpret_cast<std::uint64_t>(callback));
+}
+
+void HostCallableApi(std::array<void*, 10>& api) {
+    api[0] = HostCallableEntry<Allocate>(api[0]);
+    api[1] = HostCallableEntry<Free>(api[1]);
+    api[2] = HostCallableEntry<Calloc>(api[2]);
+    api[3] = HostCallableEntry<Reallocate>(api[3]);
+    api[4] = HostCallableEntry<Align>(api[4]);
+    api[5] = HostCallableEntry<Realign>(api[5]);
+    api[6] = HostCallableEntry<PosixAlign>(api[6]);
+    api[7] = HostCallableEntry<Stats>(api[7]);
+    api[8] = HostCallableEntry<Stats>(api[8]);
+    api[9] = HostCallableEntry<UsableSize>(api[9]);
+}
+#else
+template<typename TCallback>
+TCallback HostCallable(TCallback callback) {
+    return callback;
+}
+
+void HostCallableApi(std::array<void*, 10>&) {}
+#endif
 
 std::array<void*, 10> defaultApi() {
     return {reinterpret_cast<void*>(defaultAllocate), reinterpret_cast<void*>(defaultFree),
@@ -194,17 +229,18 @@ void ApplicationHeapInitialize_nid_no_patch(const void* processParameters) {
             if (read<std::uint64_t>(replacement, 0) != 0x78 || read<std::uint64_t>(replacement, 8) != 2) throw std::runtime_error("application heap: unsupported allocator replacement table");
             std::array<void*, 10> api;
             std::memcpy(api.data(), static_cast<const std::byte*>(replacement) + 0x20, sizeof(api));
+            HostCallableApi(api);
             const bool replaced = std::any_of(api.begin(), api.end(), [](const void* entry) { return entry != nullptr; });
             if (replaced && ApplicationGuestHeapApi_nid_no_patch(api.data())) {
                 ApplicationHeapRegister_nid_no_patch(api.data());
                 return;
             }
             ApplicationHeapRegister_nid_no_patch(api.data());
-            const auto initialize = read<Initialize>(replacement, 0x10);
+            const auto initialize = HostCallable(read<Initialize>(replacement, 0x10));
             if (initialize != nullptr) initialize();
             {
                 std::lock_guard lock(heapMutex);
-                heapFinalize = read<Initialize>(replacement, 0x18);
+                heapFinalize = HostCallable(read<Initialize>(replacement, 0x18));
             }
         } catch (...) {
             std::lock_guard lock(heapMutex);

@@ -81,7 +81,7 @@ bool APS5_VABI JumpBufferRestoreMask_nid_no_patch(const unsigned char* buffer) {
 #define APS5_JUMP_ASM_CALL(name) "    call " name "@PLT\n"
 #endif
 
-#if defined(__x86_64__)
+#if defined(__x86_64__) && !defined(APS5_RX_GUEST)
 asm(".text\n"
     APS5_ASM_FUNCTION("setjmp_nid_postfix")
     "    push %rdi\n"

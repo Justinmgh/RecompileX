@@ -1,0 +1,6 @@
+# libc
+
+## add Functional
+
+- [Guest function pointers read from guest data](../../../core/libs/prx/libc/src/ApplicationHeap.cpp) (libc) - with `APS5_RX_GUEST` a guest function pointer is a guest address, not host code, so library code that calls one must turn it into a host function first with `rx::GuestCallable`. The bridges do this for function pointers passed as arguments, and `ApplicationHeapInitialize` does it for the allocator replacement table and its initialize and finalize functions in the process parameters. Other places that read a guest function pointer from guest memory and call it, such as module start and stop functions, have not been audited; calling one stops the title with `branch to code with no translation`.
+- [Exports with no prototype in a header](../../../tools/rx_bridges.py) (libc) - `tools/rx_bridges.py` bridges an export only when a header that the library's sources include declares it. Exports defined only in a source file, such as libc's internal C++ helpers and the `Unknown_<nid>` placeholders, have no bridge, so a recompiled title that calls one stops with `the target is host code in <library> ... with no bridge` instead of the export's `NotImplemented` message.

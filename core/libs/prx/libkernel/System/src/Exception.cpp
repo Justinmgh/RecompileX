@@ -1,4 +1,4 @@
-#if !defined(__x86_64__) && !defined(_WIN32)
+#if defined(APS5_RX_GUEST)
 #include "rx/Runtime.hpp"
 #endif
 #include "prx/libkernel/include/Api.hpp"
@@ -1077,7 +1077,7 @@ void InstallFaultDelivery() {
 constexpr int HostSignal = SIGUSR1;
 constexpr std::size_t FxsaveRegisterBytes = 416;
 
-#if defined(__APPLE__) && defined(__x86_64__)
+#if defined(__APPLE__) && defined(__x86_64__) && !defined(APS5_RX_GUEST)
 using HostFloatState = decltype(std::declval<mcontext_t>()->__fs);
 
 constexpr std::size_t FxsaveImageOffset = offsetof(HostFloatState, __fpu_fcw);
@@ -1134,7 +1134,7 @@ void ToHost(const GuestMcontext& m, mcontext_t& host) {
     g.__rflags = m.rflags;
     std::memcpy(reinterpret_cast<unsigned char*>(&host->__fs) + FxsaveImageOffset, m.fpstate, FxsaveRegisterBytes);
 }
-#elif !defined(__x86_64__)
+#elif defined(APS5_RX_GUEST)
 constexpr std::size_t FxsaveImageBytes = 512;
 
 void FromHost(const mcontext_t&, GuestMcontext& m) {

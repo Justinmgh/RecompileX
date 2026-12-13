@@ -61,10 +61,10 @@
 #include <cstring>
 #if defined(__x86_64__)
 #include <emmintrin.h>
-#else
+#endif
+#if !defined(__x86_64__) || defined(APS5_RX_GUEST)
 #include "prx/libc/include/GuestCpu.hpp"
 
-#if !defined(__x86_64__)
 namespace {
 
 template<typename TInteger, typename TFloat>
@@ -88,7 +88,6 @@ TInteger RoundWithGuestMode(TFloat value) {
 }
 
 }
-#endif
 #endif
 #include <limits>
 #include <stdexcept>
@@ -984,7 +983,7 @@ float APS5_VABI rintf_nid_postfix(float x) { return std::isnan(x) ? x + x : std:
 float APS5_VABI nearbyintf_nid_postfix(float x) { return std::isnan(x) ? x + x : std::rintf(x); }
 double APS5_VABI nearbyint_nid_postfix(double x) { return std::isnan(x) ? x + x : std::rint(x); }
 
-#if defined(__x86_64__)
+#if defined(__x86_64__) && !defined(APS5_RX_GUEST)
 std::int64_t APS5_VABI lrint_nid_postfix(double x) { return _mm_cvtsd_si64(_mm_set_sd(x)); }
 
 std::int64_t APS5_VABI lrintf_nid_postfix(float x) { return _mm_cvtss_si64(_mm_set_ss(x)); }

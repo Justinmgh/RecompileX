@@ -4,6 +4,9 @@
 #include <cstring>
 #include <stdexcept>
 #include <array>
+#if defined(APS5_RX_GUEST)
+#include "rx/Runtime.hpp"
+#endif
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -58,7 +61,12 @@ const void* ApplicationEmptyProcessParameters_nid_no_patch() {
 }
 
 const void* ApplicationProcessParameters_nid_no_patch() {
-#ifdef _WIN32
+#if defined(APS5_RX_GUEST)
+    std::uint64_t size = 0;
+    const void* parameters = rx::GuestProcessParameters(&size);
+    if (parameters == nullptr || size < 0x40) throw std::runtime_error("application heap: invalid or missing process parameters");
+    return parameters;
+#elif defined(_WIN32)
     const auto* image = reinterpret_cast<const std::byte*>(GetModuleHandleW(nullptr));
     if (image == nullptr) throw std::runtime_error("application heap: main image is unavailable");
     const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(image);
