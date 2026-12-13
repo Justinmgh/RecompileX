@@ -67,6 +67,24 @@ libc and libkernel no longer depend on running on an x86-64 CPU, and neither do 
 
 These were checked by compiling every source file of these libraries for ARM64 on Linux and by comparing each replacement with the x86 instruction it stands for. The Apple-specific paths are checked by the iOS build.
 
+## Stage 3: the player app
+
+The player is one iOS app, `RxPlayer`, that runs a recompiled game. It holds no game content. The **iOS libraries** workflow builds it when its *player* input is on, and uploads `RxPlayer-unsigned.ipa` with the libraries:
+
+- `Payload/RxPlayer.app/RxPlayer`, built from `core/recompiler/player/Player.mm`.
+- `Frameworks/`: the 414 libraries, `librx_runtime.dylib` and MoltenVK (`libMoltenVK.dylib`, from the MoltenVK release named in the workflow) as the Vulkan driver.
+
+A game is added outside GitHub: its recompiled library goes into the app as `Frameworks/Game.dylib`, and its data folder goes into the app's Documents folder as `app0`. LiveContainer (or another signer) signs the app when it is installed.
+
+When the app opens it:
+
+1. writes everything the game and the libraries print to `Documents/player.log`;
+2. stops with a message on screen if `Documents/app0` or `Game.dylib` is missing;
+3. points `ANYPS5_VULKAN_LIBRARY` and `SDL_VULKAN_LIBRARY` at the bundled MoltenVK, and makes Documents the working folder, so `/app0` is `Documents/app0`;
+4. loads `Game.dylib` and starts the guest with `Aps5StartGuest_nid_no_patch`, which runs the game on its own thread while the main thread serves the run loop that UIKit and SDL need. The game thread enters the guest's entry point through `EnterGuestMainStack_nid_no_patch`, which on Apple with `APS5_RX_GUEST` gives the guest an 8 MiB stack.
+
+SDL is built with `SDL_MAIN_HANDLED` on iOS, because the player and not SDL owns `main` and the app delegate.
+
 ## Decisions
 
 - **`long double`.** The guest's `long double` is the x87 80-bit format; on Apple ARM64 `long double` is the 64-bit `double`. For now the iOS build converts guest 80-bit values to and from `double`, so `long double` arithmetic and conversions lose precision beyond 53 bits. Exact 80-bit arithmetic in software (for example Berkeley SoftFloat's `extF80`) replaces it if a game needs it.

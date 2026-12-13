@@ -384,6 +384,25 @@ static void FreeGuestStack(PthreadPrivate*) {}
 static void RetireGuestStack(PthreadPrivate*) {}
 #endif
 
+#if defined(__APPLE__) && defined(APS5_RX_GUEST)
+extern "C" [[noreturn]] void EnterGuestMainStack_nid_no_patch(void* arguments, void (*entry)(void*)) {
+    if (entry == nullptr) throw std::invalid_argument("EnterGuestMainStack: null entry point");
+    constexpr std::size_t guard = PS5_PAGE_SIZE;
+    constexpr std::size_t bytes = std::size_t{8} << 20;
+    void* mapping = mmap(nullptr, guard + bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (mapping == MAP_FAILED) throw std::runtime_error("EnterGuestMainStack: cannot map the guest main stack");
+    if (mprotect(mapping, guard, PROT_NONE) != 0) throw std::runtime_error("EnterGuestMainStack: cannot protect the guest main stack guard");
+    const std::uintptr_t top = reinterpret_cast<std::uintptr_t>(mapping) + guard + bytes;
+    rx::GuestContext* guest = rx::CurrentContext();
+    guest->mxcsr = 0x9fc0;
+    guest->gpr[rx::Rsp] = top - 16;
+    guest->gpr[rx::Rbp] = top - 16;
+    std::memset(reinterpret_cast<void*>(top - 16), 0, 16);
+    rx::CallGuest<void, void*, void*>(reinterpret_cast<std::uint64_t>(entry), arguments, nullptr);
+    __builtin_trap();
+}
+#endif
+
 #ifdef _WIN32
 static bool CommittedReadWrite(std::uintptr_t begin, std::uintptr_t end) {
     for (auto cursor = begin; cursor < end;) {

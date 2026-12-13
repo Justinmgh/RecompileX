@@ -11,6 +11,10 @@ on:
         description: "Keep building after errors, to list every failure in one run"
         type: boolean
         default: true
+      player:
+        description: "Also build the player app and package it as an unsigned IPA"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -97,6 +101,39 @@ jobs:
           echo "status=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
           ccache --show-stats || true
 
+      - id: moltenvk
+        name: Fetch MoltenVK
+        if: ${{ !cancelled() && inputs.player }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MOLTENVK_TAG: v1.4.2
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/moltenvk"
+          mkdir -p "$dir"
+          gh release download "$MOLTENVK_TAG" --repo KhronosGroup/MoltenVK --pattern MoltenVK-ios.tar --dir "$dir"
+          tar -xf "$dir/MoltenVK-ios.tar" -C "$dir"
+          dylib=$(find "$dir" -name libMoltenVK.dylib -path '*iOS*' ! -path '*imulator*' | head -n 1)
+          if [ -z "$dylib" ]; then
+            dylib=$(find "$dir" -path '*dynamic*' -path '*ios-arm64/MoltenVK.framework/MoltenVK' | head -n 1)
+          fi
+          if [ -z "$dylib" ]; then
+            tar -tf "$dir/MoltenVK-ios.tar" | head -n 200
+            exit 1
+          fi
+          lipo -info "$dylib"
+          vtool -show-build "$dylib" | grep -i platform
+          echo "dylib=$dylib" >> "$GITHUB_OUTPUT"
+
+      - name: Package the player
+        if: ${{ !cancelled() && inputs.player && steps.moltenvk.outcome == 'success' }}
+        env:
+          MOLTENVK_DYLIB: ${{ steps.moltenvk.outputs.dylib }}
+        run: |
+          set -o pipefail
+          cmake --build build-ios --target rx_player rx_runtime 2>&1 | tee player-build.log
+          bash tools/ios/package-player.sh build-ios "$MOLTENVK_DYLIB" RxPlayer-unsigned.ipa
+
       - name: Summarize
         if: ${{ !cancelled() }}
         run: |
@@ -114,6 +151,9 @@ jobs:
             build.log
             ios-build-summary.md
             build-ios/core/libs/libs/*.prx
+            build-ios/core/recompiler/librx_runtime.dylib
+            player-build.log
+            RxPlayer-unsigned.ipa
 
       - name: Fail when the build failed
         if: ${{ steps.build.outputs.status != '0' }}

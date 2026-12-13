@@ -1659,7 +1659,8 @@ VulkanDevice::VulkanDevice(const PresentationWindow* window, bool compileOnly) :
 #ifdef _WIN32
     state->library = SDL_LoadObject("vulkan-1.dll");
 #elif defined(__APPLE__)
-    state->library = SDL_LoadObject("libvulkan.1.dylib");
+    const char* configuredLibrary = std::getenv("ANYPS5_VULKAN_LIBRARY");
+    state->library = SDL_LoadObject(configuredLibrary != nullptr && *configuredLibrary != '\0' ? configuredLibrary : "libvulkan.1.dylib");
 #else
     state->library = SDL_LoadObject("libvulkan.so.1");
 #endif
