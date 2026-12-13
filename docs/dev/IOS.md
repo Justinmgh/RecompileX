@@ -85,6 +85,16 @@ When the app opens it:
 
 SDL is built with `SDL_MAIN_HANDLED` on iOS, because the player and not SDL owns `main` and the app delegate.
 
+### Converting a game on a PC
+
+Until the player can convert games itself, `tools/ios/convert_game.py` makes a game's library on a Linux PC (or Windows with WSL). It never uses GitHub, so the game stays on the PC. It needs `clang-18`, `lld-18`, `llvm-18`, `g++`, `cmake`, `ninja-build`, `python3` and `zip`, a clone of this repository with the `3rdparty/zydis` submodule, and the unzipped `ios-libs` artifact:
+
+```
+python3 tools/ios/convert_game.py --game <folder with eboot.bin> --libs <unzipped artifact> --out <output folder>
+```
+
+It unwraps `eboot.bin` (an already decrypted container), relinks it, recompiles it to C++, compiles that for iOS ARM64 and links `<title ID>.dylib` against the artifact's libraries. If the artifact has `RxPlayer-unsigned.ipa`, it also writes `<title ID>.ipa` with the library added as `Frameworks/Game.dylib`. A second run with the same recompiler skips the files that did not change. The compile uses the PC's own C++ headers with Apple's integer types (`tools/ios/host-headers`), because no iOS SDK is available off a Mac.
+
 ## Decisions
 
 - **`long double`.** The guest's `long double` is the x87 80-bit format; on Apple ARM64 `long double` is the 64-bit `double`. For now the iOS build converts guest 80-bit values to and from `double`, so `long double` arithmetic and conversions lose precision beyond 53 bits. Exact 80-bit arithmetic in software (for example Berkeley SoftFloat's `extF80`) replaces it if a game needs it.
