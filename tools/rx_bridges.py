@@ -271,7 +271,7 @@ def scan_declarations(text, path):
     return declarations
 
 
-def compiled_sources(listing, skip):
+def compiled_sources(listing, skip, include_root=None):
     lines = [line.strip() for line in listing.read_text().splitlines() if line.strip()]
     root = pathlib.Path(lines[0])
     sources = []
@@ -281,7 +281,29 @@ def compiled_sources(listing, skip):
             path = root / path
         if path.suffix in (".cpp", ".cc", ".c") and path.exists() and path.resolve() not in skip:
             sources.append(path)
-    return sources
+    return with_included_sources(sources, include_root)
+
+
+INCLUDED_SOURCE = re.compile(r'^\s*#\s*include\s*"([^"]+\.(?:cpp|cc|c|inc))"', re.M)
+
+
+def with_included_sources(sources, include_root=None):
+    found = []
+    seen = set()
+    pending = list(sources)
+    while pending:
+        path = pending.pop()
+        key = path.resolve()
+        if key in seen:
+            continue
+        seen.add(key)
+        found.append(path)
+        for name in INCLUDED_SOURCE.findall(path.read_text(errors="ignore")):
+            for base in (path.parent, include_root):
+                if base is not None and (base / name).exists():
+                    pending.append(base / name)
+                    break
+    return sorted(found)
 
 
 def defined_names(library, sources=None):
@@ -443,8 +465,33 @@ def probe_classes(command, source, work):
     return classify_ir(ll.read_text(errors="ignore"))
 
 
+INCLUDED_HEADER = re.compile(r'^\s*#\s*include\s*"([^"]+\.(?:hpp|h))"', re.M)
+
+
+def included_headers(sources, include_root):
+    root = include_root.resolve()
+    found = []
+    seen = set()
+    pending = list(sources)
+    while pending:
+        path = pending.pop()
+        for name in INCLUDED_HEADER.findall(path.read_text(errors="ignore")):
+            for base in (path.parent, include_root):
+                candidate = (base / name).resolve()
+                if candidate.exists() and candidate.is_relative_to(root):
+                    if candidate not in seen:
+                        seen.add(candidate)
+                        found.append(candidate)
+                        pending.append(candidate)
+                    break
+    return sorted(found)
+
+
 def generate(library, include_root, probe_command=None, work=None, sources=None):
     headers = sorted(path for path in library.rglob("*") if path.suffix in (".hpp", ".h") and "tests" not in path.relative_to(library).parts)
+    if sources is not None:
+        own = {header.resolve() for header in headers}
+        headers += [header for header in included_headers(sources, include_root) if header not in own]
     defined = defined_names(library, sources)
     declarations = {}
     for header in headers:
@@ -510,7 +557,7 @@ def main():
     sources = None
     if arguments.sources:
         skip = {arguments.output.resolve()} if arguments.output else set()
-        sources = compiled_sources(arguments.sources, skip)
+        sources = compiled_sources(arguments.sources, skip, arguments.include_root)
     source, counts, undeclared = generate(arguments.library, arguments.include_root, arguments.probe_command, arguments.work, sources)
     if arguments.output:
         arguments.output.parent.mkdir(parents=True, exist_ok=True)
