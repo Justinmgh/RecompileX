@@ -33,14 +33,13 @@ target_compile_options(rx_runtime INTERFACE $<$<COMPILE_LANGUAGE:CXX>:-ffp-contr
 set_target_properties(rx_runtime PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
-    enable_language(OBJCXX)
     add_executable(rx_player MACOSX_BUNDLE player/Player.mm)
+    set_source_files_properties(player/Player.mm PROPERTIES LANGUAGE CXX COMPILE_OPTIONS "-xobjective-c++;-fobjc-arc")
     set_target_properties(rx_player PROPERTIES
         OUTPUT_NAME RxPlayer
-        OBJCXX_STANDARD 20
-        OBJCXX_STANDARD_REQUIRED ON
+        LINKER_LANGUAGE CXX
         MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/player/Info.plist)
-    target_compile_options(rx_player PRIVATE -fobjc-arc)
+    target_compile_features(rx_player PRIVATE cxx_std_20)
     target_link_libraries(rx_player PRIVATE "-framework UIKit" "-framework Foundation")
     target_link_options(rx_player PRIVATE "LINKER:-rpath,@loader_path/Frameworks")
 endif()
