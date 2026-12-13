@@ -334,24 +334,32 @@ private:
         }
         _used.emplace(SystemReservedStart, SystemReservedEnd);
         _hostRegions.emplace_back(SystemReservedStart, SystemReservedEnd);
-        ReserveFreeRanges();
+        const std::uintptr_t end = ReserveFreeRanges();
         _base = ArenaStart;
-        _end = ApplicationAreaEnd;
+        _end = end;
         const int mapperError = ReserveNoReplace(MapperWindowStart, MapperWindowBytes);
         RecordMapperWindow(mapperError == 0, mapperError);
     }
 
-    static void TryReserve(std::vector<std::pair<std::uintptr_t, std::uintptr_t>>& occupied, std::uintptr_t from, std::uintptr_t to) {
+    std::uintptr_t TryReserve(std::vector<std::pair<std::uintptr_t, std::uintptr_t>>& occupied, std::uintptr_t from, std::uintptr_t to) {
         constexpr std::uintptr_t kChunk = 1ULL << 30;
         for (std::uintptr_t cursor = from; cursor < to; cursor += kChunk) {
             const auto end = std::min(cursor + kChunk, to);
             const int failed = ReserveNoReplace(cursor, end - cursor);
-            if (failed == 0) continue;
+            if (failed == 0) {
+#ifdef __APPLE__
+                _reservedChunks.emplace_back(cursor, end);
+#endif
+                continue;
+            }
             if (failed != EEXIST) {
                 if (cursor < DefaultAllocationStart && (failed == EACCES || failed == EPERM)) {
                     occupied.emplace_back(cursor, end);
                     continue;
                 }
+#ifdef __APPLE__
+                if (failed == ENOMEM && cursor > DefaultAllocationStart) return cursor;
+#endif
                 char message[128];
                 std::snprintf(message, sizeof(message), "guest arena: cannot reserve 0x%llx+0x%llx",
                     static_cast<unsigned long long>(cursor), static_cast<unsigned long long>(end - cursor));
@@ -359,22 +367,45 @@ private:
             }
             occupied.emplace_back(cursor, end);
         }
+        return 0;
     }
 
-    void ReserveFreeRanges() {
+#ifdef __APPLE__
+    std::uintptr_t ShareHostAddressSpace(std::uintptr_t hostEnd) {
+        constexpr std::uintptr_t kChunk = 1ULL << 30;
+        const std::uintptr_t keep = (DefaultAllocationStart + (hostEnd - DefaultAllocationStart) / 2) & ~(kChunk - 1);
+        for (auto it = _reservedChunks.begin(); it != _reservedChunks.end();) {
+            if (it->first < keep) {
+                ++it;
+                continue;
+            }
+            if (mach_vm_deallocate(mach_task_self(), it->first, it->second - it->first) != KERN_SUCCESS) throw std::runtime_error("guest arena: cannot return address space to the host");
+            it = _reservedChunks.erase(it);
+        }
+        return keep;
+    }
+#endif
+
+    std::uintptr_t ReserveFreeRanges() {
         std::vector<std::pair<std::uintptr_t, std::uintptr_t>> occupied;
         std::uintptr_t cursor = ArenaStart;
+        std::uintptr_t hostEnd = 0;
         for (const auto& [usedStart, usedEnd] : _used) {
             if (usedStart > ApplicationAreaEnd) break;
-            if (usedStart > cursor) TryReserve(occupied, cursor, std::min(usedStart, ApplicationAreaEnd));
+            if (usedStart > cursor) hostEnd = TryReserve(occupied, cursor, std::min(usedStart, ApplicationAreaEnd));
+            if (hostEnd != 0) break;
             if (usedEnd > cursor) cursor = usedEnd;
             if (cursor >= ApplicationAreaEnd) break;
         }
-        if (cursor < ApplicationAreaEnd) TryReserve(occupied, cursor, ApplicationAreaEnd);
+        if (hostEnd == 0 && cursor < ApplicationAreaEnd) hostEnd = TryReserve(occupied, cursor, ApplicationAreaEnd);
         for (const auto& [from, to] : occupied) {
             _used.emplace(from, to);
             _hostRegions.emplace_back(from, to);
         }
+#ifdef __APPLE__
+        if (hostEnd != 0) return ShareHostAddressSpace(hostEnd);
+#endif
+        return ApplicationAreaEnd;
     }
 #endif
 
@@ -423,6 +454,9 @@ private:
     std::vector<std::pair<std::uintptr_t, std::uintptr_t>> _holes;
     std::vector<std::pair<std::uintptr_t, std::uintptr_t>> _hostRegions;
     std::vector<std::pair<std::uintptr_t, std::uintptr_t>> _sealedRegions;
+#ifdef __APPLE__
+    std::vector<std::pair<std::uintptr_t, std::uintptr_t>> _reservedChunks;
+#endif
     HostRegionIndex _hostIndex;
     void RequireAllocatable(std::size_t alignment) const {
         if (_base == 0) throw std::runtime_error("guest address space arena is unavailable");
