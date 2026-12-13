@@ -92,7 +92,8 @@ def host_headers(clang):
 
 def compile_all(clang, flags, sources, objects, jobs):
     objects.mkdir(parents=True, exist_ok=True)
-    signature = " ".join(str(flag) for flag in flags)
+    shims = sorted((REPO / "tools" / "ios" / "host-headers").rglob("*.h"))
+    signature = " ".join(str(flag) for flag in flags) + "".join(path.read_text() for path in shims)
 
     def one(source):
         target = objects / (source.stem + ".o")
