@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace rx {
@@ -40,6 +41,7 @@ struct GuestImageLayout {
     std::vector<std::uint8_t> bytes;
     std::vector<ImageFixup> fixups;
     std::optional<ImageTls> tls;
+    std::optional<std::pair<std::uint64_t, std::uint64_t>> processParameters;
     std::size_t skippedRelocations = 0;
 };
 

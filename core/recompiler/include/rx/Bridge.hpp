@@ -573,6 +573,26 @@ R CallGuest(std::uint64_t target, Args... args) {
 }
 
 inline constexpr std::size_t CallbackSlots = 64;
+inline constexpr std::size_t IntegerCallbackSlots = 16384;
+
+template <typename T>
+consteval bool IsIntegerWord() {
+    if constexpr (std::is_integral_v<T> || std::is_enum_v<T> || std::is_pointer_v<T>) return sizeof(T) <= 8;
+    else return false;
+}
+
+template <typename T>
+consteval bool IsIntegerResult() {
+    if constexpr (std::is_void_v<T>) return true;
+    else if constexpr (IsIntegerWord<T>()) return sizeof(T) >= 4;
+    else return false;
+}
+
+template <typename R, typename... Args>
+inline constexpr bool UsesIntegerCallback = IsIntegerResult<R>() && (IsIntegerWord<Args>() && ...) && sizeof...(Args) <= 6;
+
+using IntegerCallback = std::uint64_t (*)(std::uint64_t, std::uint64_t, std::uint64_t, std::uint64_t, std::uint64_t, std::uint64_t);
+IntegerCallback IntegerCallbackFor(std::uint64_t target);
 
 std::mutex& CallbackMutex();
 
@@ -596,6 +616,7 @@ struct CallbackPool<R(Args...)> {
     static constexpr std::array<Pointer, CallbackSlots> thunks = MakeThunks(std::make_index_sequence<CallbackSlots>{});
 
     static Pointer Get(std::uint64_t target) {
+        if constexpr (UsesIntegerCallback<R, Args...>) return reinterpret_cast<Pointer>(IntegerCallbackFor(target));
         std::lock_guard lock(CallbackMutex());
         for (std::size_t index = 0; index < used; ++index) {
             if (targets[index] == target) return thunks[index];

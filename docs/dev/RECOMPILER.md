@@ -8,7 +8,7 @@
 x86-64 image ──► decode (Zydis) ──► one C++ function per guest function ──► clang for arm64 ──► part of the iOS app
 ```
 
-1. **Find the functions.** `rx` reads them from the ELF symbol table. A shipped PS5 executable has none, so when there is no symbol table `rx` reads the function table that `PT_GNU_EH_FRAME` points to (`.eh_frame_hdr` and the FDE of each entry) and names each function `sub_<address>`. A SELF taken from a title is first unwrapped with `tools/unwrap_self.py`, which only accepts decrypted containers.
+1. **Find the functions.** `rx` reads them from the ELF symbol table. A shipped PS5 executable has none, so when there is no symbol table `rx` reads the function table that `PT_GNU_EH_FRAME` points to (`.eh_frame_hdr` and the FDE of each entry) and names each function `sub_<address>`. It then adds every target of a direct call or jump that lies in executable memory outside the known functions, up to the next known function, and repeats until it finds no more; a target whose first instruction is a RIP-relative indirect `jmp` is an import stub and is left to the PLT handling. Dreaming Sarah's code that runs its initializer arrays has no unwind entry and is found this way. A SELF taken from a title is first unwrapped with `tools/unwrap_self.py`, which only accepts decrypted containers.
 2. **Decode** every instruction with [Zydis](https://github.com/zyantific/zydis) (`3rdparty/zydis`, v4.1.1).
 3. **Emit C++.** Each guest function becomes `static void F_<address>(rx::GuestContext* ctx)`. Each instruction becomes a few lines of C++ that do exactly what the instruction does.
 4. **Compile** the C++ with clang `-O2`. The optimizer does most of the work that makes the result fast.
@@ -26,6 +26,24 @@ The translated code reads and writes the guest's memory at `rx_module_base` plus
 TLS, copy and `IRELATIVE` relocations stop the tool with an error. For the relinker's output the entry point is the relinker's x86 start stub, so `--entry` takes the guest's: the relinker's base (`0x400000` on Linux) plus the original `e_entry`. The stub calls libkernel's `EnterGuestMainStack(arguments, entry)`, which maps the console's main stack and calls the entry through `rx::CallGuest` on hosts other than x86-64.
 
 Dreaming Sarah's image is 10.4 MiB with 119,961 internal pointers, none outside the image, and 816 import slots naming 485 symbols.
+
+On x86-64 Linux, built with `ANYPS5_RX_GUEST` against the 24 libraries it needs and started by the launcher, the recompiled Dreaming Sarah runs its initializers and static constructors, starts a thread, searches for and mounts its save data, writes its parameters and unmounts it, then stops when it cannot open `/app0/save_data_icon.png`, because its data was not there. When a guest call reaches host code with no bridge, `rx::UnknownTarget` names the library, offset and symbol with `dladdr`.
+
+### Process parameters
+
+libc and libkernel read the title's process parameters (the `PT_SCE_PROCPARAM` segment, type `0x61000001`) for the heap, locale and `sceKernelGetProcParam`. On a relinked title they find it in the program headers of the main executable; a recompiled title's program headers are the host's, so `Image.cpp` registers the segment with `rx::RegisterGuestProcessParameters` and `ApplicationProcessParameters` takes it from `rx::GuestProcessParameters` when `APS5_RX_GUEST` is defined.
+
+### Thread-local storage
+
+Code compiled for the console reads its thread pointer from `fs:0` and its static thread-local variables at fixed offsets below it, as on x86-64 FreeBSD. `Image.cpp` registers the image's `PT_TLS` template with `rx::RegisterGuestTls`, and every guest context `rx::CurrentContext` creates gets its own block: the template's file bytes and zeros for the rest of its memory size, ending at a thread pointer aligned to the template's alignment (at least 16), followed by 256 zero bytes whose first word holds the thread pointer itself. `fsBase` is set to the thread pointer. Modules that need `__tls_get_addr` are not covered yet.
+
+### Starting a title
+
+`core/recompiler/launcher/Launcher.cpp` is the host `main` of a recompiled title. It builds the argument block the Linux entry stub passes (`argc`, the `argv` pointers, a null, the environment pointers, a null) and calls libkernel's `EnterGuestMainStack` with `rx_module_base` plus `rx_guest_entry`. libkernel maps the console's main stack and enters the guest through `rx::CallGuest` with MXCSR `0x9fc0`, as the stub sets it.
+
+### Libraries for a recompiled title
+
+`ANYPS5_RX_GUEST` builds the libraries for a recompiled title. It is on for iOS and for hosts other than x86-64 and off otherwise; on x86-64 Linux it builds the same library code paths as iOS, so a recompiled title can be run and debugged there. It defines `APS5_RX_GUEST` and turns on `ANYPS5_RX_BRIDGES`. Code that reads or changes the guest's state uses it: `GuestCpu.hpp` reads MXCSR, the x87 control word and the flags from the rx guest context; `setjmp`, `sigsetjmp`, user contexts and fiber switching report `NotImplemented`; exception contexts come from the guest context; guest threads and the main stack start through `rx::CallGuest`; and `lrint` rounds with the guest's MXCSR. Code that only needs a host without x86-64 assembly keeps testing `__x86_64__`.
 
 ### The guest context
 
@@ -67,7 +85,7 @@ The class of each eightbyte of a small struct comes from `rx::GuestAggregate<T>`
 
 It then calls the function as an ordinary C++ call, so the ARM64 compiler applies AAPCS64 itself, writes the result to `rax`/`rdx` or `xmm0`/`xmm1`, and pops the return address like a guest `ret`. Nothing in a bridge depends on the host architecture.
 
-A parameter of function-pointer type is a callback: the library will call it later as a native function, for example a thread entry or a sort comparator. When the value is a guest function, the bridge replaces it with a thunk from `rx::CallbackPool<Signature>`, a pool of 64 functions per signature compiled ahead of time (iOS allows no generated code). The thunk places its arguments by System V on the guest stack and registers of the calling thread's guest context (`rx::CallGuest`), runs the translated function and returns its result. A guest that later calls the thunk's address reaches its own function directly. A host function pointer passed by the guest stays as it is, and a host function pointer returned to the guest is called through its bridge. Callbacks stored inside structs are not converted automatically; the library converts them with `rx::GuestCallable<T>`. A thread the library creates gets a guest context and a 1 MiB guest stack the first time it calls into the game.
+A parameter of function-pointer type is a callback: the library will call it later as a native function, for example a thread entry or a sort comparator. When the value is a guest function, the bridge replaces it with a thunk compiled ahead of time (iOS allows no generated code). A callback whose parameters, at most six, are integers, enums or pointers and whose result is `void` or one of them of at least 4 bytes gets a thunk from one pool of 16,384 that `librx_runtime` shares between all libraries: a thunk that takes six 64-bit integers is called the same way as each of those signatures on x86-64 and ARM64. Any other signature gets one of 64 thunks of `rx::CallbackPool<Signature>`, which each library has its own copy of. A title registers one destructor per static object with `__cxa_atexit`, so the shared pool is what makes room for them. The thunk places its arguments by System V on the guest stack and registers of the calling thread's guest context (`rx::CallGuest`), runs the translated function and returns its result. A guest that later calls the thunk's address reaches its own function directly. A host function pointer passed by the guest stays as it is, and a host function pointer returned to the guest is called through its bridge. Callbacks stored inside structs or read from guest memory are not converted automatically; the library converts them with `rx::GuestCallable<T>`, as libc does for the allocator replacement table in the process parameters. A thread the library creates gets a guest context and a 1 MiB guest stack the first time it calls into the game.
 
 Variadic functions take a System V `va_list` (`rx::GuestVaList`, 24 bytes, read with `rx::GuestVaReader`). `rx::RegisterVariadicBridge<&vfunction>(address of function)` binds a variadic export such as `printf` to its `va_list` counterpart: the bridge reads the fixed arguments, saves the six integer and eight vector argument registers and starts the list after the fixed ones, exactly as `va_start` in the guest would. A `va_list` the guest builds and passes itself (`vprintf`) arrives as a pointer to that same structure.
 
@@ -160,8 +178,8 @@ All 62 functions match in every run with the test libraries built at each of `-O
 
 ## Next
 
-1. **Non-local control flow and guest threads**: `setjmp`/`longjmp`, user contexts, fibers and C++ exceptions through recompiled frames, guest TLS through `fsBase`, guest stacks of the size libkernel asks for, and bridges for the exports declared only in source files. libc and libkernel already work on the guest context ([IOS](IOS.md#where-the-port-stands)).
-2. **x87**: translate the x87 instructions that `long double` code uses, as `double`.
-3. **Faster calls**: pass the argument and return registers in host registers instead of through the context.
-4. **The game's loader**: connect a title's translation to AnyPS5's loader for its data segments, relocations and imports.
+1. **Run Dreaming Sarah with its data on Linux**, then on iOS: fix what it reaches next, convert the guest function pointers that libraries read from guest data, and bridge the exports with no prototype.
+2. **Non-local control flow and guest threads**: `setjmp`/`longjmp`, user contexts, fibers and C++ exceptions through recompiled frames, `__tls_get_addr` for modules, and guest stacks of the size libkernel asks for. libc and libkernel already work on the guest context ([IOS](IOS.md#where-the-port-stands)).
+3. **x87**: translate the x87 instructions that `long double` code uses, as `double`.
+4. **Faster calls**: pass the argument and return registers in host registers instead of through the context.
 5. **The remaining vector gaps**, when a game needs them: gathers, MXCSR rounding modes and flush-to-zero, and the SSE4.2 string instructions.

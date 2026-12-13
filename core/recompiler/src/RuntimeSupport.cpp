@@ -3,6 +3,9 @@
 #include <cinttypes>
 #include <cstdio>
 #include <cstdlib>
+#if !defined(_WIN32)
+#include <dlfcn.h>
+#endif
 
 namespace rx {
 namespace {
@@ -32,6 +35,13 @@ void DivideError(GuestContext* context, std::uint64_t address) {
 }
 
 void UnknownTarget(GuestContext* context, std::uint64_t address, std::uint64_t target) {
+#if !defined(_WIN32)
+    Dl_info info{};
+    if (dladdr(reinterpret_cast<const void*>(target), &info) != 0 && info.dli_fname != nullptr) {
+        std::fprintf(stderr, "rx: the target is host code in %s at offset 0x%" PRIx64 ", symbol %s, with no bridge\n", info.dli_fname,
+            target - reinterpret_cast<std::uint64_t>(info.dli_fbase), info.dli_sname != nullptr ? info.dli_sname : "(none)");
+    }
+#endif
     Stop(context, "branch to code with no translation", address, target);
 }
 

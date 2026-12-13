@@ -15,6 +15,7 @@ namespace {
 constexpr std::uint32_t ProgramLoad = 1;
 constexpr std::uint32_t ProgramDynamic = 2;
 constexpr std::uint32_t ProgramTls = 7;
+constexpr std::uint32_t ProgramProcessParameters = 0x61000001;
 constexpr std::int64_t TagNull = 0;
 constexpr std::int64_t TagPltRelocationSize = 2;
 constexpr std::int64_t TagStringTable = 5;
@@ -132,6 +133,10 @@ GuestImageLayout ReadGuestImage(const std::filesystem::path& input) {
     for (const auto& program : file.Programs()) {
         if (program.type == ProgramDynamic) dynamic = program.offset;
         if (program.type == ProgramTls) layout.tls = ImageTls{program.address, program.fileSize, program.memorySize, program.alignment};
+        if (program.type == ProgramProcessParameters) {
+            if (layout.processParameters) throw std::runtime_error(input.string() + " has more than one process parameter segment");
+            layout.processParameters = std::pair{program.address, program.fileSize};
+        }
         if (program.type != ProgramLoad || program.memorySize == 0) continue;
         low = std::min(low, program.address);
         high = std::max(high, program.address + program.memorySize);
@@ -252,8 +257,7 @@ void WriteGuestImage(const GuestImageLayout& layout, const std::filesystem::path
 
     const ImageTls tls = layout.tls.value_or(ImageTls{});
     std::string source;
-    source += "#include <cstdint>\n\n";
-    source += "extern \"C\" std::uint64_t rx_module_base;\n";
+    source += "#include \"rx/Runtime.hpp\"\n\n#include <cstdint>\n\n";
     source += "extern \"C\" unsigned char rx_guest_image[];\n\n";
     source += std::format("extern \"C\" const std::uint64_t rx_guest_image_low = {:#x}ull;\n", layout.low);
     source += std::format("extern \"C\" const std::uint64_t rx_guest_image_size = {:#x}ull;\n", layout.bytes.size());
@@ -263,6 +267,11 @@ void WriteGuestImage(const GuestImageLayout& layout, const std::filesystem::path
     source += std::format("extern \"C\" const std::uint64_t rx_guest_tls_memory_size = {:#x}ull;\n", tls.memorySize);
     source += std::format("extern \"C\" const std::uint64_t rx_guest_tls_alignment = {:#x}ull;\n\n", tls.alignment);
     source += std::format("static const bool rx_guest_image_placed = (rx_module_base = reinterpret_cast<std::uint64_t>(rx_guest_image) - {:#x}ull, true);\n", layout.low);
+    if (layout.processParameters)
+        source += std::format("static const bool rx_guest_process_parameters_registered = (rx::RegisterGuestProcessParameters(rx_module_base + {:#x}ull, {:#x}ull), true);\n",
+                              layout.processParameters->first, layout.processParameters->second);
+    if (tls.memorySize != 0)
+        source += "static const bool rx_guest_tls_registered = (rx::RegisterGuestTls(rx_module_base + rx_guest_tls_address, rx_guest_tls_file_size, rx_guest_tls_memory_size, rx_guest_tls_alignment), true);\n";
     std::ofstream stream(directory / "Image.cpp", std::ios::binary);
     stream << source;
     if (!stream) throw std::runtime_error("cannot write Image.cpp");

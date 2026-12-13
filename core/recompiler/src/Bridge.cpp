@@ -1,11 +1,15 @@
 #include "rx/Bridge.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <shared_mutex>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <unordered_map>
 #include <vector>
 
@@ -37,7 +41,22 @@ constexpr std::size_t ThreadStackBytes = 1 << 20;
 struct ThreadState {
     GuestContext context{};
     std::unique_ptr<std::uint8_t[]> stack;
+    std::unique_ptr<std::uint8_t[]> tls;
 };
+
+struct TlsTemplate {
+    std::uint64_t address = 0;
+    std::uint64_t fileSize = 0;
+    std::uint64_t memorySize = 0;
+    std::uint64_t alignment = 0;
+};
+
+TlsTemplate& GuestTlsTemplate() {
+    static TlsTemplate tls;
+    return tls;
+}
+
+constexpr std::uint64_t ThreadControlBlockBytes = 0x100;
 
 thread_local GuestContext* current = nullptr;
 thread_local std::unique_ptr<ThreadState> owned;
@@ -110,9 +129,45 @@ GuestContext* CurrentContext() {
         owned->context.mxcsr = 0x1F80;
         owned->context.x87Control = 0x37F;
         owned->context.gpr[Rsp] = (reinterpret_cast<std::uint64_t>(owned->stack.get()) + ThreadStackBytes) & ~std::uint64_t{15};
+        const TlsTemplate tls = GuestTlsTemplate();
+        if (tls.memorySize != 0) {
+            const std::uint64_t alignment = std::max<std::uint64_t>(tls.alignment, 16);
+            const std::uint64_t offset = (tls.memorySize + alignment - 1) / alignment * alignment;
+            owned->tls = std::make_unique<std::uint8_t[]>(offset + ThreadControlBlockBytes + alignment);
+            const std::uint64_t raw = reinterpret_cast<std::uint64_t>(owned->tls.get());
+            const std::uint64_t pointer = (raw + offset + alignment - 1) / alignment * alignment;
+            std::memset(reinterpret_cast<void*>(pointer - offset), 0, offset + ThreadControlBlockBytes);
+            std::memcpy(reinterpret_cast<void*>(pointer - offset), reinterpret_cast<const void*>(tls.address), tls.fileSize);
+            std::memcpy(reinterpret_cast<void*>(pointer), &pointer, sizeof(pointer));
+            owned->context.fsBase = pointer;
+        }
         current = &owned->context;
     }
     return current;
+}
+
+void RegisterGuestTls(std::uint64_t address, std::uint64_t fileSize, std::uint64_t memorySize, std::uint64_t alignment) {
+    if (fileSize > memorySize) throw std::invalid_argument("rx: the guest TLS template is larger than its block");
+    GuestTlsTemplate() = TlsTemplate{address, fileSize, memorySize, alignment};
+}
+
+namespace {
+
+std::pair<std::uint64_t, std::uint64_t>& ProcessParameters() {
+    static std::pair<std::uint64_t, std::uint64_t> parameters;
+    return parameters;
+}
+
+}
+
+void RegisterGuestProcessParameters(std::uint64_t address, std::uint64_t size) {
+    if (ProcessParameters().first != 0) throw std::logic_error("rx: the guest process parameters were already registered");
+    ProcessParameters() = {address, size};
+}
+
+const void* GuestProcessParameters(std::uint64_t* size) {
+    if (size != nullptr) *size = ProcessParameters().second;
+    return reinterpret_cast<const void*>(ProcessParameters().first);
 }
 
 void SetCurrentContext(GuestContext* context) {
@@ -137,6 +192,40 @@ void VariadicFloatsUnsupported(GuestContext* context, std::uint64_t function) {
     std::fprintf(stderr, "rx: the native variadic function at 0x%llx has no va_list counterpart and was passed floating-point arguments\n",
         static_cast<unsigned long long>(function));
     UnknownTarget(context, 0, function);
+}
+
+namespace {
+
+std::uint64_t integerTargets[IntegerCallbackSlots] = {};
+
+template <std::size_t Slot>
+std::uint64_t IntegerThunk(std::uint64_t a, std::uint64_t b, std::uint64_t c, std::uint64_t d, std::uint64_t e, std::uint64_t f) {
+    return CallGuest<std::uint64_t, std::uint64_t, std::uint64_t, std::uint64_t, std::uint64_t, std::uint64_t, std::uint64_t>(integerTargets[Slot], a, b, c, d, e, f);
+}
+
+template <std::size_t... Slots>
+constexpr std::array<IntegerCallback, IntegerCallbackSlots> MakeIntegerThunks(std::index_sequence<Slots...>) {
+    return {&IntegerThunk<Slots>...};
+}
+
+constexpr std::array<IntegerCallback, IntegerCallbackSlots> integerThunks = MakeIntegerThunks(std::make_index_sequence<IntegerCallbackSlots>{});
+
+}
+
+IntegerCallback IntegerCallbackFor(std::uint64_t target) {
+    static std::unordered_map<std::uint64_t, std::size_t> slots;
+    std::lock_guard lock(CallbackMutex());
+    if (const auto found = slots.find(target); found != slots.end()) return integerThunks[found->second];
+    if (slots.size() == IntegerCallbackSlots) {
+        std::fprintf(stderr, "rx: more than %zu distinct guest callbacks that take and return integers\n", IntegerCallbackSlots);
+        std::abort();
+    }
+    const std::size_t slot = slots.size();
+    integerTargets[slot] = target;
+    slots.emplace(target, slot);
+    const IntegerCallback thunk = integerThunks[slot];
+    if (const GuestFunction function = FindGuest(target); function != nullptr) RegisterHost(reinterpret_cast<std::uint64_t>(thunk), function);
+    return thunk;
 }
 
 void CallbackPoolExhausted(const char* signature) {

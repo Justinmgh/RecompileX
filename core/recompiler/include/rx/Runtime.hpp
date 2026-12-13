@@ -96,6 +96,9 @@ template <typename T>
 [[noreturn]] void UnknownTarget(GuestContext* context, std::uint64_t address, std::uint64_t target);
 GuestFunction HostLookup(std::uint64_t address);
 GuestContext* CurrentContext();
+void RegisterGuestTls(std::uint64_t address, std::uint64_t fileSize, std::uint64_t memorySize, std::uint64_t alignment);
+void RegisterGuestProcessParameters(std::uint64_t address, std::uint64_t size);
+const void* GuestProcessParameters(std::uint64_t* size);
 void RegisterGuestModule(GuestFunction (*lookup)(std::uint64_t), const std::uint64_t* base);
 std::uint64_t ModuleBaseOf(std::uint64_t address);
 

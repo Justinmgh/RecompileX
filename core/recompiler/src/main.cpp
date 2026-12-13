@@ -42,7 +42,7 @@ int main(int argc, char** argv) {
         const auto image = rx::ElfImage::Load(input);
         std::vector<rx::ImageSymbol> functions;
         if (names.empty()) {
-            functions = image.Functions();
+            functions = rx::DiscoverFunctions(image, image.Functions());
         } else {
             for (const auto& name : names) {
                 const auto function = image.FunctionNamed(name);

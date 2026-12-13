@@ -1810,6 +1810,65 @@ std::string PartName(std::size_t index) {
 
 }
 
+std::vector<ImageSymbol> DiscoverFunctions(const ElfImage& image, std::vector<ImageSymbol> functions) {
+    std::sort(functions.begin(), functions.end(), [](const ImageSymbol& left, const ImageSymbol& right) { return left.address < right.address; });
+    const auto covered = [&](std::uint64_t address) {
+        auto next = std::upper_bound(functions.begin(), functions.end(), address, [](std::uint64_t value, const ImageSymbol& symbol) { return value < symbol.address; });
+        if (next == functions.begin()) return false;
+        --next;
+        return address >= next->address && address - next->address < std::max<std::uint64_t>(next->size, 1);
+    };
+    const auto segmentEnd = [&](std::uint64_t address) {
+        for (const auto& segment : image.Segments()) {
+            if (segment.executable && address >= segment.address && address - segment.address < segment.size) return segment.address + segment.size;
+        }
+        return std::uint64_t{0};
+    };
+    ZydisDecoder decoder;
+    ZydisDecoderInit(&decoder, ZYDIS_MACHINE_MODE_LONG_64, ZYDIS_STACK_WIDTH_64);
+    std::vector<ImageSymbol> pending = functions;
+    while (!pending.empty()) {
+        std::vector<std::uint64_t> found;
+        for (const auto& function : pending) {
+            const auto bytes = image.Bytes(function.address, function.size);
+            ZydisDecodedInstruction instruction;
+            ZydisDecodedOperand operands[ZYDIS_MAX_OPERAND_COUNT];
+            for (std::uint64_t offset = 0; offset < bytes.size();) {
+                if (ZYAN_FAILED(ZydisDecoderDecodeFull(&decoder, bytes.data() + offset, bytes.size() - offset, &instruction, operands))) break;
+                const std::uint64_t address = function.address + offset;
+                offset += instruction.length;
+                const bool transfer = instruction.meta.category == ZYDIS_CATEGORY_CALL || instruction.meta.category == ZYDIS_CATEGORY_UNCOND_BR ||
+                                      instruction.meta.category == ZYDIS_CATEGORY_COND_BR;
+                if (!transfer || operands[0].type != ZYDIS_OPERAND_TYPE_IMMEDIATE) continue;
+                std::uint64_t target = 0;
+                if (ZYAN_FAILED(ZydisCalcAbsoluteAddress(&instruction, &operands[0], address, &target))) continue;
+                if (segmentEnd(target) == 0 || covered(target)) continue;
+                const auto head = image.Bytes(target, std::min<std::uint64_t>(ZYDIS_MAX_INSTRUCTION_LENGTH, segmentEnd(target) - target));
+                ZydisDecodedInstruction first;
+                ZydisDecodedOperand firstOperands[ZYDIS_MAX_OPERAND_COUNT];
+                const bool stub = ZYAN_SUCCESS(ZydisDecoderDecodeFull(&decoder, head.data(), head.size(), &first, firstOperands)) &&
+                                  first.mnemonic == ZYDIS_MNEMONIC_JMP && firstOperands[0].type == ZYDIS_OPERAND_TYPE_MEMORY &&
+                                  firstOperands[0].mem.base == ZYDIS_REGISTER_RIP;
+                if (!stub) found.push_back(target);
+            }
+        }
+        std::sort(found.begin(), found.end());
+        found.erase(std::unique(found.begin(), found.end()), found.end());
+        pending.clear();
+        for (const std::uint64_t start : found) {
+            if (covered(start)) continue;
+            const auto next = std::upper_bound(functions.begin(), functions.end(), start, [](std::uint64_t value, const ImageSymbol& symbol) { return value < symbol.address; });
+            const std::uint64_t end = next == functions.end() ? segmentEnd(start) : std::min(next->address, segmentEnd(start));
+            char name[32];
+            std::snprintf(name, sizeof(name), "sub_%llx", static_cast<unsigned long long>(start));
+            const ImageSymbol symbol{name, start, end - start};
+            functions.insert(next, symbol);
+            pending.push_back(symbol);
+        }
+    }
+    return functions;
+}
+
 SplitTranslation TranslateSplit(const ElfImage& image, const std::vector<ImageSymbol>& functions, std::size_t parts) {
     if (parts == 0) throw std::runtime_error("a split translation needs at least one part");
     SplitTranslation output;
