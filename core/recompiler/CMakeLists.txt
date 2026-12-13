@@ -35,6 +35,8 @@ if(NOT CMAKE_CROSSCOMPILING)
     add_executable(rx src/main.cpp src/ElfImage.cpp src/Translator.cpp)
     target_compile_features(rx PRIVATE cxx_std_20)
     target_link_libraries(rx PRIVATE Zydis)
+    add_executable(rx_image src/image_main.cpp src/GuestImage.cpp)
+    target_compile_features(rx_image PRIVATE cxx_std_20)
 endif()
 
 if(rxStandalone)
@@ -42,7 +44,7 @@ if(rxStandalone)
 endif()
 
 function(rx_differential_test name source)
-    cmake_parse_arguments(PARSE_ARGV 2 test "" "HOST;PARTS" "OPTIONS;CASES")
+    cmake_parse_arguments(PARSE_ARGV 2 test "IMAGE" "HOST;PARTS" "OPTIONS;CASES")
     add_library(rx_${name}_functions SHARED tests/${source})
     target_compile_options(rx_${name}_functions PRIVATE -fno-inline -fno-semantic-interposition -fno-tree-loop-distribute-patterns -fno-builtin
         -fno-stack-protector -fcf-protection=none -fno-omit-frame-pointer ${test_OPTIONS})
@@ -76,6 +78,17 @@ function(rx_differential_test name source)
         target_sources(rx_${name}_differential PRIVATE tests/${test_HOST})
         set_target_properties(rx_${name}_differential PROPERTIES ENABLE_EXPORTS ON)
     endif()
+    if(test_IMAGE)
+        set(image ${CMAKE_CURRENT_BINARY_DIR}/Image_${name})
+        add_custom_command(
+            OUTPUT ${image}/Image.s ${image}/Image.cpp ${image}/Image.bin
+            COMMAND rx_image $<TARGET_FILE:rx_${name}_functions> -o ${image}
+            DEPENDS rx_image rx_${name}_functions
+            COMMENT "Writing the guest image of the x86-64 ${name} test functions"
+            VERBATIM)
+        target_sources(rx_${name}_differential PRIVATE ${image}/Image.s ${image}/Image.cpp)
+        set_source_files_properties(${image}/Image.s PROPERTIES COMPILE_OPTIONS "-I${image}" OBJECT_DEPENDS ${image}/Image.bin)
+    endif()
     target_link_libraries(rx_${name}_differential PRIVATE rx_runtime Threads::Threads ${CMAKE_DL_LIBS})
     set_source_files_properties(${generated} PROPERTIES COMPILE_OPTIONS "-O2;-w;-mcx16")
     add_dependencies(rx_${name}_differential rx_${name}_functions)
@@ -95,6 +108,7 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_PROCESSOR MATCHES
         OPTIONS -O2 -fno-tree-vectorize
         CASES rx_arithmetic rx_mixed_widths rx_loop_sum rx_gcd rx_signed_division rx_wide_multiply rx_shifts rx_switch rx_fibonacci rx_calls
             rx_compare rx_bits rx_array_sum:bytes rx_records:bytes rx_string_length:bytes rx_linked_list:pointers rx_struct_copy:bytes rx_carry_chain rx_double_shift rx_strings:bytes rx_struct_copies:bytes rx_cpu_state rx_byte_swaps rx_two_switches)
+    enable_language(ASM)
     rx_differential_test(integer_split Functions.c
         PARTS 3
         OPTIONS -O2 -fno-tree-vectorize
@@ -118,4 +132,14 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_PROCESSOR MATCHES
         HOST BridgeHost.cpp
         OPTIONS -O2
         CASES rx_bridge_integers rx_bridge_floats rx_bridge_structs rx_bridge_sort:bytes rx_bridge_callbacks rx_bridge_pointers rx_bridge_variadic rx_bridge_forward)
+    rx_differential_test(bridge_image Bridges.c
+        IMAGE
+        HOST BridgeHost.cpp
+        OPTIONS -O2
+        CASES rx_bridge_integers rx_bridge_floats rx_bridge_structs rx_bridge_sort:bytes rx_bridge_callbacks rx_bridge_pointers rx_bridge_variadic rx_bridge_forward)
+    rx_differential_test(integer_image Functions.c
+        IMAGE
+        OPTIONS -O2 -fno-tree-vectorize
+        CASES rx_arithmetic rx_mixed_widths rx_loop_sum rx_gcd rx_signed_division rx_wide_multiply rx_shifts rx_switch rx_fibonacci rx_calls
+            rx_compare rx_bits rx_array_sum:bytes rx_records:bytes rx_string_length:bytes rx_linked_list:pointers rx_struct_copy:bytes rx_carry_chain rx_double_shift rx_strings:bytes rx_struct_copies:bytes rx_cpu_state rx_byte_swaps rx_two_switches)
 endif()

@@ -12,6 +12,8 @@
 #include <thread>
 #include <vector>
 
+extern "C" __attribute__((weak)) unsigned char rx_guest_image[];
+
 namespace {
 
 using Native = std::uint64_t (*)(std::uint64_t, std::uint64_t, std::uint64_t);
@@ -114,7 +116,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "cannot find the load address of %s\n", argv[1]);
         return 1;
     }
-    rx_module_base = reinterpret_cast<std::uint64_t>(info.dli_fbase);
+    const std::uint64_t nativeBase = reinterpret_cast<std::uint64_t>(info.dli_fbase);
+    if (rx_guest_image == nullptr) rx_module_base = nativeBase;
 
     std::mt19937_64 random(0x52580001);
     std::vector<std::uint8_t> stack(1 << 20);
@@ -122,7 +125,7 @@ int main(int argc, char** argv) {
     std::size_t runs = 0;
     for (const auto& test : cases) {
         const auto native = reinterpret_cast<Native>(dlsym(library, test.name.c_str()));
-        const rx::GuestFunction recompiled = native != nullptr ? rx_lookup(reinterpret_cast<std::uint64_t>(native)) : nullptr;
+        const rx::GuestFunction recompiled = native != nullptr ? rx_lookup(reinterpret_cast<std::uint64_t>(native) - nativeBase + rx_module_base) : nullptr;
         if (native == nullptr || recompiled == nullptr) {
             std::fprintf(stderr, "FAIL %s: missing %s\n", test.name.c_str(), native == nullptr ? "native function" : "translation");
             ++failures;

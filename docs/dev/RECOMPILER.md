@@ -15,6 +15,18 @@ x86-64 image ──► decode (Zydis) ──► one C++ function per guest funct
 
 `rx <input> -o <file.cpp>` writes one file. For a title, `rx <input> --output-dir <directory> --parts <count>` writes `Module.hpp` with every function's declaration, `Module.cpp` with `rx_module_base`, the lookup table and the registration, and `Part0000.cpp` onwards with the functions in address order, balanced by size so the parts compile in parallel. The functions have hidden visibility, so they link across the parts without being exported; a guest module is one library.
 
+### The guest image
+
+The translated code reads and writes the guest's memory at `rx_module_base` plus the guest address, so a title's data has to be laid out as its executable describes it. `rx_image <relinked.elf> -o <directory> [--macho] [--entry <address>]` does that from the relinker's Linux output, which turns the console's dynamic tables into standard ones. It writes:
+
+- `Image.bin`, every `PT_LOAD` segment at its offset from the lowest load address rounded down to 16 KiB, with `.bss` and the gaps zeroed;
+- `Image.s`, which places `Image.bin` in a data section aligned to 16 KiB as `rx_guest_image` and replaces every relocated word with a `.quad`: `rx_guest_image` plus an offset for `R_X86_64_RELATIVE` and for symbols the file defines, and the imported symbol (plus its addend for `R_X86_64_64`) for `R_X86_64_GLOB_DAT`, `R_X86_64_JUMP_SLOT` and `R_X86_64_64`, so the system's dynamic linker (`dyld` on iOS) binds the imports to AnyPS5's libraries by NID when the title's library is loaded; it is assembled with `-I <directory>` so `.incbin` finds `Image.bin`;
+- `Image.cpp`, which sets `rx_module_base` from where `rx_guest_image` was loaded and records the guest entry point and the `PT_TLS` template for the launcher.
+
+TLS, copy and `IRELATIVE` relocations stop the tool with an error. For the relinker's output the entry point is the relinker's x86 start stub, so `--entry` takes the guest's: the relinker's base (`0x400000` on Linux) plus the original `e_entry`. The stub calls libkernel's `EnterGuestMainStack(arguments, entry)`, which maps the console's main stack and calls the entry through `rx::CallGuest` on hosts other than x86-64.
+
+Dreaming Sarah's image is 10.4 MiB with 119,961 internal pointers, none outside the image, and 816 import slots naming 485 symbols.
+
 ### The guest context
 
 `include/rx/GuestContext.hpp` holds the guest CPU's state per thread: the 16 general registers, `rip`, `rflags`, the `fs` and `gs` bases (thread-local storage), MXCSR, the x87 state and the 16 vector registers (32 bytes each, for AVX). The recompiled code and, later, the system libraries share this one definition, so a library can read a thread's registers or set its `fs` base without knowing how the code was produced.
@@ -132,6 +144,7 @@ Three sets of C functions cover the translated instructions:
 - `tests/Bridges.c`, with the native side in `tests/BridgeHost.cpp`: the guest library calls functions of the test program through its PLT, with eight integer arguments, thirteen mixed integer and floating-point arguments, structs of every System V class by value and as results, a large struct through the hidden pointer, callbacks (an insertion sort calling a guest comparator, a callback with nine arguments, a callback that takes and returns structs), guest-to-host-to-guest-to-host nesting, host function pointers passed and returned, variadic calls with arguments in registers and on the stack, and a `va_list` built by the guest. Swapping two argument registers or dropping the return-address slot in the bridges makes the test fail;
 - `tests/Atomics.c`: every atomic builtin in every width, compare-and-swap that succeeds and fails, `cmpxchg16b`, fences, and inline assembly for the locked forms compilers rarely emit (`lock inc`, `neg`, `not`, `adc`, `sbb`, `xadd`, `bts`, `cmpxchg8b`, a split lock). `rx_atomic_threads` runs on four threads at once, natively and then recompiled, incrementing shared counters with locked instructions, compare-and-swap loops and a 128-bit compare-and-swap, and updating plain data under a spinlock released with an ordinary store. The final memory must match. With the atomics replaced by plain read-modify-write, the test fails at the first counter;
 - `rx_integer_split` runs the `tests/Functions.c` cases again from a translation split into three parts;
+- `rx_integer_image` and `rx_bridge_image` run the integer and bridge cases on a copy of the test library placed by `rx_image` and linked into the test program, instead of on the library the harness loads. With the import slots of the bridge image set to zero, the first bridge case branches to address 0;
 - `tests/UnwindFunctions.cmake`: strips the section headers from the integer test library and checks that every function its symbol table lists is found again from the unwind table;
 - `tests/Avx.c`: the same kinds of loops vectorized for AVX2, plus functions written with intrinsics so that each cross-half permute, broadcast, insert, extract, variable shift, masked load and store, FMA form, F16C conversion and BMI instruction runs at least once.
 
