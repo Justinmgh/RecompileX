@@ -24,7 +24,8 @@ evidence or decision needed to continue in [Development status](DEVELOPMENT_STAT
   existing GitHub Actions workflows, selectable GitHub runner support,
   unsigned IPA packaging and artifact uploads were preserved. Published
   history was not rewritten.
-- **P0: Audit Actions security before Bitrise activation.** Bitrise Build Hub is
+- **P0: Bitrise runner security gate (audit complete; activation pending).**
+  Bitrise Build Hub is
   the primary third-party macOS runner option. The connected app, public
   personal-repository model and user-selected GitHub Actions safeguards are
   recorded in [Development status](DEVELOPMENT_STATUS.md). Keep the planned

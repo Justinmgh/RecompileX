@@ -1,6 +1,6 @@
 # RecompileX development status
 
-**2026-12-14 · Actions security audit completed; Bitrise Build Hub made primary runner candidate · changes pending local validation and publication · no build or runner started**
+**2026-12-14 · Actions security audit and workflow hardening published as `c1d6fa7e72905486520a47cbdbaa183457286fa2` · status finalized in this follow-up · no CI build or runner started**
 
 ## Current development objectives
 
@@ -26,7 +26,7 @@ The project publishes routine instructions in [Development tasks](DEVELOPMENT_TA
 
 | Component | Verified configuration |
 | --- | --- |
-| Linux x86-64 | /workspace/RecompileX-main tracks origin/main. Git, Python, CMake, Ninja and local LLVM toolchains are available as recorded below. |
+| Linux x86-64 | `/workspace/RecompileX-main` is on `main`. Local Git fetch could not refresh `origin/main` through the unavailable proxy, but the GitHub API confirms the published main head is `c1d6fa7e72905486520a47cbdbaa183457286fa2`. Git, Python, CMake, Ninja and local LLVM toolchains are available as recorded below. |
 | macOS workflow builds | This workspace is Linux and has no Xcode or Apple SDK. Workflow parsing and synthetic setup checks do not verify hosted macOS builds. No workflow was dispatched. |
 | Third-party provider docs | Current Bitrise Build Hub facts were checked against its official public documentation repository. The user reports the GitHub App is connected to `icbto09`; the planned pool is `bitrise-macos-arm64`; the 14-day trial expires 2026-12-28. The pool itself has not been configured or activated. |
 | GitHub security settings | The user reports selecting approval for all external contributors, read-only default workflow permissions, and disabling Actions from creating or approving pull requests. The Actions settings endpoint is unavailable to the connected GitHub API, so these choices were not independently verified. GitHub API metadata shows `main` has no branch protection and no repository ruleset. |
@@ -109,7 +109,7 @@ The separate checkout preserves the original worktree.
 
 | Warning or condition | Significance and resolution |
 | --- | --- |
-| Git fetch failed through the configured proxy (`proxy port 8080` unavailable) | Local Git could not refresh `origin/main`. The GitHub commit API showed the remote tip still matched the checked-out `ff2730087c09f590e2a289e6c6fed71e1dd111e6`; publication must use an available GitHub write path and a fast-forward check. |
+| Git fetch failed through the configured proxy (`proxy port 8080` unavailable) | Local Git could not refresh `origin/main` before publication. The GitHub API confirmed main was at `ff2730087c09f590e2a289e6c6fed71e1dd111e6`; the validated change was then pushed directly by fast-forward with elevated network access. GitHub now confirms main at `c1d6fa7e72905486520a47cbdbaa183457286fa2`. |
 | Sandbox proxy connection failed | Approved Cloud network access restored Git and pull request reads. |
 | HTTP 403 interrupted the first recursive update after a Cairo retry | The updated policy allows `gitlab.freedesktop.org` and `chromium.googlesource.com`. The retry checked out Cairo `3909090108`, Pixman `37216a3283` and libyuv `10592b60c0`. |
 | Shallow submodule histories | All 41 top-level and 10 initialized nested checkouts match their parent gitlinks. Older revisions may need another fetch. |
@@ -133,8 +133,10 @@ candidate, with user-reported GitHub App connection to personal account
 `icbto09`; no machine pool or workflow option has been enabled. WarpBuild is
 discontinued because it does not support personal GitHub accounts. Codemagic
 remains a secondary independent provider. The planned Bitrise pool is
-`bitrise-macos-arm64`; its 14-day trial expires 2026-12-28. Local validation and
-publication for this audit are in progress; no CI or provider build has been
+`bitrise-macos-arm64`; its 14-day trial expires 2026-12-28. The audit and narrow
+workflow hardening were published directly to main in
+`c1d6fa7e72905486520a47cbdbaa183457286fa2` with `[skip ci]`. GitHub reports no
+push-triggered workflow run for that commit. No CI or provider build was
 started.
 
 ### Manual RxProbe build workflow
