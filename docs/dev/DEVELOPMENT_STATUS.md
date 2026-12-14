@@ -63,6 +63,10 @@ same image. Workflow YAML and shell syntax passed. The convention check passed
 against main and reproduced the ten existing upstream findings.
 Successful IPA packaging and physical-device execution remain unverified.
 
+The retry on `40082a31bb` was manually dispatched as run
+`49241720741`. It remains queued on the macOS runner pool, so no Xcode step
+has started and no IPA result is available yet.
+
 The manual run at `8d2b43ec88` exited 65 while linking RxProbe. Xcode wrote
 `libprobe_image.a` under the runner's temporary directory because the workflow
 overrode `CONFIGURATION_BUILD_DIR`. CMake's linker command expected the archive
