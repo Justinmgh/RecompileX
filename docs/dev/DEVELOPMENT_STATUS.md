@@ -1,6 +1,6 @@
 # RecompileX development status
 
-**2026-12-14 · Former hosted custom-build integration removed; third-party macOS runner research documented · locally validated, publication pending · no provider or CI build started**
+**2026-12-14 · Former hosted custom-build integration removed; third-party macOS runner research documented · published as `f702b861b1325d908fce331187107dcfbfdc8683` · no provider or CI build started**
 
 ## Current development objectives
 
@@ -65,8 +65,10 @@ installation scoped to this repository and an actual pool are prerequisites;
 its labels depend on that pool. Codemagic is an independent alternative and
 requires a separate GitHub App/project integration. No third-party provider
 is currently selectable because its connection and image have not been verified.
-The local validation below passed; this change is ready for a fast-forward
-publication to main with `[skip ci]`. No workflow run was queued by this work.
+Local validation passed. The changes were published directly to main in
+`f702b861b1325d908fce331187107dcfbfdc8683` with `[skip ci]`. The GitHub
+branch API confirms that main points to this commit. The Actions API shows no
+run for this commit and no queued or in-progress jobs. No build was started.
 
 ### Manual RxProbe build workflow
 
