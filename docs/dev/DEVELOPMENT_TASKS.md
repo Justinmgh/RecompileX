@@ -18,6 +18,15 @@ evidence or decision needed to continue in [Development status](DEVELOPMENT_STAT
 
 ## Current tasks
 
+- **P0: Fix ARM64 guest `va_list` formatting crash.** Audit explicit guest
+  formatting and scanning APIs, keep native variadic calls on the host ABI,
+  add mixed register and stack argument regression coverage, and validate
+  locally without dispatching CI. After publication, retest the new libc on an
+  iPhone using the Dreaming Sarah repro.
+- **RxProbe unsigned IPA verification.** The manual packaging workflow is
+  implemented and locally validated. A user must initiate its `workflow_dispatch`
+  run; then verify the unsigned IPA on a physical iPhone. Do not dispatch it
+  autonomously.
 - **Retest Dreaming Sarah on iPhone.** When device evidence arrives, compare
   the arena diagnostics and guest progress with the original direct mapping failure.
 - **Verify the synthetic Mach-O probe on iPhone.** When a physical device run

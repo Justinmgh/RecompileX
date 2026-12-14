@@ -33,6 +33,29 @@ static void Require(bool condition) {
     if (!condition) throw std::runtime_error("Formatting check failed");
 }
 
+struct GuestVaListFixture {
+    std::array<unsigned char, 176> registerSave{};
+    std::array<unsigned char, 64> overflow{};
+    size_t overflowSize = 0;
+    VaList arguments;
+
+    GuestVaListFixture() : arguments{8, 48, overflow.data(), registerSave.data()} {}
+
+    template<class T> void General(size_t index, T value) {
+        std::memcpy(registerSave.data() + 8 + index * 8, &value, sizeof(value));
+    }
+
+    void Floating(size_t index, double value) {
+        std::memcpy(registerSave.data() + 48 + index * 16, &value, sizeof(value));
+    }
+
+    template<class T> void Stack(T value) {
+        Require(overflowSize + 8 <= overflow.size() && sizeof(value) <= 8);
+        std::memcpy(overflow.data() + overflowSize, &value, sizeof(value));
+        overflowSize += 8;
+    }
+};
+
 static int APS5_VABI FormatList(char* buffer, size_t size, const char* format, ...) {
     __builtin_sysv_va_list args;
     __builtin_sysv_va_start(args, format);
@@ -349,6 +372,32 @@ static void CheckPositionalUnknownConversion() {
         Require(std::memcmp(&args, &original, sizeof(args)) == 0);
     }
     Require(FormatList(output, sizeof(output), "%1$C%d", 7) == 3 && std::strcmp(output, "%C7") == 0);
+}
+
+static void CheckMixedGuestVaListRegistersAndStack() {
+    char actual[256];
+    const char* text = "guest";
+    const void* pointer = reinterpret_cast<const void*>(std::uintptr_t{0x12345678});
+    const char* format = "%d|%s|%p|%.3f|%*.*f|%lld|%lld|%lld|%lld|%lld|%lld";
+    GuestVaListFixture fixture;
+    fixture.General(0, 17);
+    fixture.General(1, text);
+    fixture.General(2, pointer);
+    fixture.General(3, 8);
+    fixture.General(4, 2);
+    fixture.Floating(0, 3.125);
+    fixture.Floating(1, 1.25);
+    fixture.Stack(101ll);
+    fixture.Stack(202ll);
+    fixture.Stack(303ll);
+    fixture.Stack(404ll);
+    fixture.Stack(505ll);
+    fixture.Stack(606ll);
+    const VaList original = fixture.arguments;
+    const int actualCount = vsnprintf_nid_postfix(actual, sizeof(actual), format, &fixture.arguments);
+    const char* expected = "17|guest|12345678|3.125|    1.25|101|202|303|404|505|606";
+    Require(actualCount == static_cast<int>(std::strlen(expected)) && std::strcmp(actual, expected) == 0 &&
+        std::memcmp(&fixture.arguments, &original, sizeof(original)) == 0);
 }
 
 static void CheckSecureCountBeforeInputFailure() {
@@ -1447,6 +1496,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     CheckPositionalUnknownConversion();
+    CheckMixedGuestVaListRegistersAndStack();
     CheckDanglingExponentMantissa();
     CheckDanglingExponentScan();
     CheckNanSequenceScan();

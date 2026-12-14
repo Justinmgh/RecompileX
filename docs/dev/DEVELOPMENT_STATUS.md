@@ -1,12 +1,12 @@
 # RecompileX development status
 
-**2026-12-14 · RxProbe architecture check correction · Published on `icbto09/RecompileX` main**
+**2026-12-14 · P0 guest va_list crash investigation · Implementation validated locally; publication pending**
 
 ## Current development objectives
 
-- Verify on iPhone whether the revised Apple arena lets Dreaming Sarah map
-  direct memory and continue past the original failure. The local model
-  reproduces a possible cause. The actual device layout is still unknown.
+- Rebuild the iOS libraries with the guest-aware formatting fix, then verify
+  Dreaming Sarah on iPhone. The first direct mapping and guest startup now
+  succeed; the latest device run stops in guest `vsnprintf`.
 - Target fully offline, on-device PS5 recompilation on iPhone. First demonstrate
   generation, signing, loading and execution of a small ARM64 Mach-O on the phone.
 - Keep this document current for Codex and the Game Troubleshooting and Development
@@ -16,14 +16,14 @@
 ### Progress against the shared task list
 
 The project publishes routine instructions in [Development tasks](DEVELOPMENT_TASKS.md).
-The latest task file was read from main before this change. The user additionally
-requested a manual workflow for the standalone RxProbe unsigned IPA.
+The latest task file was read from main before this investigation.
 
 | Task | Progress |
 | --- | --- |
-| Add a manual RxProbe unsigned IPA workflow | The second run built the app successfully. Corrected the packaging architecture check argument order. IPA production awaits a new authorized run. |
-| Retest Dreaming Sarah on iPhone | Awaiting a physical-device run of the allocator changes published at `e8840b0320`. The local reproduction and requested diagnostics are below. |
-| Verify the synthetic Mach-O probe on iPhone | Five host-generated cases passed in emulation. Awaiting the device-generated result or last recorded stage. |
+| P0 ARM64 guest `va_list` crash | Explicit guest formatting and scanning paths now read the PS5 SysV argument record. Mixed register/stack tests pass locally. Rebuild the iOS libraries and retest on device. |
+| RxProbe unsigned IPA verification | The manual workflow is locally validated. Run `49241720741` was cancelled while queued. A new `workflow_dispatch` run requires the user to initiate it; no IPA is available. |
+| Retest Dreaming Sarah | The latest device report confirms the initial arena correction, first direct mapping, guest startup and save data search. The new `vsnprintf` crash is addressed in local code; device retest is pending. |
+| Verify synthetic Mach-O probe on iPhone | Host generation and emulation passed. On-device generation, signing, loading and execution remain unverified. |
 
 ## Environment configuration and limitations
 
@@ -63,9 +63,8 @@ same image. Workflow YAML and shell syntax passed. The convention check passed
 against main and reproduced the ten existing upstream findings.
 Successful IPA packaging and physical-device execution remain unverified.
 
-The retry on `40082a31bb` was manually dispatched as run
-`49241720741`. It remains queued on the macOS runner pool, so no Xcode step
-has started and no IPA result is available yet.
+Run `49241720741` on `40082a31bb` was cancelled while queued. The corrected
+workflow has not produced an IPA. Another manual run requires explicit user request.
 
 The manual run at `8d2b43ec88` exited 65 while linking RxProbe. Xcode wrote
 `libprobe_image.a` under the runner's temporary directory because the workflow
@@ -107,6 +106,14 @@ changes, each marked `[skip ci]`. No Apple build or device run is implied.
 | `6f61c23308` | Standalone [iOS probe](../../tools/ios/probe) and host generator |
 | `0415fed687` | Largest host mapping bounds at Apple arena startup |
 
+### P0 guest va_list fix
+
+The explicit guest formatting and scanning changes and synthetic SysV argument
+fixture are validated locally in this update. They are not yet published. The
+current published base is `92d3b5d54727ca43c5884dd9ee021800de438fe9`; the
+validated change will receive a `[skip ci]` commit after the final checks.
+Physical iPhone verification remains pending.
+
 ### Dreaming Sarah investigation
 
 RxPlayer entered guest execution. Thread 11 aborted with `EXC_CRASH/SIGABRT`
@@ -125,6 +132,57 @@ every successful reservation above that cutoff. The report gives a 385 GiB
 guard size without its position. Abort-time register values do not establish
 the original length or alignment. The duplicate SDL warnings do not explain
 the observed allocator exception.
+
+The next physical-device report confirms the arena correction progressed past
+the original failure: the host ceiling was 512 GiB, the largest reported host
+mapping was 64–448 GiB, 64 GiB was reserved and 32 GiB retained. The first
+direct mapping at `0x7000000000` succeeded with length and alignment `0x10000`.
+Guest thread startup and save data directory search also succeeded. The new
+failure is `EXC_BAD_ACCESS` / `SIGBUS`, `KERN_PROTECTION_FAILURE` at
+`0x0000003000000010` on thread 11, with
+`__vfprintf → _vsnprintf → FormatBounded → rx::Bridge<&vsnprintf_nid_postfix>`.
+
+### P0 ARM64 va_list formatting crash
+
+The crash stack reaches the explicit guest `vsnprintf_nid_postfix` API. The
+guest `VaList` in `SceTypes.hpp` is the packed 24-byte x86-64 System V record:
+`gp_offset`, `fp_offset`, `overflow_arg_area` and `reg_save_area`. Apple ARM64
+uses a different native `std::va_list` representation. Before this change the
+non-Windows explicit `vsnprintf` path cast the guest record to
+`std::va_list*`, then called `std::vsnprintf`; that mismatched interpretation
+accounts for the invalid host read at the reported address.
+
+The explicit guest `vasprintf`, `vfprintf`, `vprintf`, `vsprintf`, `vsnprintf`
+and `vfscanf` paths now use the existing guest-aware `FormatWindows` parser or
+`FormatArguments` scanner. `vfscanf` retains `FileStream` open, mode, status and
+directory-read-error handling while using the guest argument reader for both
+narrow and wide conversions. Bounded formatting translates formatter size
+overflow to `-1` and `EOVERFLOW`.
+
+The new regression test builds a synthetic PS5 `VaList` directly, without
+copying a host `va_list`. It covers integer, string and pointer arguments,
+floating-point values, dynamic width and precision, exhaustion of the five
+available general-register argument slots and overflow stack arguments, mixed
+types, and the guarantee that the
+input guest record is not mutated. Native variadic wrappers remain separate
+from the explicit guest `VaList` entry points. Their host lists are only
+converted by `GuestVaListFromHost` on x86-64 and Windows; on Apple ARM64 that
+helper rejects conversion instead of reading one ABI as another. Some native
+wrappers that need guest-only format extensions therefore remain unsupported
+on Apple ARM64.
+
+The audit found no other direct `reinterpret_cast<std::va_list*>` of an
+explicit guest record in the local libc source. The guarded host-to-guest
+helper is also used by native variadic wrappers in `Formatting.cpp`,
+`FormattingWide.cpp`, `ScanningWide.cpp`, `AllocatingStrings.cpp`, `Syslog.cpp`
+and `Errors.cpp`; these paths were not changed to reinterpret guest data as
+native data. Upstream PR #19434 is a separate integration risk: its proposed
+`vsnprintf`/`vsprintf` forwarders cast a native variadic list to `VaList*`.
+Do not integrate those wrappers unchanged on Apple ARM64.
+
+This patch addresses the crash path identified in the device trace. It does
+not establish that every Apple native variadic wrapper supports guest-only
+format extensions, nor has it been rebuilt for iOS or retested on the phone.
 
 ### Upstream review
 
@@ -157,6 +215,11 @@ stay disjoint. For non-fixed direct maps, translate placement ENOMEM into
 mappings and unrelated exceptions keep their prior handling. A returned error
 alone would still leave the game without the requested mapping.
 
+Explicit guest `v*` formatting and scanning APIs consume the guest's packed
+SysV `VaList` through the guest-aware parser. Native variadic wrappers remain
+separate; the host-to-guest conversion helper remains guarded to x86-64 and
+Windows rather than interpreting Apple ARM64 storage as SysV.
+
 Retain the [C++ backend](RECOMPILER.md) as the reference for guest registers,
 stack effects and library bridges. The [existing iOS path](IOS.md) converts on
 a host and loads a packaged library through `RxPlayer`. A local compiler on the
@@ -168,6 +231,29 @@ reduce tool dependencies but must implement instruction selection, relocations
 and ABI handling. Measure memory, time and correctness before selecting a backend.
 
 ## Local validation and test results
+
+### Guest formatting and scanning
+
+- Rebuilt `guest_formatting_tests`, `guest_stdio_variadic_tests`,
+  `guest_wide_formatting_tests`, `guest_wide_stream_scan_tests` and
+  `guest_scan_count_tests` in `/workspace/rx-full`. Six focused CTests passed:
+  `guest_formatting`, `guest_sprintf_s_constraints`, `guest_stdio_variadic`,
+  `guest_wide_formatting`, `guest_wide_stream_scan` and `guest_scan_count`.
+- The guest allocating strings target rebuilt, but its CTest stops before the
+  formatting case: the sandbox denies `process_vm_writev` with `EPERM`. A prior
+  retry outside the sandbox returned `ENOSYS`. This environment limitation is
+  separate from the formatter changes.
+- `python3 tools/check_conventions.py --base origin/main` passed. The required
+  default comparison still reports only the ten separately recorded
+  pre-existing upstream convention errors.
+- `python3 tools/pr_overlap.py --names vsnprintf_nid_postfix
+  vfprintf_nid_postfix vasprintf_nid_postfix vprintf_nid_postfix
+  vsprintf_nid_postfix vfscanf_nid_postfix` searched 1,013 open upstream PRs.
+  It found the `vsnprintf`/`vsprintf` export forwarders in PR #19434; the
+  native-list casts in that proposal are unsafe on Apple ARM64 as described
+  above. No other matching export proposals were reported.
+- `git diff --check` passed. No CI workflow was dispatched and no game files
+  were uploaded.
 
 ### Guest memory
 
@@ -310,8 +396,8 @@ still exits 1 with the same ten findings against upstream.
 
 ## Known issues and outstanding tasks
 
-1. Rebuild the iOS libraries including libc and libkernel from this revision
-   and run the same local game and player configuration. Capture the
+1. Rebuild the iOS libraries including libc and libkernel from the published
+   revision and run the same local game and player configuration. Capture the
    `guest arena:` startup lines, `map direct:` first success or failure and
    any `guest arena exhausted:` line from `player.log` or the device console.
    Compare the largest host mapping with the reported guard size. Check
@@ -319,15 +405,22 @@ still exits 1 with the same ten findings against upstream.
    effective alignment, hint, total free bytes and largest aligned gap.
    Check how far guest execution proceeds. A first success alone cannot rule
    out a later failed allocation.
-2. Verify the standalone probe on an iPhone independently of RxPlayer.
+2. The RxProbe IPA workflow has no artifact from the cancelled run. A user
+   must initiate the manual workflow; then verify generation, signing, loading
+   and execution on an iPhone independently of RxPlayer.
 3. The three earlier tooling failures and ten convention errors remain
    separate. No unrelated cleanup or GPU changes were made.
+4. The Release bridge test crashes were investigated independently. All ten
+   Release recompiler tests now pass; the two bridge tests passed three
+   consecutive reruns. They are not implicated by this player crash.
 
 ## Pending user decisions and authorizations
 
-- Device evidence needed next. Provide sanitized diagnostic lines and progress,
-  plus a redacted crash stack if termination recurs. Keep game data local.
-  For the separate probe, report the OS version and stage or matching result.
+- The next iPhone test needs the rebuilt libc and libkernel from the published
+  revision. Provide sanitized diagnostics and progress, plus a redacted crash
+  stack if termination recurs. Keep game data local. For the separate probe,
+  initiate the manual workflow and report the OS version and last recorded
+  stage or matching result.
 - Routine validated fast-forward pushes to `icbto09/RecompileX` main are
   authorized. Include `[skip ci]` and review triggers before each push.
   Preserve published history. CI builds require separate explicit authorization.
