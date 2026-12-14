@@ -1,6 +1,6 @@
 # RecompileX development status
 
-**2026-12-14 · Expo EAS RxProbe integration finalized · commit `304f954063` · no provider build started**
+**2026-12-14 · Expo EAS RxProbe integration finalized · implementation `304f954063`, status `c3503d222e` · no provider build started**
 
 ## Current development objectives
 
@@ -134,10 +134,11 @@ local workflow assertions are validated; the
 remote custom config, macOS build, artifact download and physical-device
 install remain unverified. No EAS or GitHub build was started.
 
-The validated integration and documentation changes were committed in
-`304f954063` with `[skip ci]`. This status refresh is being published with a
-second `[skip ci]` commit by fast-forward to `main`. No provider build or
-GitHub workflow was dispatched.
+The validated integration changes are published on `main` in
+`304f954063c1f902e51fd14233a27483d77ed5ad`. The status and task documentation
+were published by fast-forward in `c3503d222e6508cd8090bcacb845c7622e003530`;
+both commits include `[skip ci]`. The Actions API reported no run for the push
+and no queued or in-progress jobs. No provider build or workflow was dispatched.
 
 ### Manual RxProbe build workflow
 
