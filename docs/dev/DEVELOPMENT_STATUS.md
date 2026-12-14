@@ -1,6 +1,6 @@
 # RecompileX development status
 
-**2026-12-14 · Expo EAS RxProbe provider prepared · Locally validated; publication pending; EAS build not started**
+**2026-12-14 · Expo EAS RxProbe provider prepared · Published in `3705666d32`; EAS build not started**
 
 ## Current development objectives
 
@@ -110,9 +110,9 @@ below. `git diff --check` passed. This Linux environment has no Xcode, Apple
 SDK or EAS CLI, so neither the custom build schema nor actual IPA generation
 has been exercised on a provider.
 
-The implementation will be published with `[skip ci]` after validation. The
-trigger review parsed all GitHub workflow files: the new EAS workflow and the
-changed GitHub RxProbe workflow are manual only. Existing push/pull request
+The implementation was published in commit `3705666d32` with `[skip ci]`.
+The trigger review parsed all GitHub workflow files: the new EAS workflow and
+the changed GitHub RxProbe workflow are manual only. Existing push/pull request
 workflows are covered by the commit's `[skip ci]`; scheduled and
 `workflow_run` events are not initiated by this push. The GitHub Actions API
 showed no queued or running workflows at review time. No build job ran.
