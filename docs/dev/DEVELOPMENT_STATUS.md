@@ -1,6 +1,6 @@
 # RecompileX development status
 
-**2026-12-14 · RxProbe linker path correction · Published on `icbto09/RecompileX` main**
+**2026-12-14 · RxProbe architecture check correction · Published on `icbto09/RecompileX` main**
 
 ## Current development objectives
 
@@ -21,7 +21,7 @@ requested a manual workflow for the standalone RxProbe unsigned IPA.
 
 | Task | Progress |
 | --- | --- |
-| Add a manual RxProbe unsigned IPA workflow | The first manual run reached the app link step. Corrected the library output path mismatch in `.github/workflows/rx-probe.yml`. IPA production awaits a new authorized run. |
+| Add a manual RxProbe unsigned IPA workflow | The second run built the app successfully. Corrected the packaging architecture check argument order. IPA production awaits a new authorized run. |
 | Retest Dreaming Sarah on iPhone | Awaiting a physical-device run of the allocator changes published at `e8840b0320`. The local reproduction and requested diagnostics are below. |
 | Verify the synthetic Mach-O probe on iPhone | Five host-generated cases passed in emulation. Awaiting the device-generated result or last recorded stage. |
 
@@ -54,6 +54,15 @@ The separate checkout preserves the original worktree.
 
 ### Manual RxProbe build workflow
 
+The next supplied run at `84e99bb01d` completed the Xcode build successfully.
+Packaging then failed because Apple lipo treated the executable path after
+`-verify_arch arm64` as another architecture name. The corrected command is
+`xcrun lipo "$app/RxProbe" -verify_arch arm64`. Local LLVM lipo verification
+accepted a synthetic ARM64 Mach-O and rejected an x86-64 requirement for that
+same image. Workflow YAML and shell syntax passed. The convention check passed
+against main and reproduced the ten existing upstream findings.
+Successful IPA packaging and physical-device execution remain unverified.
+
 The manual run at `8d2b43ec88` exited 65 while linking RxProbe. Xcode wrote
 `libprobe_image.a` under the runner's temporary directory because the workflow
 overrode `CONFIGURATION_BUILD_DIR`. CMake's linker command expected the archive
@@ -64,7 +73,7 @@ directory. Two integer narrowing warnings in `Probe.cpp` were nonfatal.
 Local checks verified the manual trigger, shell syntax and agreement with
 the linker path in the log. A synthetic app fixture passed ZIP integrity
 and layout checks using Linux copy tools. The Apple metadata and architecture
-checks, corrected Xcode link and device run still need Apple hardware.
+checks and device run needed Apple hardware at that milestone.
 
 The workflow **RxProbe unsigned IPA** uses only `workflow_dispatch` on macOS 15.
 It configures `tools/ios/probe` with Xcode for ARM64 and iOS 18, disables code

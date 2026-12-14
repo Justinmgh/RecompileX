@@ -47,7 +47,7 @@ jobs:
           test -x "$app/RxProbe"
           test ! -e "$app/_CodeSignature"
           test ! -e "$app/embedded.mobileprovision"
-          xcrun lipo -verify_arch arm64 "$app/RxProbe"
+          xcrun lipo "$app/RxProbe" -verify_arch arm64
           /usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist" | grep -Fx RxProbe
           mkdir -p "$RUNNER_TEMP/rx-probe-package/Payload"
           ditto "$app" "$RUNNER_TEMP/rx-probe-package/Payload/RxProbe.app"
