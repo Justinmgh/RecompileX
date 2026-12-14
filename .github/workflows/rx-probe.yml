@@ -1,0 +1,64 @@
+name: RxProbe unsigned IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rx-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rx-probe:
+    runs-on: macos-15
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Configure standalone probe
+        run: |
+          cmake -S tools/ios/probe -B build-rx-probe -G Xcode \
+            -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 \
+            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
+
+      - name: Build unsigned device app
+        run: |
+          xcodebuild -project build-rx-probe/RxProbe.xcodeproj \
+            -scheme RxProbe -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/rx-probe-products" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          app="$RUNNER_TEMP/rx-probe-products/RxProbe.app"
+          test -f "$app/Info.plist"
+          test -x "$app/RxProbe"
+          test ! -e "$app/_CodeSignature"
+          test ! -e "$app/embedded.mobileprovision"
+          xcrun lipo -verify_arch arm64 "$app/RxProbe"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist" | grep -Fx RxProbe
+          mkdir -p "$RUNNER_TEMP/rx-probe-package/Payload"
+          ditto "$app" "$RUNNER_TEMP/rx-probe-package/Payload/RxProbe.app"
+          cd "$RUNNER_TEMP/rx-probe-package"
+          zip -qry "$GITHUB_WORKSPACE/RxProbe-unsigned.ipa" Payload
+          unzip -t "$GITHUB_WORKSPACE/RxProbe-unsigned.ipa"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: RxProbe-unsigned
+          path: RxProbe-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14

@@ -1,6 +1,6 @@
 # RecompileX development status
 
-**2026-12-14 · Guest address space and iPhone retest · Published on `icbto09/RecompileX` main**
+**2026-12-14 · RxProbe manual build workflow · Published on `icbto09/RecompileX` main**
 
 ## Current development objectives
 
@@ -16,10 +16,12 @@
 ### Progress against the shared task list
 
 The project publishes routine instructions in [Development tasks](DEVELOPMENT_TASKS.md).
-This milestone establishes the channel with the two existing device follow-ups.
+The latest task file was read from main before this change. The user additionally
+requested a manual workflow for the standalone RxProbe unsigned IPA.
 
 | Task | Progress |
 | --- | --- |
+| Add a manual RxProbe unsigned IPA workflow | Implemented in `.github/workflows/rx-probe.yml`. YAML structure and shell syntax passed local validation. The standalone host target built and generated its synthetic dylib. Apple compilation and IPA production await an authorized manual run. |
 | Retest Dreaming Sarah on iPhone | Awaiting a physical-device run of the allocator changes published at `e8840b0320`. The local reproduction and requested diagnostics are below. |
 | Verify the synthetic Mach-O probe on iPhone | Five host-generated cases passed in emulation. Awaiting the device-generated result or last recorded stage. |
 
@@ -49,6 +51,25 @@ The separate checkout preserves the original worktree.
 | pip disabled its unwritable cache and initially found no CMake distribution | Installation succeeded without caching through the approved proxy. |
 
 ## Completed work and relevant commit references
+
+### Manual RxProbe build workflow
+
+The workflow **RxProbe unsigned IPA** uses only `workflow_dispatch` on macOS 15.
+It configures `tools/ios/probe` with Xcode for ARM64 and iOS 18, disables code
+signing, builds the Release app and checks its executable, architecture and
+bundle metadata before packaging `Payload/RxProbe.app`. It uploads only
+`RxProbe-unsigned.ipa` as the `RxProbe-unsigned` artifact for 14 days.
+Repository permissions are limited to reading contents.
+
+After explicit authorization for a build, select this workflow in GitHub Actions,
+choose the desired branch and use **Run workflow**. Download the artifact and
+sign the app through the intended device installation method before testing.
+Publishing the workflow uses `[skip ci]`. Its trigger and the existing push
+workflow triggers were reviewed. Local validation covered YAML, shell syntax,
+a Release host build and generation of a synthetic dylib. An Apple runner and
+physical iPhone are required to verify the IPA and device execution.
+
+
 
 The previous publications were `87801e10fc` (environment) and `1b5f933486`
 (relinker and host experiments). This main update includes the following
