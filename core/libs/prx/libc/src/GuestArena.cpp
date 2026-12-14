@@ -323,7 +323,13 @@ private:
 #if defined(__linux__) || defined(__APPLE__)
     void SeedHostUsedRanges() {
 #ifdef __APPLE__
+        std::uintptr_t largestHostStart = 0;
+        std::uintptr_t largestHostEnd = 0;
         for (const auto& [begin, end] : HostMappings(&_sealedRegions)) {
+            if (begin < ApplicationAreaEnd && end > ArenaStart && end - begin > largestHostEnd - largestHostStart) {
+                largestHostStart = begin;
+                largestHostEnd = end;
+            }
 #else
         for (const auto& [begin, end] : HostMappings()) {
 #endif
@@ -344,6 +350,9 @@ private:
             static_cast<std::size_t>(_base), static_cast<std::size_t>(_end),
             _reservedChunks.empty() ? std::size_t{0} : static_cast<std::size_t>(_reservedChunks.front().first),
             _hostRegions.size(), _sealedRegions.size());
+        std::fprintf(stderr, "guest arena: largestHostStart=0x%zx largestHostEnd=0x%zx bytes=0x%zx\n",
+            static_cast<std::size_t>(largestHostStart), static_cast<std::size_t>(largestHostEnd),
+            static_cast<std::size_t>(largestHostEnd - largestHostStart));
         _reservedChunks.clear();
 #endif
         const int mapperError = ReserveNoReplace(MapperWindowStart, MapperWindowBytes);
