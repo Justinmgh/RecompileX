@@ -1,6 +1,6 @@
 # RecompileX development status
 
-**2026-12-14 · GitHub Actions Linux EAS submission workflow implemented and locally validated · no workflow or provider build started**
+**2026-12-14 · GitHub Actions Linux EAS submission workflow implemented and locally validated · implementation `eb9c0d50c8` · no workflow or provider build started**
 
 ## Current development objectives
 
@@ -117,7 +117,11 @@ verify its behavior and URL output. `git diff --check` and
 default convention check reports the same ten pre-existing upstream errors
 listed below and no new findings. A fresh `npm exec` install could not reach
 the npm registry through this environment's proxy (`EPERM`), so the cached
-CLI was used for the local profile check. No workflow or build was started.
+CLI was used for the local profile check. The validated implementation was
+fast-forward-published to `main` in commit `eb9c0d50c8b1bb2865c92aae997553e87deb5e09`
+with `[skip ci]`. GitHub's Actions API showed no push run for that commit and
+no queued or in-progress jobs at the post-push check. No workflow or build was
+started.
 
 ### Expo EAS Build provider for RxProbe
 
