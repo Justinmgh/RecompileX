@@ -1,6 +1,6 @@
 # RecompileX development status
 
-**2026-12-14 · P0 guest va_list crash investigation · Implementation validated locally; publication pending**
+**2026-12-14 · P0 guest va_list crash investigation · Published; device retest pending**
 
 ## Current development objectives
 
@@ -109,10 +109,8 @@ changes, each marked `[skip ci]`. No Apple build or device run is implied.
 ### P0 guest va_list fix
 
 The explicit guest formatting and scanning changes and synthetic SysV argument
-fixture are validated locally in this update. They are not yet published. The
-current published base is `92d3b5d54727ca43c5884dd9ee021800de438fe9`; the
-validated change will receive a `[skip ci]` commit after the final checks.
-Physical iPhone verification remains pending.
+fixture are validated locally and published in `6790659f1571bd0b8f0eb859b79eb5dccfd6511e`
+with `[skip ci]`. Physical iPhone verification remains pending.
 
 ### Dreaming Sarah investigation
 
