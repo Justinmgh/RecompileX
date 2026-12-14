@@ -98,7 +98,7 @@ static double FormatSum(const char* types, ...) {
 
 uint64_t rx_bridge_variadic(uint64_t a, uint64_t b, uint64_t c) {
     const double x = (double)(int32_t)a / 16.0;
-    const double first = host_format_sum("idid", (int)b, x, (int64_t)c, x * 2.0);
+    const double first = host_format_sum("idid", (int)b, x, (int)c, x * 2.0);
     const double second = host_format_sum("iiiiiiiidddddddddd", 1, 2, 3, (int)a, 5, 6, (int)b, 8, 0.5, 1.5, x, 3.5, 4.5, 5.5, 6.5, x * 3.0, 8.5, 9.5);
     const double third = FormatSum("didi", x, (int)c, 2.0, (int)a);
     const double fourth = FormatSum("iiiiiiidi", 1, (int)a, 3, 4, 5, 6, 7, x, (int)b);
@@ -111,7 +111,7 @@ uint64_t rx_bridge_variadic(uint64_t a, uint64_t b, uint64_t c) {
 }
 
 uint64_t rx_bridge_forward(uint64_t a, uint64_t b, uint64_t c) {
-    const int64_t three = host_join_ints(3, (int)a, (long)b, (short)c);
+    const int64_t three = host_join_ints(3, (int)a, (int)b, (short)c);
     const int64_t eight = host_join_ints(8, 1, (int)b, 3, 4, (int)c, 6, 7, (int)a);
     const double weighted = host_weighted((int64_t)c, "ddii", (double)(int16_t)a, 0.25, (int)b, 7);
     uint64_t bits;

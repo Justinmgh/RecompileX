@@ -126,17 +126,23 @@ double host_vformat_sum(const char* types, rx::GuestVaList* list) {
     return sum;
 }
 
+static double NativeFormatSum(const char* types, va_list arguments) {
+    double sum = 0;
+    double weight = 1;
+    for (const char* type = types; *type != 0; ++type) {
+        if (*type == 'i') sum += weight * static_cast<std::uint32_t>(va_arg(arguments, int));
+        else sum += weight * va_arg(arguments, double);
+        weight += 0.5;
+    }
+    return sum;
+}
+
 double host_format_sum(const char* types, ...) {
-#if defined(__x86_64__)
     va_list arguments;
     va_start(arguments, types);
-    const double result = host_vformat_sum(types, reinterpret_cast<rx::GuestVaList*>(arguments));
+    const double result = NativeFormatSum(types, arguments);
     va_end(arguments);
     return result;
-#else
-    static_cast<void>(types);
-    std::abort();
-#endif
 }
 
 int64_t host_join_ints(int count, ...) {
@@ -153,17 +159,11 @@ double host_vweighted(int64_t bias, const char* types, HostVaList* list) {
 }
 
 double host_weighted(int64_t bias, const char* types, ...) {
-#if defined(__x86_64__)
     va_list arguments;
     va_start(arguments, types);
-    const double result = host_vweighted(bias, types, reinterpret_cast<HostVaList*>(arguments));
+    const double result = NativeFormatSum(types, arguments) + static_cast<double>(bias % 1000);
     va_end(arguments);
     return result;
-#else
-    static_cast<void>(bias);
-    static_cast<void>(types);
-    std::abort();
-#endif
 }
 
 }
