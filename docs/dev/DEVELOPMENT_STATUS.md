@@ -1,6 +1,6 @@
 # RecompileX development status
 
-**2026-12-14 · Selectable macOS build runners · Locally validated; publication pending**
+**2026-12-14 · Selectable macOS build runners · Published; hosted build verification pending**
 
 ## Current development objectives
 
@@ -143,8 +143,10 @@ contract were checked with PyYAML and explicit assertions.
 
 These checks do not execute Xcode, configure against an Apple SDK, or build on
 macOS. The four hosted labels' actual end-to-end iOS builds remain unverified
-until a user starts the manual workflows. Publication of this implementation
-is pending local commit and fast-forward push.
+until a user starts the manual workflows. Implementation commit
+`51649edf77` was pushed to main with `[skip ci]`. The edited workflow files
+remain manual-dispatch-only; the repository-wide push trigger review was
+completed before publication. No CI workflow was started.
 
 
 
