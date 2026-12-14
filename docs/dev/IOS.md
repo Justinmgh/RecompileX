@@ -24,6 +24,29 @@ cmake --build build-ios --target libs -- -k 0
 
 The **iOS libraries** workflow (`.github/workflows/ios-libs.yml`) does the same on GitHub. It only runs when started from the Actions tab. With *keep going* on, it builds everything it can and the run summary lists every library that failed and why, grouped by kind.
 
+### Selecting a macOS runner
+
+Both the **iOS libraries** and **RxProbe unsigned IPA** manual workflows offer these standard GitHub-hosted runners:
+
+| Workflow option | Host architecture and profile | iOS target |
+| --- | --- | --- |
+| `macos-15` (default) | Apple Silicon ARM64 (M1), 3 vCPU, 7 GB RAM | ARM64 |
+| `macos-26` | Apple Silicon ARM64 (M1), 3 vCPU, 7 GB RAM | ARM64 |
+| `macos-15-intel` | Intel x86-64, 4 vCPU, 14 GB RAM | ARM64 |
+| `macos-26-intel` | Intel x86-64, 4 vCPU, 14 GB RAM | ARM64 |
+
+GitHub's current [hosted runner documentation](https://github.com/github/docs/blob/main/data/reusables/actions/supported-github-runners.md) lists all four labels for public and private repositories with these profiles. The [macOS runner images](https://github.com/actions/runner-images/tree/main/images/macos) provide the corresponding Xcode and iOS SDK toolchains. Image contents change over time; each run prints and keys its selected macOS version, Xcode build, iPhoneOS SDK, Clang, CMake and Homebrew build-tool versions.
+
+The workflow dropdown chooses the **build host** only. The host tools and generators are built for the selected runner's native architecture. CMake and Xcode continue to cross-compile the libraries, FFmpeg and RxProbe for iOS ARM64 with an iOS 18.0 deployment target on both Intel and Apple Silicon hosts. The setup step verifies that the selected label agrees with `uname -m`, records the active Xcode in `DEVELOPER_DIR`, and exports the fixed iOS target settings.
+
+To select a runner, open **Actions**, choose either manual workflow, select the branch, and use **Run workflow**. Choose an option in **GitHub-hosted macOS runner**; `macos-15` remains selected by default and preserves the existing runner choice. All existing iOS library inputs, artifact names and packaging steps remain available. The unsigned RxProbe artifact keeps its existing name and retention period.
+
+The caches are separated by runner label and host architecture. Their toolchain fingerprint includes the macOS image build, Xcode and iOS SDK, Clang, CMake and installed Homebrew build-tool versions; dependency fingerprints include recursive submodule revisions and the FFmpeg patch, build recipe, triplet and packaging script. A cache created with a different SDK, compiler, runner architecture or dependency revision will not be reused.
+
+The workflows do not configure concurrency groups, so starting another manual run will not supersede a pending run or cancel an active run through a same-ref concurrency policy. Multiple runs may consume separate hosted runners at the same time. A MacinCloud self-hosted option will only be considered after the selected plan and runner registration are confirmed; no unconfigured runner is exposed in these dropdowns.
+
+The workflow definitions and runner labels can be checked locally, but this Linux development environment cannot verify an actual macOS/Xcode build. Select each requested runner in a user-initiated `workflow_dispatch` run to establish its end-to-end build support.
+
 FFmpeg comes from the same vcpkg recipe as the desktop packages (`3rdparty/ffmpeg-core/ffmpeg.patch`), at the vcpkg commit that patch was made for, built with the `arm64-ios-release` triplet in `tools/ios/triplets`. The first run builds it (about half an hour); later runs take it from the cache.
 
 ### What the iOS configuration changes

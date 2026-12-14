@@ -18,15 +18,23 @@ evidence or decision needed to continue in [Development status](DEVELOPMENT_STAT
 
 ## Current tasks
 
+- **Selectable macOS workflow runners (implementation complete).** Both manual
+  iOS workflows now offer `macos-15`, `macos-26`, `macos-15-intel` and
+  `macos-26-intel`, with `macos-15` as the default. Host tools use the runner's
+  native architecture while the iOS target remains ARM64. Cache keys include
+  relevant toolchain and dependency versions, the options and selection
+  procedure are documented, and same-ref cancellation groups were removed.
+  Local checks passed; actual macOS/Xcode build verification remains open and
+  requires the user to initiate `workflow_dispatch`.
 - **P0: Fix ARM64 guest `va_list` formatting crash.** Audit explicit guest
   formatting and scanning APIs, keep native variadic calls on the host ABI,
   add mixed register and stack argument regression coverage, and validate
   locally without dispatching CI. After publication, retest the new libc on an
   iPhone using the Dreaming Sarah repro.
 - **RxProbe unsigned IPA verification.** The manual packaging workflow is
-  implemented and locally validated. A user must initiate its `workflow_dispatch`
-  run; then verify the unsigned IPA on a physical iPhone. Do not dispatch it
-  autonomously.
+  implemented and locally validated, with a selectable macOS runner. A user
+  must initiate its `workflow_dispatch` run; then verify the unsigned IPA on a
+  physical iPhone. Do not dispatch it autonomously.
 - **Retest Dreaming Sarah on iPhone.** When device evidence arrives, compare
   the arena diagnostics and guest progress with the original direct mapping failure.
 - **Verify the synthetic Mach-O probe on iPhone.** When a physical device run

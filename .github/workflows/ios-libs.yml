@@ -3,6 +3,16 @@ name: iOS libraries
 on:
   workflow_dispatch:
     inputs:
+      runner:
+        description: "GitHub-hosted macOS runner"
+        type: choice
+        options:
+          - macos-15
+          - macos-26
+          - macos-15-intel
+          - macos-26-intel
+        default: macos-15
+        required: true
       targets:
         description: "Build targets, separated by spaces (libs builds every library)"
         default: "libs"
@@ -19,13 +29,9 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ios-libs-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   ios-libs:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 360
     defaults:
       run:
@@ -45,14 +51,21 @@ jobs:
       - name: Install build tools
         run: |
           brew install ninja ccache pkg-config
-          xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
+
+      - id: runner
+        name: Select Xcode and verify host and target architectures
+        env:
+          RUNNER_LABEL: ${{ inputs.runner }}
+        run: bash tools/ios/prepare-hosted-runner.sh "$RUNNER_LABEL"
 
       - id: keys
-        name: Key the caches on the submodule commits
+        name: Key the caches on the toolchain and dependencies
         run: |
-          echo "ffmpeg=$(git -C 3rdparty/ffmpeg-core rev-parse HEAD)-$(cat tools/ios/build-ffmpeg.sh tools/ios/triplets/*.cmake | shasum | cut -c1-12)" >> "$GITHUB_OUTPUT"
-          echo "xcode=$(xcodebuild -version | head -n 1 | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          dependencies=$(git submodule status --recursive | shasum -a 256 | awk '{ print $1 }')
+          ffmpeg_inputs=$(shasum -a 256 3rdparty/ffmpeg-core/ffmpeg.patch tools/ios/build-ffmpeg.sh tools/ios/triplets/arm64-ios-release.cmake 3rdparty/ffmpeg-core/scripts/package.py | shasum -a 256 | awk '{ print $1 }')
+          printf 'dependencies=%s\n' "$dependencies" >> "$GITHUB_OUTPUT"
+          printf 'ffmpeg=%s-%s\n' "$(git -C 3rdparty/ffmpeg-core rev-parse HEAD)" "$ffmpeg_inputs" >> "$GITHUB_OUTPUT"
 
       - name: Build the host tools
         run: bash tools/ios/build-host-tools.sh "$HOST_TOOLS"
@@ -61,7 +74,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.FFMPEG_IOS }}
-          key: ffmpeg-ios-${{ steps.keys.outputs.xcode }}-${{ steps.keys.outputs.ffmpeg }}
+          key: ffmpeg-ios-${{ steps.runner.outputs.toolchain }}-${{ steps.keys.outputs.ffmpeg }}
 
       - name: Build FFmpeg for iOS
         if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
@@ -70,16 +83,16 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-ios-${{ steps.keys.outputs.xcode }}-${{ github.sha }}
-          restore-keys: ccache-ios-${{ steps.keys.outputs.xcode }}-
+          key: ccache-ios-${{ steps.runner.outputs.toolchain }}-${{ steps.keys.outputs.dependencies }}-${{ github.sha }}
+          restore-keys: ccache-ios-${{ steps.runner.outputs.toolchain }}-${{ steps.keys.outputs.dependencies }}-
 
       - name: Configure
         run: |
           set -o pipefail
           cmake -S . -B build-ios -G Ninja \
             -DCMAKE_SYSTEM_NAME=iOS \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 \
+            -DCMAKE_OSX_ARCHITECTURES="$IOS_TARGET_ARCH" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
             -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_TESTING=OFF \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \

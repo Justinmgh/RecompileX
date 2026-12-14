@@ -2,17 +2,24 @@ name: RxProbe unsigned IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "GitHub-hosted macOS runner"
+        type: choice
+        options:
+          - macos-15
+          - macos-26
+          - macos-15-intel
+          - macos-26-intel
+        default: macos-15
+        required: true
 
 permissions:
   contents: read
 
-concurrency:
-  group: rx-probe-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   rx-probe:
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 20
     defaults:
       run:
@@ -23,13 +30,18 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      - name: Select Xcode and verify host and target architectures
+        env:
+          RUNNER_LABEL: ${{ inputs.runner }}
+        run: bash tools/ios/prepare-hosted-runner.sh "$RUNNER_LABEL"
+
       - name: Configure standalone probe
         run: |
           cmake -S tools/ios/probe -B build-rx-probe -G Xcode \
             -DCMAKE_SYSTEM_NAME=iOS \
             -DCMAKE_OSX_SYSROOT=iphoneos \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 \
+            -DCMAKE_OSX_ARCHITECTURES="$IOS_TARGET_ARCH" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
             -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
 
       - name: Build unsigned device app

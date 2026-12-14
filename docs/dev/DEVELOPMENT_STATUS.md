@@ -1,12 +1,14 @@
 # RecompileX development status
 
-**2026-12-14 · P0 guest va_list crash investigation · Published; device retest pending**
+**2026-12-14 · Selectable macOS build runners · Locally validated; publication pending**
 
 ## Current development objectives
 
 - Rebuild the iOS libraries with the guest-aware formatting fix, then verify
   Dreaming Sarah on iPhone. The first direct mapping and guest startup now
   succeed; the latest device run stops in guest `vsnprintf`.
+- Allow the user to choose a supported GitHub-hosted macOS runner for the
+  manual iOS libraries and RxProbe workflows while keeping the iOS target ARM64.
 - Target fully offline, on-device PS5 recompilation on iPhone. First demonstrate
   generation, signing, loading and execution of a small ARM64 Mach-O on the phone.
 - Keep this document current for Codex and the Game Troubleshooting and Development
@@ -20,8 +22,9 @@ The latest task file was read from main before this investigation.
 
 | Task | Progress |
 | --- | --- |
+| Selectable macOS workflow runners | Implemented for both manual workflows and locally validated; `macos-15` remains the default. The actual macOS/Xcode jobs have not been run. |
 | P0 ARM64 guest `va_list` crash | Explicit guest formatting and scanning paths now read the PS5 SysV argument record. Mixed register/stack tests pass locally. Rebuild the iOS libraries and retest on device. |
-| RxProbe unsigned IPA verification | The manual workflow is locally validated. Run `49241720741` was cancelled while queued. A new `workflow_dispatch` run requires the user to initiate it; no IPA is available. |
+| RxProbe unsigned IPA verification | The manual workflow now has runner selection and remains locally validated. Run `49241720741` was cancelled while queued. A new `workflow_dispatch` run requires the user to initiate it; no IPA is available. |
 | Retest Dreaming Sarah | The latest device report confirms the initial arena correction, first direct mapping, guest startup and save data search. The new `vsnprintf` crash is addressed in local code; device retest is pending. |
 | Verify synthetic Mach-O probe on iPhone | Host generation and emulation passed. On-device generation, signing, loading and execution remain unverified. |
 
@@ -35,6 +38,7 @@ The latest task file was read from main before this investigation.
 | Local cross tools | Clang, LLD and LLVM objcopy 19.1.7 and Unicorn 2.1.4 under `/workspace/RecompileX-llvm19`. The earlier four-way comparison is local to this workspace. |
 | Memory tests | `source /workspace/rx-deps/activate` enables the isolated Linux build dependencies for `/workspace/rx-full`. The kernel denied userfaultfd access, so write tracking used byte comparisons. |
 | Hardware | No iPhone, Xcode signing environment, `/dev/dri` or standard Vulkan explicit-layer directory available. Full application and GPU validation remain open. |
+| macOS workflow builds | This workspace is Linux and has no Xcode or Apple SDK. Workflow parsing and synthetic setup checks do not verify a hosted macOS build. No workflow was dispatched. |
 
 ## Repository checkout results
 
@@ -78,20 +82,69 @@ the linker path in the log. A synthetic app fixture passed ZIP integrity
 and layout checks using Linux copy tools. The Apple metadata and architecture
 checks and device run needed Apple hardware at that milestone.
 
-The workflow **RxProbe unsigned IPA** uses only `workflow_dispatch` on macOS 15.
-It configures `tools/ios/probe` with Xcode for ARM64 and iOS 18, disables code
+The workflow **RxProbe unsigned IPA** uses only `workflow_dispatch` and offers
+the supported GitHub-hosted runner choices, defaulting to `macos-15`. It
+configures `tools/ios/probe` with Xcode for ARM64 and iOS 18, disables code
 signing, builds the Release app and checks its executable, architecture and
 bundle metadata before packaging `Payload/RxProbe.app`. It uploads only
 `RxProbe-unsigned.ipa` as the `RxProbe-unsigned` artifact for 14 days.
 Repository permissions are limited to reading contents.
 
 After explicit authorization for a build, select this workflow in GitHub Actions,
-choose the desired branch and use **Run workflow**. Download the artifact and
-sign the app through the intended device installation method before testing.
-Publishing the workflow uses `[skip ci]`. Its trigger and the existing push
-workflow triggers were reviewed. Local validation covered YAML, shell syntax,
-a Release host build and generation of a synthetic dylib. An Apple runner and
-physical iPhone are required to verify the IPA and device execution.
+choose the desired branch and runner, and use **Run workflow**. Download the
+artifact and sign the app through the intended device installation method
+before testing. Publishing the workflow uses `[skip ci]`. Its trigger and the
+existing push workflow triggers were reviewed. Local validation covered YAML,
+shell syntax, a Release host build and generation of a synthetic dylib. An
+Apple runner and physical iPhone are required to verify the IPA and device
+execution.
+
+### Selectable macOS build runners
+
+Both `.github/workflows/ios-libs.yml` and `.github/workflows/rx-probe.yml`
+now expose `macos-15`, `macos-26`, `macos-15-intel` and `macos-26-intel` as
+manual dispatch choices. `macos-15` remains the default. Existing iOS libraries
+inputs, artifact names, IPA packaging and `workflow_dispatch`-only triggers are
+preserved. No MacinCloud option is exposed while its plan and runner
+configuration remain unconfirmed.
+
+GitHub's current [standard hosted runner table](https://github.com/github/docs/blob/main/data/reusables/actions/supported-github-runners.md)
+lists these labels for public and private repositories. Its current profiles
+are Apple Silicon M1 ARM64 with 3 vCPU and 7 GB RAM, and Intel x86-64 with 4
+vCPU and 14 GB RAM. The runner setup verifies the selected label against the
+observed host architecture, reports the selected Xcode and iPhoneOS SDK, and
+exports the fixed ARM64 / iOS 18.0 target. Host tools are built natively;
+target architecture does not follow the host.
+
+FFmpeg and ccache keys now include a host/toolchain fingerprint covering the
+runner label and architecture, macOS build, Xcode build, iOS SDK, Clang, CMake
+and Homebrew tool versions. Dependency inputs include recursive submodule
+revisions and FFmpeg's patch, triplet, build script and packaging script.
+`docs/dev/IOS.md` describes the options, host/target distinction and selection
+procedure.
+
+Both workflows previously used a same-ref concurrency group with
+`cancel-in-progress: true`. GitHub can cancel a running job when another run
+enters that group, so this setting could explain a cancellation. The API
+history shows canceled runs but does not attribute the cancellation source.
+These groups were removed; manually started runs can now overlap and consume
+separate runners.
+
+Local checks parsed both workflow files and asserted the manual triggers, all
+four choices, `macos-15` default and absence of concurrency groups. Embedded
+workflow scripts and `prepare-hosted-runner.sh` passed `bash -n`. A synthetic
+setup harness exercised ARM64 and Intel host detection, the fixed ARM64/iOS
+18.0 target and rejection of a label/architecture mismatch. The required
+`python3 tools/check_conventions.py --base origin/main` passed. Its default
+upstream comparison still reports the ten documented pre-existing errors;
+there were no additional findings. `git diff --check` passed. `actionlint` is
+not installed in this workspace; YAML syntax and the workflow input/trigger
+contract were checked with PyYAML and explicit assertions.
+
+These checks do not execute Xcode, configure against an Apple SDK, or build on
+macOS. The four hosted labels' actual end-to-end iOS builds remain unverified
+until a user starts the manual workflows. Publication of this implementation
+is pending local commit and fast-forward push.
 
 
 
@@ -411,6 +464,10 @@ still exits 1 with the same ten findings against upstream.
 4. The Release bridge test crashes were investigated independently. All ten
    Release recompiler tests now pass; the two bridge tests passed three
    consecutive reruns. They are not implicated by this player crash.
+5. The hosted macOS runner choices have not been exercised by actual Xcode
+   builds. User initiation of each desired manual workflow is needed to verify
+   its hosted image and end-to-end iOS build. The runner dropdown defaults to
+   `macos-15`; other choices can be tested individually.
 
 ## Pending user decisions and authorizations
 
@@ -422,4 +479,8 @@ still exits 1 with the same ten findings against upstream.
 - Routine validated fast-forward pushes to `icbto09/RecompileX` main are
   authorized. Include `[skip ci]` and review triggers before each push.
   Preserve published history. CI builds require separate explicit authorization.
+- To validate an actual hosted build, initiate the requested **iOS libraries**
+  or **RxProbe unsigned IPA** workflow from Actions and select a runner. No
+  workflow was started for this implementation. MacinCloud remains unconfigured
+  until the selected plan and runner details are confirmed.
 - Keep game files, credentials, secrets and private transcripts out of GitHub.
