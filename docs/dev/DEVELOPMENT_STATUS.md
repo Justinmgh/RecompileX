@@ -13,6 +13,16 @@
   ChatGPT project at milestones and before pausing for input. Keep raw logs and
   investigation notes out of the repository.
 
+### Progress against the shared task list
+
+The project publishes routine instructions in [Development tasks](DEVELOPMENT_TASKS.md).
+This milestone establishes the channel with the two existing device follow-ups.
+
+| Task | Progress |
+| --- | --- |
+| Retest Dreaming Sarah on iPhone | Awaiting a physical-device run of the allocator changes published at `e8840b0320`. The local reproduction and requested diagnostics are below. |
+| Verify the synthetic Mach-O probe on iPhone | Five host-generated cases passed in emulation. Awaiting the device-generated result or last recorded stage. |
+
 ## Environment configuration and limitations
 
 | Component | Verified configuration |
