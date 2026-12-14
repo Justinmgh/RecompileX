@@ -24,17 +24,19 @@ evidence or decision needed to continue in [Development status](DEVELOPMENT_STAT
   existing GitHub Actions workflows, selectable GitHub runner support,
   unsigned IPA packaging and artifact uploads were preserved. Published
   history was not rewritten.
-- **Investigate third-party macOS runners (research open).** Treat WarpBuild as
-  primary, Bitrise Build Hub as the secondary GitHub Actions runner option, and
-  Codemagic as an independent provider. The official WarpBuild pages are
-  blocked by this environment's network allowlist, so its labels, Xcode images,
-  hardware and personal-repository compatibility remain unverified. Bitrise
-  documents personal-account pools with pool-defined labels and requires its
-  GitHub App; Codemagic is a separate GitHub-connected manual build service.
-  Verify actual labels, host architecture, Xcode/SDK, tools and artifact behavior
-  after provider access/connection. Keep unconfigured providers out of workflow
-  choices; dispatch builds manually only with explicit authorization. No
-  subscriptions, provider builds or game uploads.
+- **P0: Audit Actions security before Bitrise activation.** Bitrise Build Hub is
+  the primary third-party macOS runner option. The connected app, public
+  personal-repository model and user-selected GitHub Actions safeguards are
+  recorded in [Development status](DEVELOPMENT_STATUS.md). Keep the planned
+  `bitrise-macos-arm64` pool disabled until Bitrise confirms per-job isolation,
+  workspace cleanup and workflow eligibility controls, and the repository
+  configures protection for `.github/workflows/**` and `main`. Personal GitHub
+  accounts do not have runner groups, so custom labels and manual dispatch are
+  routing/trigger controls, not authorization boundaries. Retain read-only
+  public-PR jobs on GitHub-hosted runners. WarpBuild does not support personal
+  GitHub accounts and its investigation is discontinued. Codemagic remains a
+  secondary independent provider. Do not activate runners, start builds,
+  purchase service or upload game files.
 - **Selectable macOS workflow runners (implementation complete).** Both manual
   iOS workflows now offer `macos-15`, `macos-26`, `macos-15-intel` and
   `macos-26-intel`, with `macos-15` as the default. Host tools use the runner's
@@ -57,3 +59,11 @@ evidence or decision needed to continue in [Development status](DEVELOPMENT_STAT
 - **Verify the synthetic Mach-O probe on iPhone.** When a physical device run
   is available, record generation, signing, loading and execution results,
   including the last observed stage if the run stops.
+- **Verify provider security prerequisites.** Ask Bitrise to document the
+  runner isolation, teardown/data cleanup, tenant boundaries and controls that
+  restrict eligible workflows. In GitHub, verify approval for all external
+  contributors, read-only default token permissions and the disabled Actions
+  create/approve-PR setting; require review/protection for `main` and workflow
+  files before enabling the pool. Gate future Bitrise jobs with a GitHub
+  Environment requiring the repository owner's approval. The 14-day Bitrise
+  trial expires 2026-12-28.

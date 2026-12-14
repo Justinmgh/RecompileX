@@ -43,7 +43,7 @@ To select a runner, open **Actions**, choose either manual workflow, select the 
 
 The caches are separated by runner label and host architecture. Their toolchain fingerprint includes the macOS image build, Xcode and iOS SDK, Clang, CMake and installed Homebrew build-tool versions; dependency fingerprints include recursive submodule revisions and the FFmpeg patch, build recipe, triplet and packaging script. A cache created with a different SDK, compiler, runner architecture or dependency revision will not be reused.
 
-The workflows do not configure concurrency groups, so starting another manual run will not supersede a pending run or cancel an active run through a same-ref concurrency policy. Multiple runs may consume separate hosted runners at the same time. A MacinCloud self-hosted option will only be considered after the selected plan and runner registration are confirmed; no unconfigured runner is exposed in these dropdowns.
+The workflows do not configure concurrency groups, so starting another manual run will not supersede a pending run or cancel an active run through a same-ref concurrency policy. Multiple runs may consume separate hosted runners at the same time. Bitrise remains absent from these dropdowns until its personal-account runner security prerequisites and pool configuration are verified.
 
 The workflow definitions and runner labels can be checked locally, but this Linux development environment cannot verify an actual macOS/Xcode build. Select each requested runner in a user-initiated `workflow_dispatch` run to establish its end-to-end build support.
 
@@ -57,36 +57,58 @@ macos-15-intel and macos-26-intel choices and macos-15 defaults are unchanged.
 They continue to package the unsigned IPA and upload the existing GitHub Actions
 artifacts.
 
-#### WarpBuild: primary provider candidate
+#### Bitrise Build Hub: primary third-party runner option
 
-WarpBuild is the primary third-party macOS runner candidate. The official
-pages for [getting started](https://www.warpbuild.com/start), [macOS runners](https://www.warpbuild.com/runners/macos) and [documentation](https://www.warpbuild.com/docs/)
-could not be fetched from this workspace because its network allowlist blocks
-those hosts. Current runner labels, Xcode images and versions,
-CPU/memory/storage, and personal GitHub repository support remain unverified.
-No WarpBuild account or GitHub App connection exists here. Do not add a runner
-choice or use an assumed label until current docs and account confirm them.
+Bitrise Build Hub is the primary alternative. The user reports that its GitHub
+App is connected to personal account `icbto09`, the repository is public, the
+planned pool is `bitrise-macos-arm64`, and its 14-day trial expires
+2026-12-28. Personal GitHub accounts require repository-specific pools and do
+not have runner groups. Keep the pool unconfigured/disabled until its security
+and machine details are verified; no runner label is exposed in the workflow.
 
-#### Bitrise Build Hub: secondary GitHub Actions runner candidate
+Official [machine-pool documentation](https://docs.bitrise.io/en/bitrise-build-hub/build-hub-for-github-actions/creating-machine-pools-for-github-actions)
+shows automatic pool labels in the `bitrise-runner-<pool-name>` form, image
+labels such as `image:xcode-26`, machine labels and optional custom labels.
+The configured image/machine labels need to be read from the actual pool.
+Labels route a job to a runner; they do not authorize a workflow. The personal
+account model has no runner-group allowlist to restrict eligible workflows.
+GitHub App permissions and repository scope must be reviewed in GitHub's
+installation settings even though the user reports the connection succeeded.
 
-Bitrise documents Build Hub support for GitHub Actions and personal GitHub
-accounts. With a personal account, a machine pool connects directly to one
-selected repository; organization runner groups are not available. Every plan
-requires the Bitrise Build Hub GitHub App except Enterprise, where a PAT is
-also supported. Install the app on the personal account and scope it only to
-icbto09/RecompileX, then create a workspace and machine pool before enabling
-any workflow option. The published GitHub App permission list includes read
-access to Actions, repository metadata and organization events, plus runner
-management access for the pool; review the exact permissions shown during
-installation and grant access only to the selected repository.
+Official [workflow configuration](https://docs.bitrise.io/en/bitrise-build-hub/build-hub-for-github-actions/configuring-your-github-actions-workflow)
+and [overview](https://docs.bitrise.io/en/bitrise-build-hub/build-hub-for-github-actions/build-hub-for-github-actions-overview)
+describe on-demand machine provisioning and shutdown after a job. They do not
+provide an explicit guarantee of per-job VM isolation, disk sanitization,
+tenant isolation or runner credential destruction. Treat those properties as
+unverified and obtain written confirmation from Bitrise before activation.
+The docs describe M4 Pro Apple Silicon and a current-Xcode image, but the
+actual pool's CPU/memory/storage, Xcode build, SDK, installed tools and custom
+labels remain to be checked. The pool must use ARM64 host tooling while the
+native build continues to target iOS ARM64 independently.
 
-Pool labels are configured per pool. Documentation examples use a label such
-as `bitrise-runner-<pool-name>` together with an image label such as
-`image:xcode-26`; all required labels must be supplied in `runs-on`. Bitrise
-describes M4 Pro Apple Silicon machines and a latest-Xcode image updated soon
-after Apple releases. Exact pool hardware, Xcode build, installed tools and
-capacity must be checked in the created pool before selecting it. Its label is
-not exposed in the current workflow dropdown.
+Because this is a public personal repository, a repository-specific pool is
+not an adequate workflow authorization boundary. A workflow in the repository
+can request its labels, and the user-selected approval setting only gates
+external workflow runs; it does not prove isolation after a run is approved.
+Never run public pull-request code on this runner. Any future Bitrise job must
+be a separate `workflow_dispatch` job restricted to the trusted `main` ref,
+with a provider-specific preflight and verified labels. Add a GitHub Environment
+with the repository owner as a required reviewer so a manual dispatch still
+waits for explicit approval before the job reaches the self-hosted runner. Keep
+public PR checks on GitHub-hosted runners. Require protected review for `main`
+and `.github/workflows/**` before considering activation.
+
+The user reports selecting GitHub's **Require approval for all external
+contributors**, **Read repository contents and packages permissions** as the
+default token permissions, and disabling Actions from creating or approving
+pull requests. These values could not be independently inspected through the
+available GitHub API. Verify them in repository settings. They are defense in
+depth; explicit per-job permissions can still grant writes for maintenance.
+
+#### WarpBuild: investigation discontinued
+
+The user confirmed WarpBuild does not support personal GitHub accounts. Stop
+the integration investigation and do not add its labels or workflow support.
 
 #### Codemagic: independent secondary build provider
 
@@ -99,11 +121,11 @@ M2/M4 configurations include 8-core/12-GB and 10-core/16-GB machines with
 294-GB disks. M4 and some newer machine types require billing to be enabled;
 review current account pricing and availability before choosing them.
 
-If evaluated, install the Codemagic GitHub App on the personal account with
-access limited to this repository, connect the project, and omit automatic
-push/pull-request triggers. Start builds from Codemagic's UI only after
-explicit authorization. No Codemagic configuration or app dependency is added
-as part of this investigation.
+Codemagic remains a secondary independent build-provider candidate. If
+evaluated, install its GitHub App on the personal account with access limited
+to this repository, connect the project, and omit automatic push/pull-request
+triggers. Start builds from Codemagic's UI only after explicit authorization.
+No Codemagic configuration or app dependency is added as part of this audit.
 
 #### Toolchain and activation checks
 
@@ -124,17 +146,17 @@ provider integration must also verify Homebrew and each required package
 instead of assuming the GitHub image setup applies.
 
 GitHub workflow_dispatch choice inputs are static and cannot dynamically hide
-an unconfigured provider option. Keep the current dropdowns unchanged until a
-provider account/app/pool is connected and its exact runner label,
-architecture, Xcode/SDK image, installed tools, personal-repository access and
-GitHub artifact behavior have been verified. Then add a provider choice gated
-on explicit repository configuration, retain the current GitHub defaults, and
-keep every provider build manual. Do not configure push, pull-request,
-schedule or automatic cancellation triggers.
+an unconfigured provider option. Keep the current dropdowns unchanged until
+Bitrise isolation, pool labels, architecture, Xcode/SDK image, installed tools,
+repository scope and artifact behavior have been verified. Any future provider
+job must require trusted `main` and manual dispatch; never add push,
+pull-request, schedule or automatic cancellation triggers. The two existing
+iOS build jobs now have a `main` ref condition, so selecting another ref skips
+the job. This guard complements GitHub protections and is not a runner
+authorization mechanism.
 
 Official references:
 
-- [WarpBuild start](https://www.warpbuild.com/start), [macOS runners](https://www.warpbuild.com/runners/macos), [documentation](https://www.warpbuild.com/docs/)
 - [Bitrise Build Hub machine pools](https://docs.bitrise.io/en/bitrise-build-hub/build-hub-for-github-actions/creating-machine-pools-for-github-actions), [workflow configuration](https://docs.bitrise.io/en/bitrise-build-hub/build-hub-for-github-actions/configuring-your-github-actions-workflow), [Build Hub overview](https://docs.bitrise.io/en/bitrise-build-hub/build-hub-for-github-actions/build-hub-for-github-actions-overview)
 - [Codemagic macOS versions](https://docs.codemagic.io/specs/versions-macos/), [YAML workflow](https://docs.codemagic.io/yaml-basic-configuration/yaml-getting-started/), [machine types](https://docs.codemagic.io/knowledge-codemagic/machine-type/)
 

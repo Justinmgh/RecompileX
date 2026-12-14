@@ -1,12 +1,12 @@
 # RecompileX development status
 
-**2026-12-14 · Former hosted custom-build integration removed; third-party macOS runner research documented · published as `f702b861b1325d908fce331187107dcfbfdc8683` · no provider or CI build started**
+**2026-12-14 · Actions security audit completed; Bitrise Build Hub made primary runner candidate · changes pending local validation and publication · no build or runner started**
 
 ## Current development objectives
 
 - Rebuild the iOS libraries with the guest-aware formatting fix, then verify Dreaming Sarah on iPhone. The latest device run stops in guest vsnprintf.
 - Preserve the native C++ backend while investigating LLVM IR and direct ARM64 generation; prove local Mach-O generation, signing, loading and execution on iPhone.
-- Keep GitHub as the source and management platform; preserve manual GitHub-hosted macOS runner choices and investigate connected third-party macOS runners.
+- Keep GitHub as the source and management platform; preserve manual GitHub-hosted macOS runner choices. Bitrise Build Hub is the primary alternative pending security prerequisites; WarpBuild is discontinued for personal GitHub accounts; Codemagic remains secondary.
 - Keep this document current for Codex and the Game Troubleshooting and Development ChatGPT project. Keep raw logs and investigation notes out of the repository.
 
 ### Progress against the shared task list
@@ -16,7 +16,7 @@ The project publishes routine instructions in [Development tasks](DEVELOPMENT_TA
 | Task | Progress |
 | --- | --- |
 | Retire hosted custom-build integration | Provider configuration, submission workflow, metadata-only root package manifest, ignore rules and provider-specific docs have been removed. Shared native build scripts and existing GitHub build workflows are preserved. |
-| Third-party macOS providers | WarpBuild is the primary candidate; current provider labels, Xcode images, hardware and personal-repository support remain unverified because the official pages are blocked by this environment's network allowlist. Bitrise Build Hub's personal-account support and pool-label model are documented. Codemagic is recorded as an independent option. Unconfigured choices remain unavailable. |
+| Actions security and Bitrise | All 29 workflow files audited. Third-party action refs are pinned to full commit SHAs; checkout token persistence is disabled; both iOS manual build jobs are limited to `main`. Bitrise remains disabled pending provider isolation evidence and GitHub protections for `main` and workflow files. |
 | Selectable GitHub-hosted macOS runners | Both manual workflows retain macos-15, macos-26, macos-15-intel and macos-26-intel; macos-15 remains the default. Actual macOS/Xcode jobs remain unverified. |
 | P0 ARM64 guest va_list formatting crash | Explicit guest formatting and scanning paths read the PS5 SysV argument record. Mixed register/stack tests pass locally. Rebuild the iOS libraries and retest on device. |
 | Dreaming Sarah retest | The latest device report confirms initial arena correction, first direct mapping, guest startup and save-data search. Device retest of the vsnprintf correction is pending. |
@@ -28,8 +28,78 @@ The project publishes routine instructions in [Development tasks](DEVELOPMENT_TA
 | --- | --- |
 | Linux x86-64 | /workspace/RecompileX-main tracks origin/main. Git, Python, CMake, Ninja and local LLVM toolchains are available as recorded below. |
 | macOS workflow builds | This workspace is Linux and has no Xcode or Apple SDK. Workflow parsing and synthetic setup checks do not verify hosted macOS builds. No workflow was dispatched. |
-| Third-party provider docs | Network policy blocks the supplied WarpBuild, Bitrise and Codemagic documentation hosts from this shell. Bitrise and Codemagic facts below were checked from their official public GitHub documentation sources. WarpBuild product details need a documentation access path or account confirmation. |
-| Provider accounts | No WarpBuild, Bitrise Build Hub or Codemagic account/app/pool was connected or configured here. No service was purchased and no credential was requested. |
+| Third-party provider docs | Current Bitrise Build Hub facts were checked against its official public documentation repository. The user reports the GitHub App is connected to `icbto09`; the planned pool is `bitrise-macos-arm64`; the 14-day trial expires 2026-12-28. The pool itself has not been configured or activated. |
+| GitHub security settings | The user reports selecting approval for all external contributors, read-only default workflow permissions, and disabling Actions from creating or approving pull requests. The Actions settings endpoint is unavailable to the connected GitHub API, so these choices were not independently verified. GitHub API metadata shows `main` has no branch protection and no repository ruleset. |
+| Provider scope | WarpBuild does not support personal GitHub accounts and its integration investigation is discontinued. Codemagic is an unconfigured secondary independent provider. No build, runner, subscription or credential was initiated here. |
+
+### GitHub Actions security audit
+
+The audit covered all 29 `.yml` workflow files. There are no `.yaml` workflows,
+`workflow_call` reusable workflows, local reusable workflow invocations, or
+`issue_comment` triggers. The trigger inventory includes `pull_request`,
+`pull_request_target`, `workflow_run`, `push`, `workflow_dispatch`, `schedule`
+and `release`. No `repository_dispatch` trigger was found.
+
+| Area | Finding and disposition |
+| --- | --- |
+| `pull_request` | PR jobs can compile or test externally supplied code on GitHub-hosted runners. Their effective token is read-only under the reported default and workflow permissions; these jobs do not target Bitrise. External-run approval is selected by the user but was not independently verified. |
+| `pull_request_target` | `conventions.yml`, `pr-labels.yml`, `pr-intake.yml` and `conflict-label-pr.yml` are maintenance workflows with write permissions for labels, comments or PR closure. They use the base-branch workflow/script or GitHub API; none checks out or executes PR code. The conventions job fetches the PR commit as Git objects but runs the trusted base version of the checker. These privileged workflows are retained. |
+| `workflow_run` | `progress-comment.yml` reads a report artifact produced by a PR workflow, validates the artifact's PR number and head identity against the current PR, then posts its Markdown as a comment. Artifact content is not executed; it remains untrusted display content. `pages.yml` checks out `main`, is tied to successful Release runs, and has a fork guard. |
+| Injection and credentials | No PR title/body, comment body, branch name or artifact data is interpolated directly into shell or JavaScript source. Values used in shell are generally passed through environment variables; PR numbers are checked before API calls. Checkout credentials are now disabled on every checkout step. No repository-managed secret references were found. `secrets.GITHUB_TOKEN` is explicitly passed to the pinned merge-conflict action with only `pull-requests:write`; other API write tokens are limited to necessary steps and narrow job permissions. |
+| Cache | PR cache keys are scoped to their ref and can restore eligible base caches, but cannot write into the default-branch cache scope. No credentials or game files are intended to be cached. No default-branch cache-poisoning path was found. |
+| Action supply chain | Every action reference in the workflows is now a 40-character commit SHA, including GitHub-maintained actions and third-party actions. The SHA resolves the reviewed tag revision; it does not replace code review. Dependabot continues weekly GitHub Actions updates. |
+| Existing self-hosted runner | `build.yml` has a separate Linux `anyps5` runner job. It only runs for push or manual dispatch, never `pull_request`, and the `!github.event.repository.fork` condition disables it in this public fork. It is not the planned Bitrise macOS pool. |
+| iOS manual workflows | RxProbe and iOS libraries remain `workflow_dispatch` only, retain their GitHub-hosted runner options/defaults, artifacts and packaging. Both jobs now require `github.ref == 'refs/heads/main'`; an alternate selected ref cannot reach the runner. No Bitrise label is exposed. |
+| Permissions and concurrency | Default token permissions are read-only per the user report, but several maintenance jobs explicitly grant narrowly scoped write permissions for labeling/comments, Pages deployment, workflow dispatch or release publishing. Existing concurrency cancellation remains on PR validation/maintenance jobs; the two iOS build workflows have no cancellation group, so a later manual dispatch cannot supersede an active build. |
+| Bitrise eligibility and isolation | Official docs say personal-account pools register directly to one selected repository; personal accounts have no runner groups. The pool name supplies a label and custom labels can be added, but labels only route jobs. Documentation does not describe a personal-account workflow allowlist. App-auth jobs are provisioned on demand and shut down afterward, but the docs do not guarantee per-job isolation, disk sanitization, tenant separation or credential destruction. Treat those as unresolved. |
+
+The repository is public and a personal fork. A repo-specific pool scopes the
+runner to this repository but does not let GitHub enforce a workflow allowlist.
+The approval setting is a gate, not a security boundary after approval. Do not
+run public PR code on a Bitrise runner. Before enabling one, require written
+Bitrise confirmation of runner isolation and cleanup, verify the GitHub App is
+limited to this repository, protect `main` and `.github/workflows/**`, and
+confirm the selected Actions settings in GitHub. Any future Bitrise job must
+also use a GitHub Environment requiring approval from the repository owner;
+manual dispatch and a runner label alone do not provide this approval gate.
+GitHub API metadata currently shows no `main` branch protection or repository
+ruleset. Keep the public PR matrix on GitHub-hosted runners. If the current
+personal-account model cannot meet the required workflow restriction, leave
+Bitrise disabled; a move to an organization runner-group design would require
+an explicit user decision.
+
+The Bitrise App permissions displayed during installation must be checked in
+GitHub; official docs list read access to Actions/metadata/organization events
+and runner management permissions. Keep machine-pool warmup scripts empty or
+reviewed, minimum capacity at zero if available, and its repository scope
+limited to `icbto09/RecompileX`. The app connection is user-reported and was not
+changed here. The expected pool label form is
+`bitrise-runner-bitrise-macos-arm64`, but confirm the actual pool/image/machine
+labels in Bitrise before writing a workflow `runs-on` expression.
+
+The selected setting that prevents Actions from creating or approving pull
+requests does not restrict workflow dispatch, comments, labels, Pages dispatch
+or release publishing. Those paths are controlled by their explicit workflow
+permissions and triggers. Do not treat that setting as a substitute for
+protecting workflow files or isolating a self-hosted runner.
+
+Local audit validation parsed all 29 workflow YAML files with PyYAML and
+checked 82 action uses across 15 distinct references; all are pinned to full
+40-character SHAs. All 31 checkout steps disable persisted credentials. Static
+assertions confirmed the existing iOS `workflow_dispatch` inputs, GitHub runner
+selection/default, permissions and artifact fields are preserved. The changes
+pin action refs, disable checkout credential persistence and add the `main`
+guard. `git diff --check` and
+`python3 tools/check_conventions.py --base origin/main` pass. The required
+default `python3 tools/check_conventions.py` still reports the same ten
+pre-existing upstream convention errors already recorded in this status; no
+application source was touched. `actionlint` is unavailable in the workspace,
+so workflow expression validation is limited to PyYAML parsing and static
+contract checks. The trigger inventory is 9 push, 8 pull-request, 4
+pull-request-target, 2 workflow-run, 11 schedule, 16 manual-dispatch and 1
+release trigger declarations across the files; the publication commit uses
+`[skip ci]`, and no manual dispatch will be invoked. No build or workflow
+dispatch was run.
 
 ## Repository checkout results
 
@@ -39,6 +109,7 @@ The separate checkout preserves the original worktree.
 
 | Warning or condition | Significance and resolution |
 | --- | --- |
+| Git fetch failed through the configured proxy (`proxy port 8080` unavailable) | Local Git could not refresh `origin/main`. The GitHub commit API showed the remote tip still matched the checked-out `ff2730087c09f590e2a289e6c6fed71e1dd111e6`; publication must use an available GitHub write path and a fast-forward check. |
 | Sandbox proxy connection failed | Approved Cloud network access restored Git and pull request reads. |
 | HTTP 403 interrupted the first recursive update after a Cairo retry | The updated policy allows `gitlab.freedesktop.org` and `chromium.googlesource.com`. The retry checked out Cairo `3909090108`, Pixman `37216a3283` and libyuv `10592b60c0`. |
 | Shallow submodule histories | All 41 top-level and 10 initialized nested checkouts match their parent gitlinks. Older revisions may need another fetch. |
@@ -56,19 +127,15 @@ remains. Shared native scripts, GitHub-hosted iOS workflows, runner choices,
 unsigned IPA packaging and artifact upload steps remain intact. No application
 source or unrelated build workflow was changed.
 
-Research summary and remaining provider prerequisites are in
-[IOS.md](IOS.md). WarpBuild remains the primary provider candidate, but its
-current labels, Xcode image, hardware and personal-repository compatibility
-could not be verified because this environment blocks the official provider
-hosts. Bitrise Build Hub supports personal-account pools, but a GitHub App
-installation scoped to this repository and an actual pool are prerequisites;
-its labels depend on that pool. Codemagic is an independent alternative and
-requires a separate GitHub App/project integration. No third-party provider
-is currently selectable because its connection and image have not been verified.
-Local validation passed. The changes were published directly to main in
-`f702b861b1325d908fce331187107dcfbfdc8683` with `[skip ci]`. The GitHub
-branch API confirms that main points to this commit. The Actions API shows no
-run for this commit and no queued or in-progress jobs. No build was started.
+The current security review and provider prerequisites are in [IOS.md](IOS.md)
+and the audit section above. Bitrise Build Hub is the primary macOS runner
+candidate, with user-reported GitHub App connection to personal account
+`icbto09`; no machine pool or workflow option has been enabled. WarpBuild is
+discontinued because it does not support personal GitHub accounts. Codemagic
+remains a secondary independent provider. The planned Bitrise pool is
+`bitrise-macos-arm64`; its 14-day trial expires 2026-12-28. Local validation and
+publication for this audit are in progress; no CI or provider build has been
+started.
 
 ### Manual RxProbe build workflow
 
@@ -124,8 +191,8 @@ Both `.github/workflows/ios-libs.yml` and `.github/workflows/rx-probe.yml`
 now expose `macos-15`, `macos-26`, `macos-15-intel` and `macos-26-intel` as
 manual dispatch choices. `macos-15` remains the default. Existing iOS libraries
 inputs, artifact names, IPA packaging and `workflow_dispatch`-only triggers are
-preserved. No MacinCloud option is exposed while its plan and runner
-configuration remain unconfirmed.
+preserved. No third-party option is exposed while Bitrise runner security and
+pool configuration remain unverified.
 
 GitHub's current [standard hosted runner table](https://github.com/github/docs/blob/main/data/reusables/actions/supported-github-runners.md)
 lists these labels for public and private repositories. Its current profiles
@@ -306,19 +373,19 @@ Keep GitHub as the source of truth and existing GitHub-hosted workflows as the a
 
 Keep the existing unsigned IPA package and artifact upload steps. Build tools run natively for the selected host architecture, while CMake and Xcode target iOS ARM64 at deployment target 18.0. Do not assume a provider image includes Homebrew, CMake, Ninja or the other tools expected by the build scripts.
 
-Evaluate Bitrise Build Hub as the secondary hosted GitHub Actions runner path after a personal-account GitHub App install scoped to this repository and a pool is created. Evaluate Codemagic separately as an independent manual build service; do not add app dependencies for it.
+Treat Bitrise Build Hub as the primary third-party GitHub Actions runner path. Keep it disabled until provider isolation/cleanup behavior and GitHub protections are verified. WarpBuild does not support personal accounts and is discontinued. Evaluate Codemagic only as a secondary independent manual build service; do not add app dependencies for it.
 
 ## Local validation and test results
 
-### Third-party runner provider research
+### GitHub Actions security audit and provider priority
 
-- The WarpBuild docs URLs supplied for start, macOS runners and general docs could not be fetched from this environment because its network allowlist blocks those hosts. The current runner labels, Xcode versions/images, hardware profile and compatibility with this personal GitHub repository therefore remain unverified. Do not expose or route a workflow to WarpBuild until verified.
-- Official Bitrise Build Hub documentation in the public bitrise-io/docs repository confirms personal GitHub account support, direct one-repository pools, required GitHub App authorization on non-Enterprise plans, and pool-defined labels. Its examples use a pool label such as bitrise-runner-<pool-name> with image:xcode-26. Docs describe M4 Pro Apple Silicon and an image updated to current Xcode soon after Apple releases. The account-specific pool's exact machine, Xcode build, toolset, labels and capacity remain unverified.
-- Official Codemagic documentation in the public codemagic-ci-cd/codemagic-docs repository describes a separate GitHub-connected CI provider, manual UI builds, mac_mini_m2 and mac_mini_m4 types, Xcode 27.2, and 294-GB disk configurations. M4 and selected newer machine types require billing enabled. No account, billing change, or pipeline configuration was made.
-- GitHub workflow_dispatch choice inputs cannot dynamically hide provider options. Keeping the existing dropdowns unchanged is the only way to ensure no unconfigured third-party label is offered. Once connected and verified, add explicit provider inputs behind repository configuration gates, preserve the macos-15 GitHub default, and retain manual-only execution.
-- Existing RxProbe and iOS library workflows, native scripts, unsigned IPA behavior, artifact names and retention are preserved. No application source was modified.
-- `git diff --check` passed. PyYAML parsed both preserved iOS workflows; contract checks confirmed `workflow_dispatch` is their only trigger, the four original runner choices and `macos-15` default are intact, and artifact names/paths are unchanged. `bash -n` passed for the shared RxProbe build, runner setup, player packaging, host-tools and FFmpeg scripts.
-- `python3 tools/check_conventions.py --base origin/main` passed. The required default upstream comparison still reports exactly the ten pre-existing findings listed below; it introduced no new convention issue. No build, provider account setup, subscription or workflow dispatch was performed.
+- Official Bitrise Build Hub documentation confirms that personal GitHub accounts use a single-repository pool and do not have runner groups. Runner labels select the pool but do not restrict which workflows can request it. The docs describe on-demand provision and shutdown, not verified per-job isolation or disk cleanup. The user-reported GitHub App connection and planned `bitrise-macos-arm64` pool are not proof of an activated/configured pool.
+- WarpBuild is discontinued because the user reports it does not support personal GitHub accounts. Codemagic is a secondary independent service. The 14-day Bitrise trial expires 2026-12-28.
+- The workflow audit found four privileged `pull_request_target` maintenance workflows, two `workflow_run` workflows, eight `pull_request` workflows, and no `issue_comment`, reusable workflow or repository-dispatch trigger. The privileged workflows operate on trusted base code/API data; the progress commenter publishes an identity-checked untrusted Markdown artifact without executing it. See the audit findings above for the full inventory and residual risks.
+- All workflow action refs are pinned to full commit SHAs; all `actions/checkout` steps disable credential persistence. iOS library and RxProbe jobs remain manual, retain existing GitHub-hosted runner inputs/defaults and artifacts, and now require the selected ref to be `main`. No Bitrise label is exposed. No app source code changed.
+- Local checks parsed all 29 workflow files and verified every action ref is a full 40-character SHA, all checkout steps use `persist-credentials: false`, the iOS workflows retain only `workflow_dispatch`, all four runner choices/default and artifact settings, and no Bitrise labels or non-GitHub runners were introduced into those workflows. See the final validation section for complete command results.
+- GitHub API metadata reports that `main` has no branch protection and the repository has no ruleset. The API could not verify the selected Actions settings. The user must protect `main` and `.github/workflows/**`, confirm the GitHub App's repo-only scope and settings, and obtain Bitrise confirmation of runner isolation and teardown before runner activation. Keep Bitrise disabled if a suitable workflow restriction cannot be established for a public personal repository.
+- No workflow was dispatched, no runner activated, no service purchased, and no game data uploaded.
 
 ### Guest formatting and scanning
 
@@ -501,15 +568,14 @@ still exits 1 with the same ten findings against upstream.
 5. The hosted macOS runner choices have not been exercised by actual Xcode
    builds. The runner dropdown still defaults to macos-15; user-started
    workflow_dispatch runs are required for end-to-end verification.
-6. WarpBuild runner labels, Xcode/macOS images, hardware specifications and
-   personal GitHub repository compatibility remain unverified because the
-   current official docs host is blocked by this workspace's network policy.
-   Bitrise requires an authorized GitHub App connection and a created pool
-   before its runner labels and exact image can be used. Third-party runner
-   options are not exposed until those details are available.
-7. Codemagic remains a separate, unconfigured manual provider candidate.
-   Account connection, machine availability, billing requirements and
-   end-to-end native workflow execution have not been verified.
+6. Bitrise Build Hub is the primary provider candidate, but its pool is not
+   configured or activated. The user reports the app connection and planned
+   `bitrise-macos-arm64` pool. Exact image, architecture, machine labels,
+   capacity and installed tools need verification after pool creation. Bitrise
+   must confirm isolation/cleanup and any available workflow restrictions.
+7. WarpBuild is discontinued because it does not support personal GitHub
+   accounts. Codemagic remains an unconfigured secondary provider; account,
+   machine, billing and end-to-end native-build details remain unverified.
 
 ## Pending user decisions and authorizations
 
@@ -524,13 +590,21 @@ still exits 1 with the same ten findings against upstream.
   authorization.
 - To validate an actual hosted build, initiate the requested iOS libraries
   or RxProbe unsigned IPA workflow from Actions and select a GitHub-hosted
-  runner. Third-party builds require the provider to be connected and explicit
-  authorization for a manual build. No workflow was started for this update.
-- For WarpBuild activation, access to the current official docs or account
-  details is needed to verify exact runner labels, Xcode image/version,
-  hardware and personal-repository compatibility. For Bitrise, install its
-  GitHub App on the personal account with access limited to this repository,
-  then create a machine pool. For Codemagic, connect its GitHub App to this
-  repository and review machine/billing availability before deciding whether
-  to add a separate manual pipeline. No credentials should be sent in chat.
+  runner. Third-party builds require explicit authorization for a manual
+  build. No workflow was started for this update.
+- Before Bitrise activation, confirm in GitHub that the App is scoped only to
+  `icbto09/RecompileX`, review its installed permissions, verify the three
+  user-selected Actions settings, add rules protecting `main` and workflow
+  files, add review ownership for `.github/workflows/**`, and create a GitHub
+  Environment requiring the repository owner's approval for Bitrise jobs. Ask Bitrise for
+  written details about per-job isolation, VM reuse, disk cleanup, tenant
+  boundaries and runner credentials. Personal-account Build Hub docs do not
+  document a workflow allowlist; if this is a hard requirement, keep the pool
+  disabled and seek a different account model only with user approval.
+- No `CODEOWNERS` file currently exists. Add required review ownership for
+  workflow changes along with the `main` protection/ruleset in GitHub settings;
+  the Actions settings API was unavailable for independent confirmation.
+- WarpBuild investigation is closed. Codemagic remains an independent
+  secondary option; do not connect it or enable billing without an explicit
+  provider decision. No credentials should be sent in chat.
 - Keep game files, credentials, secrets and private transcripts out of GitHub.
