@@ -1,0 +1,26 @@
+cmake_minimum_required(VERSION 3.20)
+project(RxProbe LANGUAGES CXX)
+
+set(relinker "${CMAKE_CURRENT_SOURCE_DIR}/../../../core/relinker")
+add_library(probe_image STATIC Probe.cpp "${relinker}/elfpatcher/src/macos/MacOsCodeSignature.cpp")
+target_include_directories(probe_image PRIVATE "${relinker}/domain/include" "${relinker}/elfpatcher/include")
+target_compile_features(probe_image PUBLIC cxx_std_20)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    enable_language(OBJCXX)
+    add_executable(RxProbe MACOSX_BUNDLE Main.mm)
+    set_target_properties(RxProbe PROPERTIES
+        MACOSX_BUNDLE_GUI_IDENTIFIER "$(PRODUCT_BUNDLE_IDENTIFIER)"
+        MACOSX_BUNDLE_BUNDLE_NAME "RxProbe"
+        MACOSX_BUNDLE_BUNDLE_VERSION "1"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "1.0"
+        XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "com.recompilex.RxProbe"
+        XCODE_ATTRIBUTE_GENERATE_INFOPLIST_FILE YES
+        XCODE_ATTRIBUTE_INFOPLIST_KEY_UILaunchScreen_Generation YES
+        XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC YES
+        OBJCXX_STANDARD 20)
+    target_link_libraries(RxProbe PRIVATE probe_image "-framework UIKit" "-framework Foundation")
+else()
+    add_executable(probe_host Host.cpp)
+    target_link_libraries(probe_host PRIVATE probe_image)
+endif()
