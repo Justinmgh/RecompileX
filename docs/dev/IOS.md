@@ -49,166 +49,94 @@ The workflow definitions and runner labels can be checked locally, but this Linu
 
 FFmpeg comes from the same vcpkg recipe as the desktop packages (`3rdparty/ffmpeg-core/ffmpeg.patch`), at the vcpkg commit that patch was made for, built with the `arm64-ios-release` triplet in `tools/ios/triplets`. The first run builds it (about half an hour); later runs take it from the cache.
 
-### Expo EAS Build alternative
+### Alternative macOS runner providers
 
-RxProbe is the initial Expo proof of concept. GitHub remains the source of
-truth. The Expo project is linked to the user's account and repository. Its
-configuration identifies owner `nw09s-team`, slug `recompilex-rxprobe` and EAS
-project ID `9fcba341-31d7-42bb-95c3-72108b47d805` in `app.json`. EAS CLI also
-requires a project-root `package.json`; the checked-in manifest contains only
-the package name, version and `private` flag, with no dependencies or scripts.
-No Expo SDK or React Native package is used by the native CMake/Xcode app.
+GitHub remains the source repository and the existing manual GitHub-hosted
+workflows remain the supported build path. Their macos-15, macos-26,
+macos-15-intel and macos-26-intel choices and macos-15 defaults are unchanged.
+They continue to package the unsigned IPA and upload the existing GitHub Actions
+artifacts.
 
-The `rxprobe-unsigned` iOS profile in `eas.json` selects the custom config
-`.eas/build/rxprobe-unsigned.yml`, sets `withoutCredentials: true` and pins
-Expo's documented `macos-tahoe-26.5-xcode-26.6` iOS image. Expo currently
-labels this image `sdk-57`; it runs macOS Tahoe 26.5.2 and Xcode 26.6. The
-image is pinned explicitly because Expo warns that apps built on Xcode 27
-images launch on iOS 27 only when they use the UIKit scene lifecycle. RxProbe's
-`ProbeDelegate` uses the application-delegate lifecycle, so the Xcode 26.6
-image avoids that compatibility risk. The separate Expo Workflow worker is
-`macos-medium` (5 efficiency cores, 20 GiB unified memory, 125 GiB SSD); the
-worker selection does not determine the Xcode image.
+#### WarpBuild: primary provider candidate
 
-The custom config uses documented YAML under `.eas/build`, performs checkout
-and shell steps, installs CMake and Ninja with Homebrew, and calls the same
-[RxProbe build script](../../tools/ios/build-rx-probe.sh) as GitHub Actions.
-The script logs the host architecture and Xcode SDK, but always configures
-CMake for iOS ARM64 at deployment target 18.0. The native project uses CMake's
-Xcode generator. CMake, Ninja and Xcode are native tools on the macOS worker;
-the target remains iOS ARM64. No game data or other app payload is included.
+WarpBuild is the primary third-party macOS runner candidate. The official
+pages for [getting started](https://www.warpbuild.com/start), [macOS runners](https://www.warpbuild.com/runners/macos) and [documentation](https://www.warpbuild.com/docs/)
+could not be fetched from this workspace because its network allowlist blocks
+those hosts. Current runner labels, Xcode images and versions,
+CPU/memory/storage, and personal GitHub repository support remain unverified.
+No WarpBuild account or GitHub App connection exists here. Do not add a runner
+choice or use an assumed label until current docs and account confirm them.
 
-The profile and script disable Xcode signing. No Apple Developer signing
-credentials are required to generate the unsigned `RxProbe-unsigned.ipa`.
-The build script verifies the ARM64 executable and absence of a code signature
-or provisioning profile, then writes the IPA at the repository root. The custom
-config uploads that exact path once as artifact type `build-artifact`, named
-`RxProbe-unsigned`. Expo's current schema allows this upload and limits each
-artifact type to one upload per build job; the profile has no
-`buildArtifactPaths` entry that would cause a duplicate upload. The IPA still
-needs a separate user-controlled signing method before iPhone installation.
+#### Bitrise Build Hub: secondary GitHub Actions runner candidate
 
-The Expo workflow at `.eas/workflows/rxprobe-unsigned.yml` has only
-`workflow_dispatch`; do not add push, pull request or schedule triggers. The
-existing GitHub Actions RxProbe workflow and its runner choices, artifact name,
-ZIP layout and retention remain unchanged. Publishing this configuration
-starts no workflow or build.
+Bitrise documents Build Hub support for GitHub Actions and personal GitHub
+accounts. With a personal account, a machine pool connects directly to one
+selected repository; organization runner groups are not available. Every plan
+requires the Bitrise Build Hub GitHub App except Enterprise, where a PAT is
+also supported. Install the app on the personal account and scope it only to
+icbto09/RecompileX, then create a workspace and machine pool before enabling
+any workflow option. The published GitHub App permission list includes read
+access to Actions, repository metadata and organization events, plus runner
+management access for the pool; review the exact permissions shown during
+installation and grant access only to the selected repository.
 
-The repository also has a GitHub Actions route for submitting an EAS build:
+Pool labels are configured per pool. Documentation examples use a label such
+as `bitrise-runner-<pool-name>` together with an image label such as
+`image:xcode-26`; all required labels must be supplied in `runs-on`. Bitrise
+describes M4 Pro Apple Silicon machines and a latest-Xcode image updated soon
+after Apple releases. Exact pool hardware, Xcode build, installed tools and
+capacity must be checked in the created pool before selecting it. Its label is
+not exposed in the current workflow dropdown.
 
-### GitHub Actions EAS submission
+#### Codemagic: independent secondary build provider
 
-The repository also provides a manual Linux submission workflow at
-`.github/workflows/eas-submit-rxprobe.yml`. It checks out the exact published
-revision selected in the Actions dispatch form, installs Node.js 22 and the
-pinned EAS CLI 28.3.1, then runs
-`eas build --platform ios --profile rxprobe-unsigned --non-interactive
---no-wait`. Expo documents that `--no-wait` exits when the build is submitted
-and prints a link to the build in the Expo dashboard, so the Ubuntu runner does
-not remain active during the macOS build. The workflow places that link in the
-GitHub Actions run summary when it can parse it from the CLI output. It does
-not upload an IPA to GitHub; Expo hosts the build and its unsigned IPA.
+Codemagic is an independent CI service rather than a GitHub Actions runner. Its
+GitHub integration can read a personal repository, and a codemagic.yaml
+pipeline can execute shell commands, CMake, Ninja and Xcode without React
+Native or other app dependencies. The current documentation lists M2 and M4
+Mac mini machines; its macOS versions page lists Xcode 27.2. Documented
+M2/M4 configurations include 8-core/12-GB and 10-core/16-GB machines with
+294-GB disks. M4 and some newer machine types require billing to be enabled;
+review current account pricing and availability before choosing them.
 
-Before the first run:
+If evaluated, install the Codemagic GitHub App on the personal account with
+access limited to this repository, connect the project, and omit automatic
+push/pull-request triggers. Start builds from Codemagic's UI only after
+explicit authorization. No Codemagic configuration or app dependency is added
+as part of this investigation.
 
-1. Sign in to the Expo account that can access `nw09s-team`. Open [Expo Access
-   tokens](https://expo.dev/settings/access-tokens), create a personal access
-   token and enable **Limit access** if offered. Select only the
-   `nw09s-team` account and the least-privilege role that can start builds
-   (Developer is the documented default for build integrations). Copy the
-   token securely into the next step.
-2. In the GitHub repository, open **Settings → Secrets and variables →
-   Actions → New repository secret**. Name it exactly `EXPO_TOKEN`, paste the
-   token into the secret value and save. Do not put the token in chat, a file,
-   a commit or a command line. Revoke it from Expo Access tokens if it is
-   exposed.
-3. Open **Actions → Submit RxProbe to Expo EAS → Run workflow**, choose the
-   published branch or revision, then select **Run workflow**. The workflow
-   summary shows the Expo build link when EAS prints one. Follow that link to
-   inspect the build and download the unsigned IPA from Expo.
+#### Toolchain and activation checks
 
-The workflow uses `workflow_dispatch` only. `actions/checkout` checks out
-`github.sha` from the selected dispatch ref and does not persist its GitHub
-credentials. `EXPO_TOKEN` is supplied only to the submission step. The root
-`.easignore` retains the existing `.gitignore` rules and additionally excludes
-game payloads, crash reports, private logs, conversation transcripts, signing
-credentials, Git metadata and generated IPA/Xcode build outputs. The workflow
-packages no game data and does not send the GitHub token to Expo. The selected
-GitHub revision is the source archive submitted by EAS.
+The shared scripts expect a macOS host with Xcode command-line tools, an
+iPhoneOS SDK, CMake, Ninja, Homebrew, ccache and pkg-config. The workflows
+currently install Homebrew tools on GitHub-hosted images. Third-party images
+must be audited for every tool; add explicit installation steps only after
+confirming provider support. Never infer target architecture from the host:
+host generators are native to the runner, while the iOS cross-build target is
+ARM64 with deployment target 18.0. The existing runner preflight checks
+architecture, selected Xcode and SDK, Clang, CMake and tool versions.
 
-The `rxprobe-unsigned` profile sets `withoutCredentials: true`, and the shared
-build script disables and verifies Xcode signing. Apple Developer signing
-credentials are not needed to build the unsigned IPA. The IPA still needs a
-separate user-controlled signing method before installation on an iPhone.
+The preflight script currently accepts only the four GitHub-hosted labels and
+maps those labels to expected ARM64 or x86-64 hosts. A future provider path
+must add an explicit provider-specific architecture input or verified host
+detection; it cannot pass a third-party pool label to the current script. The
+provider integration must also verify Homebrew and each required package
+instead of assuming the GitHub image setup applies.
 
-Expo's [CI build guide](https://docs.expo.dev/build/building-on-ci/) recommends
-one successful CLI-initiated build from a local terminal per platform before
-using non-interactive CI, because the first run can create configuration that
-would otherwise require prompts. This project already has the EAS project ID,
-iOS bundle identifier, build profile and unsigned credential setting, but has
-no completed EAS build. The new workflow is configured for the first CI
-submission; if Expo still blocks that first submission, a user will need to
-run the documented one-time iOS CLI bootstrap build from a clean published
-checkout. This implementation did not start that build.
-
-The other two manual Expo paths remain separate:
-
-1. **GitHub-backed Build page:** Expo requires one successful CLI-initiated
-   EAS build for each platform before enabling Build from GitHub. This project
-   has no successful EAS build yet. From a clean checkout of published `main`,
-   a user can first run `eas build --platform ios --profile rxprobe-unsigned`.
-   This is a provider build and must be manually started by the user; it uses
-   the local checkout snapshot. After it succeeds, open the project's [Builds
-   page](https://expo.dev/accounts/nw09s-team/projects/recompilex-rxprobe/builds),
-   click **Build from GitHub**, choose Git ref `main`, platform **iOS**, and
-   profile `rxprobe-unsigned`, then click **Build**. That dashboard action
-   uses the connected GitHub repository and starts a direct EAS Build. It does
-   not dispatch the checked-in Expo Workflow. Download the IPA from that
-   build's details page.
-2. **Checked-in Expo Workflow:** Expo's documented start command is
-   `eas workflow:run .eas/workflows/rxprobe-unsigned.yml`. The dashboard then
-   shows the run and its uploaded `RxProbe-unsigned` artifact. By default the
-   CLI uploads the local project snapshot; `--git-branch main` and
-   `--git-commit-hash <sha>` add branch/commit labels but do not replace that
-   uploaded source with a GitHub checkout. Run it from a clean checkout of the
-   published revision if this route is selected. Expo's workflow REST API can
-   also dispatch a workflow manually. The dashboard documentation describes
-   viewing and rerunning runs, not a separate first-run dispatch button. Open
-   the project's [Workflows page](https://expo.dev/accounts/nw09s-team/projects/recompilex-rxprobe/workflows)
-   to monitor the run and download the named artifact.
-
-Expo Git checkout is shallow. The RxProbe build has no submodule dependency,
-so it skips recursive submodule initialization; future iOS libraries or
-RxPlayer builds can add `git submodule update --init --recursive`. Private
-submodules need separately managed repository access. Expo's free plan has a
-limited monthly quantity of low-priority builds without overage charges, but
-the published static pricing documentation does not give a stable numeric
-quota or build timeout. Artifact storage quota and retention are also not
-specified there. The `macos-medium` SSD is temporary worker disk, not
-persistent artifact storage. CMake/Ninja install time adds to each fresh VM.
-
-Expo supports custom build caches. This probe does not enable a dependency
-cache because it has no large C++ dependency build and does not use the iOS
-libraries' Ninja/ccache path. When those builds are integrated, key caches by
-the worker image, SDK, compiler, CMake/Ninja versions, configuration and
-recursive submodule revisions. Expo's standard npm and CocoaPods caches do not
-accelerate the C++ build.
-
-The account/project and GitHub repository connection are confirmed by the
-user. No Apple credentials are needed for the unsigned IPA. A user must
-initiate the first EAS build to verify the Expo worker, custom build execution,
-artifact download and iPhone installation after signing.
+GitHub workflow_dispatch choice inputs are static and cannot dynamically hide
+an unconfigured provider option. Keep the current dropdowns unchanged until a
+provider account/app/pool is connected and its exact runner label,
+architecture, Xcode/SDK image, installed tools, personal-repository access and
+GitHub artifact behavior have been verified. Then add a provider choice gated
+on explicit repository configuration, retain the current GitHub defaults, and
+keep every provider build manual. Do not configure push, pull-request,
+schedule or automatic cancellation triggers.
 
 Official references:
 
-- [Trigger EAS builds from CI](https://docs.expo.dev/build/building-on-ci/),
-  [ignore files via `.easignore`](https://docs.expo.dev/build-reference/easignore/),
-  [Expo access tokens](https://docs.expo.dev/accounts/programmatic-access/)
-- [Custom builds](https://docs.expo.dev/custom-builds/get-started/), [schema](https://docs.expo.dev/custom-builds/schema/)
-- [EAS configuration](https://docs.expo.dev/eas/json/), [project setup and `extra.eas.projectId`](https://docs.expo.dev/tutorial/eas/configure-development-build/)
-- [iOS build infrastructure](https://docs.expo.dev/build-reference/infrastructure/), [Expo Workflows syntax](https://docs.expo.dev/eas/workflows/syntax/)
-- [Workflow run management](https://docs.expo.dev/eas/workflows/manage-workflow-runs/), [first workflow](https://docs.expo.dev/tutorial/cicd/first-workflow/)
-- [Expo Build from GitHub](https://docs.expo.dev/build/building-from-github/), [billing plans](https://docs.expo.dev/billing/plans/), [build limitations](https://docs.expo.dev/build-reference/limitations/)
+- [WarpBuild start](https://www.warpbuild.com/start), [macOS runners](https://www.warpbuild.com/runners/macos), [documentation](https://www.warpbuild.com/docs/)
+- [Bitrise Build Hub machine pools](https://docs.bitrise.io/en/bitrise-build-hub/build-hub-for-github-actions/creating-machine-pools-for-github-actions), [workflow configuration](https://docs.bitrise.io/en/bitrise-build-hub/build-hub-for-github-actions/configuring-your-github-actions-workflow), [Build Hub overview](https://docs.bitrise.io/en/bitrise-build-hub/build-hub-for-github-actions/build-hub-for-github-actions-overview)
+- [Codemagic macOS versions](https://docs.codemagic.io/specs/versions-macos/), [YAML workflow](https://docs.codemagic.io/yaml-basic-configuration/yaml-getting-started/), [machine types](https://docs.codemagic.io/knowledge-codemagic/machine-type/)
 
 ### What the iOS configuration changes
 

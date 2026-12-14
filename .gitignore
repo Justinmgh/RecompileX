@@ -101,11 +101,6 @@ downloads/
 *.png
 
 *.json
-!/app.json
-!/eas.json
-!/package.json
-!/.eas/build/
-!/.eas/build/*.yml
 !demo/web/i18n/*.json
 !/docs/run-report.schema.json
 !/docs/run-report-fixtures/*.json
