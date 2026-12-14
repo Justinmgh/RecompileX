@@ -51,75 +51,103 @@ FFmpeg comes from the same vcpkg recipe as the desktop packages (`3rdparty/ffmpe
 
 ### Expo EAS Build alternative
 
-The initial Expo proof of concept is the standalone RxProbe. GitHub remains the
-source of truth: EAS checks out the GitHub commit recorded for the manually
-started workflow. The checked-in files are `app.json`, `eas.json`,
-`.eas/workflows/rxprobe-unsigned.yml` and
-`.eas/build/rxprobe-unsigned.yml`. The EAS build profile selects Expo's
-`macos-medium` worker and the pinned `macos-tahoe-26.6-xcode-27.2` iOS image.
-It runs the same [RxProbe build script](../../tools/ios/build-rx-probe.sh) as
-the GitHub Actions workflow. The script logs the host architecture and Xcode
-SDK, but always configures CMake for iOS ARM64 at deployment target 18.0. The
-native project uses CMake's Xcode generator; Homebrew installs CMake and Ninja
-on the worker. No React Native, JavaScript or CocoaPods dependencies are
-introduced.
+RxProbe is the initial Expo proof of concept. GitHub remains the source of
+truth. The Expo project is linked to the user's account and repository. Its
+configuration identifies owner `nw09s-team`, slug `recompilex-rxprobe` and EAS
+project ID `9fcba341-31d7-42bb-95c3-72108b47d805` in `app.json`. EAS CLI also
+requires a project-root `package.json`; the checked-in manifest contains only
+the package name, version and `private` flag, with no dependencies or scripts.
+No Expo SDK or React Native package is used by the native CMake/Xcode app.
 
-Both dispatch entry points are manual only. The Expo workflow has only
+The `rxprobe-unsigned` iOS profile in `eas.json` selects the custom config
+`.eas/build/rxprobe-unsigned.yml`, sets `withoutCredentials: true` and pins
+Expo's documented `macos-tahoe-26.5-xcode-26.6` iOS image. Expo currently
+labels this image `sdk-57`; it runs macOS Tahoe 26.5.2 and Xcode 26.6. The
+image is pinned explicitly because Expo warns that apps built on Xcode 27
+images launch on iOS 27 only when they use the UIKit scene lifecycle. RxProbe's
+`ProbeDelegate` uses the application-delegate lifecycle, so the Xcode 26.6
+image avoids that compatibility risk. The separate Expo Workflow worker is
+`macos-medium` (5 efficiency cores, 20 GiB unified memory, 125 GiB SSD); the
+worker selection does not determine the Xcode image.
+
+The custom config uses documented YAML under `.eas/build`, performs checkout
+and shell steps, installs CMake and Ninja with Homebrew, and calls the same
+[RxProbe build script](../../tools/ios/build-rx-probe.sh) as GitHub Actions.
+The script logs the host architecture and Xcode SDK, but always configures
+CMake for iOS ARM64 at deployment target 18.0. The native project uses CMake's
+Xcode generator. CMake, Ninja and Xcode are native tools on the macOS worker;
+the target remains iOS ARM64. No game data or other app payload is included.
+
+The profile and script disable Xcode signing. No Apple Developer signing
+credentials are required to generate the unsigned `RxProbe-unsigned.ipa`.
+The build script verifies the ARM64 executable and absence of a code signature
+or provisioning profile, then writes the IPA at the repository root. The custom
+config uploads that exact path once as artifact type `build-artifact`, named
+`RxProbe-unsigned`. Expo's current schema allows this upload and limits each
+artifact type to one upload per build job; the profile has no
+`buildArtifactPaths` entry that would cause a duplicate upload. The IPA still
+needs a separate user-controlled signing method before iPhone installation.
+
+The Expo workflow at `.eas/workflows/rxprobe-unsigned.yml` has only
 `workflow_dispatch`; do not add push, pull request or schedule triggers. The
-GitHub Actions RxProbe workflow remains available with the same runner choices,
-artifact name, ZIP layout and 14-day artifact retention. Neither workflow is
-started automatically by publishing this configuration.
+existing GitHub Actions RxProbe workflow and its runner choices, artifact name,
+ZIP layout and retention remain unchanged. Publishing this configuration
+starts no workflow or build.
 
-The build profile sets `withoutCredentials` and the shared script disables
-Xcode signing. The result is an unsigned `RxProbe-unsigned.ipa`; no Apple
-Developer signing credentials are needed to produce it. It cannot be installed
-on an iPhone until it is signed through a separate, user-controlled method.
-The EAS artifact contains only RxProbe and its app metadata.
+Expo documents two manual routes that should not be conflated:
 
-Expo documents CMake, Homebrew and custom shell commands as supported through
-custom build steps. EAS Git checkout is shallow (`--depth 1`) from the linked
-repository. A shell step can run `git submodule update --init --recursive`;
-the RxProbe build does not need submodules, so the proof of concept skips the
-large dependency checkout. The iOS libraries and RxPlayer can use the same
-checkout mechanism later. Private submodules would require separately managed
-repository access and are not configured here.
+1. **GitHub-backed Build page:** Expo requires one successful CLI-initiated
+   EAS build for each platform before enabling Build from GitHub. This project
+   has no successful EAS build yet. From a clean checkout of published `main`,
+   a user can first run `eas build --platform ios --profile rxprobe-unsigned`.
+   This is a provider build and must be manually started by the user; it uses
+   the local checkout snapshot. After it succeeds, open the project's [Builds
+   page](https://expo.dev/accounts/nw09s-team/projects/recompilex-rxprobe/builds),
+   click **Build from GitHub**, choose Git ref `main`, platform **iOS**, and
+   profile `rxprobe-unsigned`, then click **Build**. That dashboard action
+   uses the connected GitHub repository and starts a direct EAS Build. It does
+   not dispatch the checked-in Expo Workflow. Download the IPA from that
+   build's details page.
+2. **Checked-in Expo Workflow:** Expo's documented start command is
+   `eas workflow:run .eas/workflows/rxprobe-unsigned.yml`. The dashboard then
+   shows the run and its uploaded `RxProbe-unsigned` artifact. By default the
+   CLI uploads the local project snapshot; `--git-branch main` and
+   `--git-commit-hash <sha>` add branch/commit labels but do not replace that
+   uploaded source with a GitHub checkout. Run it from a clean checkout of the
+   published revision if this route is selected. Expo's workflow REST API can
+   also dispatch a workflow manually. The dashboard documentation describes
+   viewing and rerunning runs, not a separate first-run dispatch button. Open
+   the project's [Workflows page](https://expo.dev/accounts/nw09s-team/projects/recompilex-rxprobe/workflows)
+   to monitor the run and download the named artifact.
 
-Expo's current documentation lists `macos-medium` at 5 efficiency cores,
-20 GiB unified memory and 125 GiB SSD. Each iOS build receives a fresh macOS
-VM. Homebrew installations add build time, and the VM disk is temporary. The
-Free plan offers a limited monthly quantity of low-priority builds and does not
-charge overages; paid plans add priority capacity. The published plan docs do
-not give stable numeric free build counts or timeouts. Builds exceeding a
-plan's maximum time are cancelled, and the exact timeout is linked to the
-dynamic pricing page. The docs reviewed did not specify a build-artifact
-retention period or storage quota. The 125 GiB worker disk is not persistent
-artifact storage. Check current account usage and artifact retention in Expo
-before relying on this provider for routine player builds.
+Expo Git checkout is shallow. The RxProbe build has no submodule dependency,
+so it skips recursive submodule initialization; future iOS libraries or
+RxPlayer builds can add `git submodule update --init --recursive`. Private
+submodules need separately managed repository access. Expo's free plan has a
+limited monthly quantity of low-priority builds without overage charges, but
+the published static pricing documentation does not give a stable numeric
+quota or build timeout. Artifact storage quota and retention are also not
+specified there. The `macos-medium` SSD is temporary worker disk, not
+persistent artifact storage. CMake/Ninja install time adds to each fresh VM.
 
-Expo can persist custom cache paths and provides build-cache steps. The RxProbe
-proof of concept does not enable a native dependency cache: it has no large
-dependency build, and its Xcode-generated project does not use the iOS
-libraries' Ninja/ccache path. When RxPlayer and the libraries are integrated,
-use Expo's build cache for ccache and other generated dependencies. Include
-the selected macOS/Xcode image, SDK, compiler, CMake/Ninja versions, CMake
-configuration and recursive submodule revisions in the cache fingerprint.
-Expo's standard npm and CocoaPods caches do not accelerate these C++ builds.
+Expo supports custom build caches. This probe does not enable a dependency
+cache because it has no large C++ dependency build and does not use the iOS
+libraries' Ninja/ccache path. When those builds are integrated, key caches by
+the worker image, SDK, compiler, CMake/Ninja versions, configuration and
+recursive submodule revisions. Expo's standard npm and CocoaPods caches do not
+accelerate the C++ build.
 
-Before the first EAS run, a user must create or select an Expo account/project,
-run `eas init` if the project ID is not linked, link the GitHub account and
-install/authorize the Expo GitHub App for this repository. The project must
-then be associated with this repo so `eas/checkout` reads GitHub as the source.
-An Expo account is required; a paid subscription is not required to try the
-free quota. Expo's GitHub Build guide also lists a successful local iOS build
-as a prerequisite for its Build-from-GitHub interface. It is not yet verified
-whether that prerequisite applies to this manually dispatched custom workflow.
-Do not start `.eas/workflows/rxprobe-unsigned.yml` until the user explicitly
-initiates the trial.
+The account/project and GitHub repository connection are confirmed by the
+user. No Apple credentials are needed for the unsigned IPA. A user must
+initiate the first EAS build to verify the Expo worker, custom build execution,
+artifact download and iPhone installation after signing.
 
 Official references:
 
 - [Custom builds](https://docs.expo.dev/custom-builds/get-started/), [schema](https://docs.expo.dev/custom-builds/schema/)
+- [EAS configuration](https://docs.expo.dev/eas/json/), [project setup and `extra.eas.projectId`](https://docs.expo.dev/tutorial/eas/configure-development-build/)
 - [iOS build infrastructure](https://docs.expo.dev/build-reference/infrastructure/), [Expo Workflows syntax](https://docs.expo.dev/eas/workflows/syntax/)
+- [Workflow run management](https://docs.expo.dev/eas/workflows/manage-workflow-runs/), [first workflow](https://docs.expo.dev/tutorial/cicd/first-workflow/)
 - [Expo Build from GitHub](https://docs.expo.dev/build/building-from-github/), [billing plans](https://docs.expo.dev/billing/plans/), [build limitations](https://docs.expo.dev/build-reference/limitations/)
 
 ### What the iOS configuration changes

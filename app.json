@@ -2,7 +2,13 @@
   "expo": {
     "name": "RxProbe",
     "slug": "recompilex-rxprobe",
+    "owner": "nw09s-team",
     "version": "1.0.0",
+    "extra": {
+      "eas": {
+        "projectId": "9fcba341-31d7-42bb-95c3-72108b47d805"
+      }
+    },
     "ios": {
       "bundleIdentifier": "com.recompilex.RxProbe"
     }

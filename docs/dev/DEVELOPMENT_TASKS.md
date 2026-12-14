@@ -18,12 +18,17 @@ evidence or decision needed to continue in [Development status](DEVELOPMENT_STAT
 
 ## Current tasks
 
-- **Expo EAS Build provider for RxProbe (configuration prepared).** Keep
-  GitHub as the source of truth, use Expo's macOS hosted worker only through a
-  manual workflow, and build/package an unsigned IPA without Apple signing
-  credentials or React Native dependencies. Do not run a build. Document the
-  free-tier and storage limits, cache plan, account setup and remaining manual
-  verification in [Development status](DEVELOPMENT_STATUS.md).
+- **Expo EAS Build provider for RxProbe (configuration finalized).** Keep
+  GitHub as the source of truth, use Expo's `macos-medium` worker and a
+  documented macOS/Xcode image, and build/package an unsigned IPA without
+  Apple signing credentials or React Native dependencies. The project is
+  linked as `nw09s-team/recompilex-rxprobe` with EAS ID
+  `9fcba341-31d7-42bb-95c3-72108b47d805`. Preserve manual-only triggers. The
+  implementation and local configuration checks are complete; do not run a
+  build. A user must initiate the first provider build and verify the IPA.
+  Expo's Build-from-GitHub UI requires a prior successful CLI-initiated build
+  for that platform; document both manual paths and this prerequisite in
+  [Development status](DEVELOPMENT_STATUS.md).
 - **Selectable macOS workflow runners (implementation complete).** Both manual
   iOS workflows now offer `macos-15`, `macos-26`, `macos-15-intel` and
   `macos-26-intel`, with `macos-15` as the default. Host tools use the runner's
