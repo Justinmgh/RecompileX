@@ -14,3 +14,27 @@ AnyPS5 relinks PS5 executables into native Linux or Windows programs that run ag
 - Build and test: [BUILD](docs/dev/BUILD.md); a relinker-only change builds with `-DANYPS5_RELINKER_ONLY=ON`.
 - A speed claim shows `tools/trace_digest.py` summaries of `main` and of the change from the same machine and scene.
 - AGC, shader recompiler and VideoOut changes: run the same focused tests on `main` and the change with `ANYPS5_REQUIRE_VULKAN=1`, `ANYPS5_NO_SHADER_CACHE=1`, `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation` and `VK_LOADER_DEBUG=layer` using `ctest --test-dir build -R <pattern> -V` from the same machine and GPU. Confirm each log shows the loader inserting the layer (`Insert instance layer "VK_LAYER_KHRONOS_validation"`) and neither contains `was not found but was requested by env var VK_INSTANCE_LAYERS`, then compare the logs and confirm the change adds no new `VUID-` validation errors (`ctest` can report `Passed` when validation errors are logged). Use a validation layer at least as new as the `3rdparty/Vulkan-Headers` submodule (`VK_HEADER_VERSION` 335, i.e. layer 1.4.335 or newer); an older layer does not know the `pNext` structs the driver chains (for example `VK_KHR_shader_fma`) and logs a spurious `VUID-VkDeviceCreateInfo-pNext-pNext` that fails every GPU test.
+
+## Development autonomy
+
+- Complete outstanding authorized development tasks autonomously, from investigation through implementation, regression testing, local validation, documentation, commits and publication.
+- Do not stop at individual functions, fixes, tests, commits or intermediate milestones to request approval.
+- When multiple independent tasks are available, continue with actionable tasks while another task is blocked.
+- Local compilation, local builds, synthetic experiments and local tests are authorized.
+- Routine validated commits and fast-forward pushes are authorized with `[skip ci]`, subject to workflow trigger checks.
+- Creating and modifying CI workflow definitions is authorized. Executing or dispatching CI workflows requires the user's explicit request.
+- Update `docs/dev/DEVELOPMENT_STATUS.md` at meaningful milestones without treating those updates as stopping points.
+- Read `docs/dev/DEVELOPMENT_TASKS.md` and complete all actionable tasks before returning control.
+
+## When to stop
+
+Pause only when:
+
+1. Physical iPhone testing is required and no other actionable development work remains.
+2. Additional evidence, credentials or permissions are genuinely required.
+3. An irreversible action or major architectural decision outside the agreed scope requires approval.
+4. A CI build is necessary for further progress and all other actionable development tasks have been exhausted.
+
+Do not initiate CI builds automatically. Do not upload game files. Do not implement game-specific hacks or bypass mandatory repository checks.
+
+A restriction on CI execution does not restrict implementation or local validation.
