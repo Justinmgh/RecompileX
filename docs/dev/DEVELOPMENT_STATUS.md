@@ -1,11 +1,12 @@
 # RecompileX development status
 
-**2026-12-14 · Local validation and iPhone feasibility · Published on `icbto09/RecompileX` main**
+**2026-12-14 · Guest address space and iPhone retest · Published on `icbto09/RecompileX` main**
 
 ## Current development objectives
 
-- Investigate the Dreaming Sarah crash once the crash evidence and reproduction
-  instructions arrive. Any fix must apply to the underlying behavior across titles.
+- Verify on iPhone whether the revised Apple arena lets Dreaming Sarah map
+  direct memory and continue past the original failure. The local model
+  reproduces a possible cause. The actual device layout is still unknown.
 - Target fully offline, on-device PS5 recompilation on iPhone. First demonstrate
   generation, signing, loading and execution of a small ARM64 Mach-O on the phone.
 - Keep this document current for Codex and the Game Troubleshooting and Development
@@ -19,7 +20,8 @@
 | Linux x86-64 | `/workspace/RecompileX-main` tracks `origin/main`. Git 2.56.1, Python 3.12.14, GNU C++ 14.2.0. |
 | Build tools | `source /workspace/RecompileX-venv/bin/activate` enables CMake and CTest 3.31.10 and Ninja 1.13.2. |
 | Release builds | `/workspace/RecompileX-build-relinker` uses `ANYPS5_RELINKER_ONLY=ON`. `/workspace/RecompileX-build-rx` builds standalone `core/recompiler`. Both enable `BUILD_TESTING`. |
-| Local cross tools | Clang, LLD and LLVM objcopy 19.1.7 and Unicorn 2.1.4 under `/workspace/RecompileX-llvm19`. The synthetic probe is local to this workspace. |
+| Local cross tools | Clang, LLD and LLVM objcopy 19.1.7 and Unicorn 2.1.4 under `/workspace/RecompileX-llvm19`. The earlier four-way comparison is local to this workspace. |
+| Memory tests | `source /workspace/rx-deps/activate` enables the isolated Linux build dependencies for `/workspace/rx-full`. The kernel denied userfaultfd access, so write tracking used byte comparisons. |
 | Hardware | No iPhone, Xcode signing environment, `/dev/dri` or standard Vulkan explicit-layer directory available. Full application and GPU validation remain open. |
 
 ## Repository checkout results
@@ -38,12 +40,48 @@ The separate checkout preserves the original worktree.
 
 ## Completed work and relevant commit references
 
-The initial status file reached GitHub in `87801e10fc` with zero push workflow
-runs. This milestone tests that revision. The refreshed `boykopovar/AnyPS5`
-comparison used `71b18306c5` and merge base `c8c96b4f74` (38 fork-only commits,
-1,599 upstream-only). The review integrated no upstream changes.
+The previous publications were `87801e10fc` (environment) and `1b5f933486`
+(relinker and host experiments). This main update includes the following
+changes, each marked `[skip ci]`. No Apple build or device run is implied.
+
+| Commit | Scope |
+| --- | --- |
+| `53df6335d5` | Apple arena sharing, direct memory errors, diagnostics and regression tests |
+| `f3f0c238e1` | Native variadic reference for the optimized bridge tests |
+| `6f61c23308` | Standalone [iOS probe](../../tools/ios/probe) and host generator |
+| `0415fed687` | Largest host mapping bounds at Apple arena startup |
+
+### Dreaming Sarah investigation
+
+RxPlayer entered guest execution. Thread 11 aborted with `EXC_CRASH/SIGABRT`
+after an uncaught `std::runtime_error` from `Arena::Claim`. The stack and
+source trace the call through `sceKernelMapDirectMemory`, `DoMapDirect`,
+`MapAligned`, `MapPlaced`, `GuestArenaAllocate` and `AllocateAtOrAbove(0, …)`.
+The physical range passed validation and the hold succeeded. On this path
+a non-null hint would use `AllocateFromHint` and a fixed mapping would skip
+this search. Placement ran out of candidates before `ArenaCommit`.
+
+The usual Apple search starts at 8 GiB and ends at or below 1,008 GiB.
+It excludes host mappings and the interval from 32 GiB minus 16 KiB to
+64 GiB. When reservation stopped early, `6dc2d2a6c1` split the address
+interval at its midpoint, rounded down to a GiB. A low guard could leave
+every successful reservation above that cutoff. The report gives a 385 GiB
+guard size without its position. Abort-time register values do not establish
+the original length or alignment. The duplicate SDL warnings do not explain
+the observed allocator exception.
 
 ### Upstream review
+
+Compared the fork at `1b5f933486` with `boykopovar/AnyPS5` at `84f71009d2`
+from merge base `c8c96b4f74` (39 fork-only and 1,635 upstream-only commits).
+The pre-change export overlap scan covered 1,022 upstream PRs and zero fork
+PRs. Upstream #18112 and #18190 mirror exports and #28301 concerns named
+mapping slots. The fork branch check reported no overlap. The optional
+whole-fork comparison against upstream could not resolve 290 PR comparisons.
+Review of all 31 flagged patches touching these memory files found two
+changes to `DoMapDirect`. #24034 rechecks fixed target pins and #28264
+validates mapper targets. Neither changes the Apple reservation split.
+No upstream merge, rebase or PR was performed.
 
 | Area | Findings and relevance |
 | --- | --- |
@@ -54,6 +92,14 @@ comparison used `71b18306c5` and merge base `c8c96b4f74` (38 fork-only commits,
 | Recompilation | `fc37faebf0` allocates instruction bitmaps lazily, `4781cfa406` checks executable ranges and `4c1ed9c6f7` batches call-site resolution. Evaluate peak memory and translation equivalence before adapting these relinker ideas to `rx`. |
 
 ## Architectural decisions and rationale
+
+On an early Apple reservation limit, split the pages actually reserved,
+keeping the lower half rounded up to a page and returning the upper half to
+the host. Split host ranges around the system interval so the occupied ranges
+stay disjoint. For non-fixed direct maps, translate placement ENOMEM into
+`SCE_KERNEL_ERROR_ENOMEM` without changing the caller's pointer. Fixed
+mappings and unrelated exceptions keep their prior handling. A returned error
+alone would still leave the game without the requested mapping.
 
 Retain the [C++ backend](RECOMPILER.md) as the reference for guest registers,
 stack effects and library bridges. The [existing iOS path](IOS.md) converts on
@@ -67,7 +113,38 @@ and ABI handling. Measure memory, time and correctness before selecting a backen
 
 ## Local validation and test results
 
-### Relinker
+### Guest memory
+
+- A local Linux harness ran both versions of the Apple allocator with simulated
+  Mach calls. It assumed a guard from 8 to 393 GiB, a 512 GiB host ceiling and
+  a synthetic 4 MiB request aligned to 64 KiB. The old 260 GiB cutoff returned
+  all 119 GiB and reproduced the exception. The revised 452.5 GiB cutoff kept
+  59.5 GiB and placed the request at 393 GiB. A sealed hint also succeeded.
+- All eight selected Release CTests passed in `rx-full`, covering guest
+  addresses, direct memory for app, low memory, guest memory, maps scanning,
+  fixed anonymous mappings, fixed reservations and executable mappings.
+  New tests cover sparse reservations and page rounding. Two gaps with
+  `0x7fc000` free bytes and a largest aligned span of `0x3fc000` rejected
+  a `0x400000` request with both null and non-null hints. Both preserved
+  the output pointer. Freeing one adjacent 16 KiB page allowed the same
+  null-hint request to succeed, unmap and release.
+- Expanded validation using `tools/select_tests.py targets` in the full
+  Release configuration passed 20 of 22 checks including the eight above.
+  I stopped the unrelated all-target build during glslang compilation and
+  built the selected targets. The full product build remains unverified.
+  Both failures reproduced with the previous revision's code.
+  - `public_headers` counts both conditional declarations of
+    `__truncdfhf2_nid_postfix` at `libSceLibcInternal/include/Api.hpp`
+    lines 100 and 102. Auditing an archive of `1b5f933486` gave the same error.
+  - `guest_kernel_app_archive_mmap` stopped at `process_vm_readv` with
+    EPERM. A retry outside the sandbox returned ENOSYS. Relinking the
+    two affected libraries with the baseline arena and direct memory
+    sources reproduced EPERM under the sandbox. This test needs a Linux
+    host that supports the call.
+- These tests exercise virtual placement. The actual device's guard bounds,
+  fragmentation and available contiguous space still need measurement.
+
+### Relinker (previous milestone, full suite not rerun for this update)
 
 The Release build completed all 414 steps. The executable reported
 `relinker 87801e10fc`. CMake omitted the unsupported optional
@@ -100,16 +177,18 @@ Three tooling tests failed again in isolation from the parallel run.
 
 The build succeeded with CMake deprecation warnings from Zydis and Zycore.
 Doxygen was unnecessary for the test targets. LLVM objcopy fixed the unwind
-test after GNU objcopy
-rejected `--strip-sections`. The Release rerun passed 8 of 10 tests.
-`rx_bridge` and `rx_bridge_image` each segfaulted on isolated
-`rx_bridge_variadic` and `rx_bridge_forward` cases. The other six cases
-passed individually in both executables. Recompiling only the test host
-`BridgeHost.cpp` at `-O0` yielded 3,200 passing trials per executable.
-`-O3 -fno-strict-aliasing` still crashed. The standard Release failures remain
-open. No evidence connects them to the reported game crash.
+test after GNU objcopy rejected `--strip-sections`. The prior 8/10 Release
+run failed in `rx_bridge` and `rx_bridge_image` on variadic and forwarding
+cases. Both crashes reproduced independently. The native reference treated a
+host `va_list` as guest storage. Optimized GCC omitted register saves that
+reader needed. The reference now consumes arguments with `va_arg` and uses
+matching integer widths. Guest implementation and optimization stayed intact.
 
-### ARM64 Mach-O experiment
+All 10 Release tests passed in `RecompileX-build-rx`. Both bridge tests
+also passed three consecutive reruns each. No evidence links these test
+crashes to the player abort.
+
+### Earlier host-generated ARM64 comparison
 
 Run `bash /workspace/RecompileX-probe/run.sh` in this workspace. The input is
 a synthetic unsigned 64-bit addition compiled to x86-64 `lea` and `ret`.
@@ -125,12 +204,40 @@ guest stack advance on 25 boundary pairs and 1,000 deterministic random pairs.
 This exercise used Linux cross-compilation and CPU emulation. Device trust,
 dyld loading, native execution and fully offline conversion remain unverified.
 
+### Synthetic on-device experiment
+
+The shared generator emits an ARM64 iOS 18 dylib exporting `_rx_probe`.
+It uses the relinker's ad hoc signer. On Linux, `probe_host` generated a
+constant 42. LLVM inspected the export and instructions. A separate local
+harness exercised 1, 42, 32767, 32768 and 65535. All nine SHA-256 slots
+verified per image and Unicorn returned each input. Both `macos_output`
+and `macos_code_signature` passed again. GCC repeated the existing signer
+warning. UIKit compilation and iOS loading remain untested.
+
+On a Mac with Xcode, configure the standalone app from the checkout.
+
+```sh
+cmake -S tools/ios/probe -B ../rx-probe-ios -G Xcode \
+  -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_SYSROOT=iphoneos \
+  -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0
+open ../rx-probe-ios/RxProbe.xcodeproj
+```
+
+Select the RxProbe scheme, unique bundle ID and development team. Sign and
+install the app on a physical iPhone. Disconnect the debugger, launch offline
+and tap **Run on-device probe**. Each tap chooses a random nonzero 16-bit
+value and generates and signs the library on the phone before calling
+`dlopen`, `dlsym` and the function. Record the expected and returned values
+or the first failure. Relaunch after termination to see the last saved
+stage in `Documents/last-stage.txt`. Ad hoc signing does not grant permission
+to load code. A policy denial is a separate result from a generation failure.
+
 ### Pre-existing convention errors
 
 `python3 tools/check_conventions.py` compares with `upstream/main`. These ten
 findings predate the status file. Locations refer to the tested revision.
-The status update passed the comparison with `origin/main` and reproduced
-the same ten findings against upstream.
+The changes passed the comparison against `1b5f933486`. The default check
+still exits 1 with the same ten findings against upstream.
 
 | Location | Rule | Finding |
 | --- | --- | --- |
@@ -147,17 +254,24 @@ the same ten findings against upstream.
 
 ## Known issues and outstanding tasks
 
-1. Reproduce the reported crash using the forthcoming evidence. Keep the
-   independent Release bridge failures tracked separately.
-2. Verify the signing and execution path on a provisioned iPhone with a
-   synthetic function before expanding translation coverage.
-3. Validate guest arena bounds, remapping permissions and stack placement on
-   Apple hardware. Follow [AGENTS.md](../../AGENTS.md) and [BUILD.md](BUILD.md)
-   for change-specific tests, including paired GPU validation where applicable.
+1. Rebuild the iOS libraries including libc and libkernel from this revision
+   and run the same local game and player configuration. Capture the
+   `guest arena:` startup lines, `map direct:` first success or failure and
+   any `guest arena exhausted:` line from `player.log` or the device console.
+   Compare the largest host mapping with the reported guard size. Check
+   the host limit, reserved and returned bytes, retained bounds,
+   effective alignment, hint, total free bytes and largest aligned gap.
+   Check how far guest execution proceeds. A first success alone cannot rule
+   out a later failed allocation.
+2. Verify the standalone probe on an iPhone independently of RxPlayer.
+3. The three earlier tooling failures and ten convention errors remain
+   separate. No unrelated cleanup or GPU changes were made.
 
 ## Pending user decisions and authorizations
 
-- Awaiting Dreaming Sarah evidence and implementation instructions.
+- Device evidence needed next. Provide sanitized diagnostic lines and progress,
+  plus a redacted crash stack if termination recurs. Keep game data local.
+  For the separate probe, report the OS version and stage or matching result.
 - Routine validated fast-forward pushes to `icbto09/RecompileX` main are
   authorized. Include `[skip ci]` and review triggers before each push.
   Preserve published history. CI builds require separate explicit authorization.
