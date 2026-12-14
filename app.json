@@ -1,0 +1,10 @@
+{
+  "expo": {
+    "name": "RxProbe",
+    "slug": "recompilex-rxprobe",
+    "version": "1.0.0",
+    "ios": {
+      "bundleIdentifier": "com.recompilex.RxProbe"
+    }
+  }
+}

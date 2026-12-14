@@ -1,0 +1,12 @@
+name: RxProbe unsigned IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  rxprobe-unsigned:
+    type: build
+    runs_on: macos-medium
+    params:
+      platform: ios
+      profile: rxprobe-unsigned

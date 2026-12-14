@@ -1,0 +1,21 @@
+build:
+  name: RecompileX RxProbe unsigned IPA
+  steps:
+    - eas/checkout
+    - run:
+        name: Install CMake and Ninja
+        command: |
+          brew install cmake ninja
+          uname -m
+          cmake --version
+          ninja --version
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+    - run:
+        name: Build and package unsigned IPA
+        command: bash tools/ios/build-rx-probe.sh
+    - eas/upload_artifact:
+        name: RxProbe-unsigned
+        inputs:
+          type: build-artifact
+          path: RxProbe-unsigned.ipa

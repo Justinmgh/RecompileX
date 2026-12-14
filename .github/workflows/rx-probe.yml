@@ -35,37 +35,8 @@ jobs:
           RUNNER_LABEL: ${{ inputs.runner }}
         run: bash tools/ios/prepare-hosted-runner.sh "$RUNNER_LABEL"
 
-      - name: Configure standalone probe
-        run: |
-          cmake -S tools/ios/probe -B build-rx-probe -G Xcode \
-            -DCMAKE_SYSTEM_NAME=iOS \
-            -DCMAKE_OSX_SYSROOT=iphoneos \
-            -DCMAKE_OSX_ARCHITECTURES="$IOS_TARGET_ARCH" \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
-            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
-
-      - name: Build unsigned device app
-        run: |
-          xcodebuild -project build-rx-probe/RxProbe.xcodeproj \
-            -scheme RxProbe -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
-            build
-
-      - name: Package unsigned IPA
-        run: |
-          app="build-rx-probe/Release-iphoneos/RxProbe.app"
-          test -f "$app/Info.plist"
-          test -x "$app/RxProbe"
-          test ! -e "$app/_CodeSignature"
-          test ! -e "$app/embedded.mobileprovision"
-          xcrun lipo "$app/RxProbe" -verify_arch arm64
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist" | grep -Fx RxProbe
-          mkdir -p "$RUNNER_TEMP/rx-probe-package/Payload"
-          ditto "$app" "$RUNNER_TEMP/rx-probe-package/Payload/RxProbe.app"
-          cd "$RUNNER_TEMP/rx-probe-package"
-          zip -qry "$GITHUB_WORKSPACE/RxProbe-unsigned.ipa" Payload
-          unzip -t "$GITHUB_WORKSPACE/RxProbe-unsigned.ipa"
+      - name: Build and package unsigned IPA
+        run: bash tools/ios/build-rx-probe.sh
 
       - uses: actions/upload-artifact@v7
         with:
