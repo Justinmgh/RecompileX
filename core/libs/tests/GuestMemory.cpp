@@ -5,6 +5,7 @@
 #include "prx/libc/include/GuestAllocations.hpp"
 #include "prx/libc/include/GuestHeap.hpp"
 #include "prx/libc/include/GuestArena.hpp"
+#include "prx/libc/include/GuestArenaLayout.hpp"
 #include "prx/libc/include/GuestWriteWatch.hpp"
 #include "prx/libkernel/File/include/FileFlags.hpp"
 #include "prx/libkernel/KernelErrors.hpp"
@@ -2413,6 +2414,65 @@ static void CheckFixedRemapReprotectsAfterMprotect() {
     Require(sceKernelMunmap(reinterpret_cast<std::uint64_t>(mapped), page) == 0);
     Require(sceKernelReleaseDirectMemory(phys, page) == 0);
 }
+
+static void CheckSharedArenaEnd() {
+    using Range = std::pair<std::uintptr_t, std::uintptr_t>;
+    constexpr std::uintptr_t gib = 1ull << 30;
+    constexpr std::uintptr_t base = 8 * gib;
+    constexpr std::uintptr_t page = 0x4000;
+    const Range guarded[] = {{393 * gib, 512 * gib}};
+    Require(GuestArena::SharedArenaEnd(guarded, base, page) == 452 * gib + gib / 2);
+    const Range scattered[] = {{base, base + page}, {64 * gib, 64 * gib + 4 * page}, {128 * gib, 128 * gib + 2 * page}};
+    Require(GuestArena::SharedArenaEnd(scattered, base, page) == 64 * gib + 3 * page);
+    const Range equal[] = {{base, base + gib}, {64 * gib, 65 * gib}};
+    Require(GuestArena::SharedArenaEnd(equal, base, page) == base + gib);
+    Require(GuestArena::SharedArenaEnd({}, base, page) == base);
+}
+
+#if defined(__linux__) || defined(__APPLE__)
+static void CheckDirectMapExhaustion() {
+    using namespace GuestArena;
+    constexpr std::size_t page = 0x4000;
+    constexpr std::size_t alignment = 0x10000;
+    constexpr std::size_t bytes = 4 * 1024 * 1024;
+    std::int64_t phys = 0;
+    Require(sceKernelAllocateDirectMemory(0, 0x7fffffffffll, bytes, alignment, 0, &phys) == 0);
+    std::uintptr_t base;
+    std::size_t size;
+    GuestArenaRange_nid_postfix(&base, &size);
+    const auto limit = base + size;
+    auto* block = static_cast<unsigned char*>(GuestArenaAllocate_nid_postfix(2 * bytes + alignment, alignment));
+    std::vector<std::pair<void*, std::size_t>> held;
+    auto cursor = std::uintptr_t{0x200000000ull} + GuestAddressOffset;
+    while (cursor < limit) {
+        std::uintptr_t start = limit;
+        std::uintptr_t end = limit;
+        GuestArenaNextUsed_nid_no_patch(cursor, &start, &end);
+        if (start > cursor) {
+            auto& range = held.emplace_back(reinterpret_cast<void*>(cursor), std::min(start, limit) - cursor);
+            GuestArenaMarkUsed_nid_postfix(range.first, range.second);
+        }
+        Require(end > cursor);
+        cursor = end;
+    }
+    GuestArenaRelease_nid_postfix(block + page, bytes);
+    GuestArenaRelease_nid_postfix(block + bytes + alignment, bytes - page);
+    void* direct = nullptr;
+    Require(sceKernelMapDirectMemory(&direct, bytes, 3, 0, phys, alignment) == SCE_KERNEL_ERROR_ENOMEM);
+    Require(direct == nullptr);
+    direct = block + page;
+    Require(sceKernelMapDirectMemory(&direct, bytes, 3, 0, phys, alignment) == SCE_KERNEL_ERROR_ENOMEM);
+    Require(direct == block + page);
+    GuestArenaRelease_nid_postfix(block, page);
+    direct = nullptr;
+    Require(sceKernelMapDirectMemory(&direct, bytes, 3, 0, phys, alignment) == 0);
+    Require(direct == block);
+    Require(sceKernelMunmap(reinterpret_cast<std::uintptr_t>(direct), bytes) == 0);
+    GuestArenaRelease_nid_postfix(block + bytes, bytes + alignment);
+    for (const auto& [pointer, length] : held) GuestArenaRelease_nid_postfix(pointer, length);
+    Require(sceKernelReleaseDirectMemory(phys, bytes) == 0);
+}
+#endif
 
 static void CheckUnhintedKernelMappingsLandInTheWindow() {
     constexpr std::size_t page = 0x4000;
@@ -5807,6 +5867,10 @@ int main(int argc, char** argv) {
     CheckAliasOfReorderedSharedPages();
     CheckAliasRefusesPagesThatAreNotSharedViews();
     CheckAliasLeavesResidentRunsUnderAHostWrite();
+#endif
+    CheckSharedArenaEnd();
+#if defined(__linux__) || defined(__APPLE__)
+    CheckDirectMapExhaustion();
 #endif
     CheckUnhintedKernelMappingsLandInTheWindow();
 #if defined(__linux__)

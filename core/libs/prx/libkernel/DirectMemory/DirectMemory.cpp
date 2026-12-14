@@ -1530,7 +1530,15 @@ int DoMapDirect(void** addr, size_t len, int prot, int flags, int64_t physStart,
     ReplaceFixedOverlap(mutation, placed, len, flags);
     RequireAliasesUnpinned(mutation, static_cast<std::uint64_t>(physStart), len);
     std::lock_guard lock(g_directLock);
-    void* mapped = MapAligned(placed, len, PROT_NONE, flags, alignment);
+    void* mapped;
+    try {
+        mapped = MapAligned(placed, len, PROT_NONE, flags, alignment);
+    } catch (const std::system_error& error) {
+        if ((flags & GuestMapFixedFlag) != 0 || error.code() != std::errc::not_enough_memory) throw;
+        std::fprintf(stderr, "map direct: ENOMEM hint=%p bytes=0x%zx alignment=0x%zx phys=0x%llx prot=0x%x flags=0x%x\n",
+            placed, len, alignment, static_cast<unsigned long long>(physStart), prot, flags);
+        return SCE_KERNEL_ERROR_ENOMEM;
+    }
     try {
         AddMapping(reinterpret_cast<std::uintptr_t>(mapped), len, static_cast<std::uint64_t>(physStart), LinuxProtFromSce(prot));
         mutation.Add(mapped, len, (prot & 3) != 0, (prot & 2) != 0, (prot & GuestProtGpuReadWrite) != 0, (prot & GuestProtGpuWrite) != 0);
@@ -1543,6 +1551,12 @@ int DoMapDirect(void** addr, size_t len, int prot, int flags, int64_t physStart,
     *addr = mapped;
     EraseReservations(mapped, len);
     RecordProtection(mapped, len, prot);
+#if defined(__APPLE__) && defined(APS5_RX_GUEST)
+    static std::atomic_flag reported;
+    if ((flags & GuestMapFixedFlag) == 0 && !reported.test_and_set(std::memory_order_relaxed))
+        std::fprintf(stderr, "map direct: first success hint=%p mapped=%p bytes=0x%zx alignment=0x%zx phys=0x%llx prot=0x%x flags=0x%x\n",
+            placed, mapped, len, ValidateAlignment(alignment), static_cast<unsigned long long>(physStart), prot, flags);
+#endif
     Trace("map direct %p+0x%zx phys=0x%llx prot=0x%x flags=0x%x align=0x%zx", mapped, len, static_cast<unsigned long long>(physStart), prot, flags, alignment);
     return 0;
 }

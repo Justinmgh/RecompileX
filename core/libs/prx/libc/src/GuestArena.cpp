@@ -1,4 +1,5 @@
 #include "prx/libc/include/GuestArena.hpp"
+#include "prx/libc/include/GuestArenaLayout.hpp"
 #include "prx/libc/include/General.hpp"
 #include "prx/libc/include/GuestWriteWatch.hpp"
 #include "prx/libc/include/HostRegionIndex.hpp"
@@ -118,7 +119,7 @@ public:
         RequireAllocatable(alignment);
         std::lock_guard lock(_lock);
         if (hint >= _end) throw std::runtime_error("mapping address hint is above the guest address space arena");
-        return Claim(FindAtOrAbove(hint, bytes, alignment), bytes);
+        return Claim(FindAtOrAbove(hint, bytes, alignment), hint, bytes, alignment);
     }
 
     void* AllocateFromHint(std::uintptr_t hint, std::size_t bytes, std::size_t alignment) {
@@ -126,7 +127,7 @@ public:
         std::lock_guard lock(_lock);
         auto candidate = hint >= _end ? 0 : InsideSealedRegion(hint) ? HighestFreeLocked(bytes, alignment, hint) : FindAtOrAbove(hint, bytes, alignment);
         if (candidate == 0 && hint > _base) candidate = FindAtOrAbove(hint < DefaultAllocationStart ? _base : DefaultAllocationStart, bytes, alignment);
-        return Claim(candidate, bytes);
+        return Claim(candidate, hint, bytes, alignment);
     }
 
     std::uintptr_t HighestFree(std::size_t bytes, std::size_t alignment) {
@@ -329,7 +330,8 @@ private:
             if (end <= ArenaStart || begin >= ApplicationAreaEnd) continue;
             const auto first = std::max(begin, ArenaStart);
             const auto last = std::min(end, ApplicationAreaEnd);
-            _used.emplace(first, last);
+            if (first < SystemReservedStart) _used.emplace(first, std::min(last, SystemReservedStart));
+            if (last > SystemReservedEnd) _used.emplace(std::max(first, SystemReservedEnd), last);
             _hostRegions.emplace_back(first, last);
         }
         _used.emplace(SystemReservedStart, SystemReservedEnd);
@@ -337,6 +339,13 @@ private:
         const std::uintptr_t end = ReserveFreeRanges();
         _base = ArenaStart;
         _end = end;
+#ifdef __APPLE__
+        std::fprintf(stderr, "guest arena: base=0x%zx end=0x%zx firstReserved=0x%zx hostRanges=%zu sealed=%zu\n",
+            static_cast<std::size_t>(_base), static_cast<std::size_t>(_end),
+            _reservedChunks.empty() ? std::size_t{0} : static_cast<std::size_t>(_reservedChunks.front().first),
+            _hostRegions.size(), _sealedRegions.size());
+        _reservedChunks.clear();
+#endif
         const int mapperError = ReserveNoReplace(MapperWindowStart, MapperWindowBytes);
         RecordMapperWindow(mapperError == 0, mapperError);
     }
@@ -372,16 +381,19 @@ private:
 
 #ifdef __APPLE__
     std::uintptr_t ShareHostAddressSpace(std::uintptr_t hostEnd) {
-        constexpr std::uintptr_t kChunk = 1ULL << 30;
-        const std::uintptr_t keep = (DefaultAllocationStart + (hostEnd - DefaultAllocationStart) / 2) & ~(kChunk - 1);
-        for (auto it = _reservedChunks.begin(); it != _reservedChunks.end();) {
-            if (it->first < keep) {
-                ++it;
-                continue;
-            }
-            if (mach_vm_deallocate(mach_task_self(), it->first, it->second - it->first) != KERN_SUCCESS) throw std::runtime_error("guest arena: cannot return address space to the host");
-            it = _reservedChunks.erase(it);
+        const auto keep = SharedArenaEnd(_reservedChunks, ArenaStart, vm_page_size);
+        std::size_t reserved = 0;
+        std::size_t returned = 0;
+        for (const auto& [begin, end] : _reservedChunks) {
+            reserved += end - begin;
+            if (end <= keep) continue;
+            const auto start = std::max(begin, keep);
+            if (mach_vm_deallocate(mach_task_self(), start, end - start) != KERN_SUCCESS)
+                throw std::runtime_error("guest arena: cannot return address space to the host");
+            returned += end - start;
         }
+        std::fprintf(stderr, "guest arena: hostEnd=0x%zx reserved=0x%zx returned=0x%zx\n",
+            static_cast<std::size_t>(hostEnd), reserved, returned);
         return keep;
     }
 #endif
@@ -479,8 +491,30 @@ private:
         return candidate;
     }
 
-    void* Claim(std::uintptr_t candidate, std::size_t bytes) {
-        if (candidate == 0) throw std::runtime_error("guest address space arena exhausted");
+    void* Claim(std::uintptr_t candidate, std::uintptr_t hint, std::size_t bytes, std::size_t alignment) {
+        if (candidate == 0) {
+            std::size_t freeBytes = 0;
+            std::size_t largest = 0;
+            std::size_t gaps = 0;
+            auto cursor = std::max(_base, DefaultAllocationStart);
+            const auto account = [&](std::uintptr_t limit) {
+                if (limit <= cursor) return;
+                ++gaps;
+                freeBytes += limit - cursor;
+                const auto aligned = alignUp(cursor, alignment);
+                if (aligned < limit) largest = std::max(largest, static_cast<std::size_t>(limit - aligned));
+            };
+            for (const auto& [start, end] : _used) {
+                if (start >= _end) break;
+                account(start);
+                cursor = std::max(cursor, end);
+            }
+            account(_end);
+            std::fprintf(stderr, "guest arena exhausted: base=0x%zx end=0x%zx hint=0x%zx bytes=0x%zx alignment=0x%zx defaultFree=0x%zx largestAligned=0x%zx gaps=%zu hostRanges=%zu\n",
+                static_cast<std::size_t>(_base), static_cast<std::size_t>(_end), static_cast<std::size_t>(hint), bytes, alignment,
+                freeBytes, largest, gaps, _hostRegions.size());
+            throw std::system_error(std::make_error_code(std::errc::not_enough_memory), "guest address space arena exhausted");
+        }
         _used.emplace(candidate, candidate + bytes);
         return reinterpret_cast<void*>(candidate);
     }
