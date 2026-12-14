@@ -37,13 +37,12 @@ jobs:
           xcodebuild -project build-rx-probe/RxProbe.xcodeproj \
             -scheme RxProbe -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' \
-            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/rx-probe-products" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
             build
 
       - name: Package unsigned IPA
         run: |
-          app="$RUNNER_TEMP/rx-probe-products/RxProbe.app"
+          app="build-rx-probe/Release-iphoneos/RxProbe.app"
           test -f "$app/Info.plist"
           test -x "$app/RxProbe"
           test ! -e "$app/_CodeSignature"

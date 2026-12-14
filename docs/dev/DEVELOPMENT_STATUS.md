@@ -1,6 +1,6 @@
 # RecompileX development status
 
-**2026-12-14 · RxProbe manual build workflow · Published on `icbto09/RecompileX` main**
+**2026-12-14 · RxProbe linker path correction · Published on `icbto09/RecompileX` main**
 
 ## Current development objectives
 
@@ -21,7 +21,7 @@ requested a manual workflow for the standalone RxProbe unsigned IPA.
 
 | Task | Progress |
 | --- | --- |
-| Add a manual RxProbe unsigned IPA workflow | Implemented in `.github/workflows/rx-probe.yml`. YAML structure and shell syntax passed local validation. The standalone host target built and generated its synthetic dylib. Apple compilation and IPA production await an authorized manual run. |
+| Add a manual RxProbe unsigned IPA workflow | The first manual run reached the app link step. Corrected the library output path mismatch in `.github/workflows/rx-probe.yml`. IPA production awaits a new authorized run. |
 | Retest Dreaming Sarah on iPhone | Awaiting a physical-device run of the allocator changes published at `e8840b0320`. The local reproduction and requested diagnostics are below. |
 | Verify the synthetic Mach-O probe on iPhone | Five host-generated cases passed in emulation. Awaiting the device-generated result or last recorded stage. |
 
@@ -53,6 +53,18 @@ The separate checkout preserves the original worktree.
 ## Completed work and relevant commit references
 
 ### Manual RxProbe build workflow
+
+The manual run at `8d2b43ec88` exited 65 while linking RxProbe. Xcode wrote
+`libprobe_image.a` under the runner's temporary directory because the workflow
+overrode `CONFIGURATION_BUILD_DIR`. CMake's linker command expected the archive
+in `build-rx-probe/Release-iphoneos`. Removing the override lets Xcode use
+the generated project paths. Packaging now reads `RxProbe.app` from that same
+directory. Two integer narrowing warnings in `Probe.cpp` were nonfatal.
+
+Local checks verified the manual trigger, shell syntax and agreement with
+the linker path in the log. A synthetic app fixture passed ZIP integrity
+and layout checks using Linux copy tools. The Apple metadata and architecture
+checks, corrected Xcode link and device run still need Apple hardware.
 
 The workflow **RxProbe unsigned IPA** uses only `workflow_dispatch` on macOS 15.
 It configures `tools/ios/probe` with Xcode for ARM64 and iOS 18, disables code
