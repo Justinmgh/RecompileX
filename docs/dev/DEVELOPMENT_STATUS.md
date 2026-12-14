@@ -1,6 +1,6 @@
 # RecompileX development status
 
-**2026-12-14 · Expo EAS RxProbe integration finalized · implementation `304f954063`, status `c3503d222e` · no provider build started**
+**2026-12-14 · GitHub Actions Linux EAS submission workflow implemented and locally validated · no workflow or provider build started**
 
 ## Current development objectives
 
@@ -9,8 +9,8 @@
   succeed; the latest device run stops in guest `vsnprintf`.
 - Allow the user to choose a supported GitHub-hosted macOS runner for the
   manual iOS libraries and RxProbe workflows while keeping the iOS target ARM64.
-- Keep the Expo EAS RxProbe integration ready for a user-initiated build,
-  retaining GitHub as the source and avoiding signing credentials.
+- Submit the Expo EAS RxProbe build from a user-dispatched Ubuntu workflow,
+  retaining GitHub as the source and avoiding Apple signing credentials.
 - Target fully offline, on-device PS5 recompilation on iPhone. First demonstrate
   generation, signing, loading and execution of a small ARM64 Mach-O on the phone.
 - Keep this document current for Codex and the Game Troubleshooting and Development
@@ -24,7 +24,8 @@ The latest task file was read from main before this investigation.
 
 | Task | Progress |
 | --- | --- |
-| Expo EAS Build provider for RxProbe | Account/project and GitHub repository connection are confirmed by the user. `app.json`, minimal package metadata, the custom build profile and manual workflow are finalized; the EAS CLI profile-only validation passed. No provider build was started. |
+| Expo EAS Build provider for RxProbe | Account/project and GitHub repository connection are confirmed by the user. `app.json`, minimal package metadata, the custom build profile and Expo workflow are finalized; the EAS CLI profile-only validation passed. A new GitHub Actions Linux submission workflow is implemented and locally validated below. No workflow or provider build was started. |
+| GitHub Actions Linux EAS submission | Manual-only Ubuntu workflow, exact selected-revision checkout, pinned EAS CLI 28.3.1, repository `EXPO_TOKEN` secret and `--no-wait` submission are implemented. `.easignore` preserves `.gitignore` coverage and excludes game payloads, logs, credentials and generated outputs. The user must configure the secret and initiate the first run. |
 | Selectable macOS workflow runners | Implemented for both manual workflows and locally validated; `macos-15` remains the default. The actual macOS/Xcode jobs have not been run. |
 | P0 ARM64 guest `va_list` crash | Explicit guest formatting and scanning paths now read the PS5 SysV argument record. Mixed register/stack tests pass locally. Rebuild the iOS libraries and retest on device. |
 | RxProbe unsigned IPA verification | The manual workflow now has runner selection and remains locally validated. Run `49241720741` was cancelled while queued. A new `workflow_dispatch` run requires the user to initiate it; no IPA is available. |
@@ -59,6 +60,64 @@ The separate checkout preserves the original worktree.
 | pip disabled its unwritable cache and initially found no CMake distribution | Installation succeeded without caching through the approved proxy. |
 
 ## Completed work and relevant commit references
+
+### GitHub Actions Linux submission to Expo EAS
+
+Added `.github/workflows/eas-submit-rxprobe.yml` as a separate
+`workflow_dispatch`-only workflow. It runs on `ubuntu-latest`, checks out the
+exact `github.sha` selected in the dispatch form with checkout credentials
+disabled, installs Node.js 22 and pinned EAS CLI 28.3.1, and verifies the CLI
+version. It supplies the `EXPO_TOKEN` repository secret only to the submission
+step and invokes the iOS `rxprobe-unsigned` profile with `--non-interactive`
+and `--no-wait`. Expo documents that `--no-wait` returns after submission and
+prints the Expo Builds URL; the workflow writes a parsed URL to the Actions
+summary when available. It does not upload an IPA as a GitHub artifact.
+
+Added `.easignore` by retaining every existing `.gitignore` rule, then adding
+exclusions for `.git`, game payloads (`app0`, `Game.dylib`, `eboot.bin`, binary
+and console package formats), crash/private logs, conversation transcripts,
+signing credentials, and IPA/Xcode build outputs. Expo's documentation
+confirms that `.easignore` replaces `.gitignore` when present, so preserving
+the existing rules is required. The workflow starts from a published GitHub
+revision, does not persist GitHub checkout credentials, and does not package
+untracked workspace files.
+
+Documented creation of a least-privilege Expo access token limited to
+`nw09s-team`, storage as the GitHub repository secret `EXPO_TOKEN`, manual
+dispatch steps and IPA retrieval in [IOS.md](IOS.md). Expo's current CI guide
+recommends a successful local-terminal build before non-interactive CI; the
+existing project ID, bundle identifier and unsigned profile are configured,
+but this first submission remains unverified. If Expo blocks this attempt,
+the user must perform its documented one-time iOS CLI bootstrap. No token was
+requested or stored, and no workflow or provider build was started.
+
+Expo documentation was checked from `expo/expo` main: CI build guide blob
+`0d5939019c396bd72e79a13b1b6c2c9bfb9d2fc7`, `.easignore` guide blob
+`607816d36dae07096c61f6fac49f256195e0736e`, and access-token guide from
+`docs/pages/accounts/programmatic-access.mdx`. The EAS CLI package at
+`expo/eas-cli` main reports version 28.3.1 and Node requirement
+`^20.18.3 || >=22.0.0`; the workflow uses Node.js 22.
+
+Local validation passed: PyYAML parsed the workflow and assertions confirmed
+the sole `workflow_dispatch` trigger, `ubuntu-latest`, selected `github.sha`,
+checkout credential isolation, Node 22, exact EAS CLI 28.3.1 pin, secret scope,
+profile and submission flags. Every embedded shell block passed `bash -n`.
+Assertions confirmed `.easignore` begins with the full current `.gitignore` and
+contains game, log, transcript, credential and build-output exclusions. The
+EAS CLI's installed `ignore` parser excluded 27 representative sensitive and
+generated paths while retaining seven required config/source paths. Existing
+GitHub workflows are unchanged. `actionlint` is not installed in this
+workspace, so workflow validation used PyYAML and explicit contract checks.
+The cached EAS CLI 28.3.1 validated
+the iOS profile offline with `--eas-json-only` and its build help lists the
+platform, profile and non-interactive options. Its pinned source defines
+`wait` with `allowNo: true`, confirming `--no-wait`. Expo's current CI docs
+verify its behavior and URL output. `git diff --check` and
+`python3 tools/check_conventions.py --base origin/main` passed. The required
+default convention check reports the same ten pre-existing upstream errors
+listed below and no new findings. A fresh `npm exec` install could not reach
+the npm registry through this environment's proxy (`EPERM`), so the cached
+CLI was used for the local profile check. No workflow or build was started.
 
 ### Expo EAS Build provider for RxProbe
 
@@ -597,13 +656,19 @@ still exits 1 with the same ten findings against upstream.
    its hosted image and end-to-end iOS build. The runner dropdown defaults to
    `macos-15`; other choices can be tested individually.
 6. Expo configuration and EAS profile validation are complete, but the custom
-   workflow schema validator requires an Expo login. The first provider build
-   has not run, so the macOS worker, Xcode execution, unsigned IPA, artifact
-   download and physical-device install remain unverified. Expo's static docs
-   do not state stable free quota, build timeout, artifact storage quota or
-   retention. Its Build-from-GitHub dashboard requires a prior successful
-   CLI-initiated iOS build; the user must initiate that bootstrap build if they
-   want to use the dashboard GitHub route.
+   workflow schema validator requires an Expo login. No provider build has
+   run, so the macOS worker, Xcode execution, unsigned IPA, artifact download
+   and physical-device install remain unverified. Expo's static docs do not
+   state stable free quota, build timeout, artifact storage quota or retention.
+   Its Build-from-GitHub dashboard requires a prior successful CLI-initiated
+   iOS build; the user must initiate that bootstrap build to use the dashboard
+   GitHub route.
+7. The Linux EAS submission workflow and `.easignore` are locally validated,
+   but have not run. The user must save `EXPO_TOKEN` as a repository secret and
+   manually dispatch **Submit RxProbe to Expo EAS**. Expo's generic CI guide
+   recommends a prior successful local CLI build; the first dispatch may
+   reveal that Expo requires this bootstrap despite the already-linked project
+   and configured unsigned profile.
 
 ## Pending user decisions and authorizations
 
@@ -628,4 +693,10 @@ still exits 1 with the same ten findings against upstream.
   run `eas workflow:run .eas/workflows/rxprobe-unsigned.yml` from a clean
   published checkout, or use Expo's workflow REST API. No workflow or provider
   build was started; CI and manual provider verification remain user-initiated.
+- To submit through the new GitHub workflow, create a least-privilege Expo
+  access token limited to `nw09s-team`, save it as repository secret
+  `EXPO_TOKEN`, then manually run **Actions → Submit RxProbe to Expo EAS → Run
+  workflow** for a published revision. The run summary will show the Expo build
+  URL when the CLI output contains one. No workflow or Expo build was started
+  here; the URL is therefore not yet available.
 - Keep game files, credentials, secrets and private transcripts out of GitHub.

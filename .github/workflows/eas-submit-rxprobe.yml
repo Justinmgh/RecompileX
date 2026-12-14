@@ -1,0 +1,57 @@
+name: Submit RxProbe to Expo EAS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  submit-rxprobe:
+    name: Submit unsigned iOS build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out selected published revision
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Install pinned EAS CLI
+        run: npm install --global eas-cli@28.3.1 --no-audit --no-fund
+
+      - name: Verify EAS CLI version
+        shell: bash
+        run: |
+          version="$(eas --version)"
+          printf '%s\n' "$version"
+          [[ "$version" == *28.3.1* ]]
+
+      - name: Submit RxProbe build to Expo
+        id: submit
+        shell: bash
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [[ -z "${EXPO_TOKEN:-}" ]]; then
+            printf '::error::Add the EXPO_TOKEN repository secret before dispatching this workflow.\n'
+            exit 1
+          fi
+
+          eas build --platform ios --profile rxprobe-unsigned --non-interactive --no-wait 2>&1 | tee "$RUNNER_TEMP/eas-submit.log"
+          build_url="$(grep -Eo 'https://expo\.dev/accounts/[^[:space:]]+/projects/[^[:space:]]+/builds/[[:alnum:]-]+' "$RUNNER_TEMP/eas-submit.log" | tail -n 1 || true)"
+          if [[ -n "$build_url" ]]; then
+            printf 'Expo build URL: %s\n\n' "$build_url" >> "$GITHUB_STEP_SUMMARY"
+            printf 'url=%s\n' "$build_url" >> "$GITHUB_OUTPUT"
+          else
+            printf 'The submission command completed without a matching URL in its output. Check the step log or the [Expo Builds page](https://expo.dev/accounts/nw09s-team/projects/recompilex-rxprobe/builds).\n\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
+          printf 'Submitted revision: `%s`\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

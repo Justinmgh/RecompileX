@@ -29,6 +29,13 @@ evidence or decision needed to continue in [Development status](DEVELOPMENT_STAT
   Expo's Build-from-GitHub UI requires a prior successful CLI-initiated build
   for that platform; document both manual paths and this prerequisite in
   [Development status](DEVELOPMENT_STATUS.md).
+- **GitHub Actions Linux EAS submission (implementation complete).** Use only
+  `workflow_dispatch` on `ubuntu-latest`, check out the selected published
+  revision, install pinned EAS CLI 28.3.1 and submit the `rxprobe-unsigned`
+  iOS profile with `EXPO_TOKEN`, `--non-interactive` and `--no-wait`. Exclude
+  game data, private logs, credentials and generated outputs from the EAS
+  source archive. Document how to create and configure the token. The user must
+  add the repository secret and start the first run; do not dispatch it here.
 - **Selectable macOS workflow runners (implementation complete).** Both manual
   iOS workflows now offer `macos-15`, `macos-26`, `macos-15-intel` and
   `macos-26-intel`, with `macos-15` as the default. Host tools use the runner's

@@ -94,7 +94,64 @@ existing GitHub Actions RxProbe workflow and its runner choices, artifact name,
 ZIP layout and retention remain unchanged. Publishing this configuration
 starts no workflow or build.
 
-Expo documents two manual routes that should not be conflated:
+The repository also has a GitHub Actions route for submitting an EAS build:
+
+### GitHub Actions EAS submission
+
+The repository also provides a manual Linux submission workflow at
+`.github/workflows/eas-submit-rxprobe.yml`. It checks out the exact published
+revision selected in the Actions dispatch form, installs Node.js 22 and the
+pinned EAS CLI 28.3.1, then runs
+`eas build --platform ios --profile rxprobe-unsigned --non-interactive
+--no-wait`. Expo documents that `--no-wait` exits when the build is submitted
+and prints a link to the build in the Expo dashboard, so the Ubuntu runner does
+not remain active during the macOS build. The workflow places that link in the
+GitHub Actions run summary when it can parse it from the CLI output. It does
+not upload an IPA to GitHub; Expo hosts the build and its unsigned IPA.
+
+Before the first run:
+
+1. Sign in to the Expo account that can access `nw09s-team`. Open [Expo Access
+   tokens](https://expo.dev/settings/access-tokens), create a personal access
+   token and enable **Limit access** if offered. Select only the
+   `nw09s-team` account and the least-privilege role that can start builds
+   (Developer is the documented default for build integrations). Copy the
+   token securely into the next step.
+2. In the GitHub repository, open **Settings → Secrets and variables →
+   Actions → New repository secret**. Name it exactly `EXPO_TOKEN`, paste the
+   token into the secret value and save. Do not put the token in chat, a file,
+   a commit or a command line. Revoke it from Expo Access tokens if it is
+   exposed.
+3. Open **Actions → Submit RxProbe to Expo EAS → Run workflow**, choose the
+   published branch or revision, then select **Run workflow**. The workflow
+   summary shows the Expo build link when EAS prints one. Follow that link to
+   inspect the build and download the unsigned IPA from Expo.
+
+The workflow uses `workflow_dispatch` only. `actions/checkout` checks out
+`github.sha` from the selected dispatch ref and does not persist its GitHub
+credentials. `EXPO_TOKEN` is supplied only to the submission step. The root
+`.easignore` retains the existing `.gitignore` rules and additionally excludes
+game payloads, crash reports, private logs, conversation transcripts, signing
+credentials, Git metadata and generated IPA/Xcode build outputs. The workflow
+packages no game data and does not send the GitHub token to Expo. The selected
+GitHub revision is the source archive submitted by EAS.
+
+The `rxprobe-unsigned` profile sets `withoutCredentials: true`, and the shared
+build script disables and verifies Xcode signing. Apple Developer signing
+credentials are not needed to build the unsigned IPA. The IPA still needs a
+separate user-controlled signing method before installation on an iPhone.
+
+Expo's [CI build guide](https://docs.expo.dev/build/building-on-ci/) recommends
+one successful CLI-initiated build from a local terminal per platform before
+using non-interactive CI, because the first run can create configuration that
+would otherwise require prompts. This project already has the EAS project ID,
+iOS bundle identifier, build profile and unsigned credential setting, but has
+no completed EAS build. The new workflow is configured for the first CI
+submission; if Expo still blocks that first submission, a user will need to
+run the documented one-time iOS CLI bootstrap build from a clean published
+checkout. This implementation did not start that build.
+
+The other two manual Expo paths remain separate:
 
 1. **GitHub-backed Build page:** Expo requires one successful CLI-initiated
    EAS build for each platform before enabling Build from GitHub. This project
@@ -144,6 +201,9 @@ artifact download and iPhone installation after signing.
 
 Official references:
 
+- [Trigger EAS builds from CI](https://docs.expo.dev/build/building-on-ci/),
+  [ignore files via `.easignore`](https://docs.expo.dev/build-reference/easignore/),
+  [Expo access tokens](https://docs.expo.dev/accounts/programmatic-access/)
 - [Custom builds](https://docs.expo.dev/custom-builds/get-started/), [schema](https://docs.expo.dev/custom-builds/schema/)
 - [EAS configuration](https://docs.expo.dev/eas/json/), [project setup and `extra.eas.projectId`](https://docs.expo.dev/tutorial/eas/configure-development-build/)
 - [iOS build infrastructure](https://docs.expo.dev/build-reference/infrastructure/), [Expo Workflows syntax](https://docs.expo.dev/eas/workflows/syntax/)
