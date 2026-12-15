@@ -915,8 +915,11 @@ submodule Python regression entry points, `tools/check_conventions.py`,
 `tools/debt_fold.py --check` and `git diff --check` pass. The added C++ GPU
 tests could not be compiled or run here: CMake, Ninja, Clang and Vulkan headers
 are absent. The manifest-generation end-to-end test also requires a real AGC
-PRX; no PRX or artifact archive is mounted in this workspace. The required
-GitHub overlap lookup remains blocked by the sandbox proxy at port 8080.
+PRX; no PRX or artifact archive is mounted in this workspace. The ordinary
+sandboxed overlap lookup was blocked by proxy port 8080. Its authorized
+elevated read-only retry completed across 1,029 open PRs; it found no matching
+PS5 export changes for these internal names and warns that it does not inspect
+internal functions or instruction opcodes.
 
 ### WSL Dreaming Sarah replacement commands
 
