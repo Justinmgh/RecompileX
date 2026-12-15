@@ -65,52 +65,47 @@ void PrintFailure(std::exception_ptr error) {
 }
 
 #ifdef __APPLE__
-constexpr std::uint64_t DriverMemoryAddress = MacOsDriverMemoryBase;
+std::atomic<std::uint64_t> driverMemoryBase{0};
 constexpr std::size_t DriverMemoryBytes = DriverMemorySpan;
-constexpr std::uint64_t FsTableAddress = RetargetPs5DriverMemory(0xfe0040000ull);
 #else
 constexpr std::uint64_t DriverMemoryAddress = 0xfe0000000ull + GuestArena::GuestAddressOffset;
 constexpr std::size_t DriverMemoryBytes = 2u << 20u;
-constexpr std::uint64_t FsTableAddress = DriverMemoryAddress + 0x40000ull;
 #endif
+constexpr std::uint64_t FsTableOffset = 0x40000ull;
 constexpr std::uint64_t FsTableSlotBytes = 16u;
 constexpr std::uint64_t FsTableSlots = 6u;
 constexpr std::uint64_t FsRoutineRecords = 8u;
 constexpr std::uint64_t FsRoutineRecordBytes = 16u;
 constexpr std::uint64_t FsRoutineTableBytes = FsRoutineRecords * FsRoutineRecordBytes;
-constexpr std::uint64_t FsRoutineTableAddress = FsTableAddress + FsTableSlots * FsTableSlotBytes;
-constexpr std::uint64_t FsRoutineAddress = FsRoutineTableAddress + FsRoutineTableBytes;
 constexpr std::uint32_t ScalarSetpcB64LinkS14 = 0xbe80200eu;
 constexpr std::uint32_t ScalarEndProgram = 0xbf810000u;
 constexpr std::uint64_t FsTableDword3 = 0x5204u;
 
 void MapDriverMemory() {
     void* mapped;
+    std::uintptr_t memoryAddress = 0;
 #ifdef _WIN32
     mapped = reinterpret_cast<void*>(DriverMemoryAddress);
+    memoryAddress = DriverMemoryAddress;
     GuestArena::GuestArenaCommit_nid_postfix(mapped, DriverMemoryBytes, PAGE_READWRITE, DriverMemoryBytes);
 #elif defined(__APPLE__)
     std::uintptr_t arenaBase = 0;
     std::size_t arenaBytes = 0;
     GuestArena::GuestArenaRange_nid_postfix(&arenaBase, &arenaBytes);
-    std::fprintf(stderr, "[gpu] AGC driver mapping request=0x%llx bytes=0x%zx alignment=0x%zx protection=rw flags=guest-arena-fixed arena=0x%llx+0x%zx overlapHost=%d\n",
-        static_cast<unsigned long long>(DriverMemoryAddress), DriverMemoryBytes,
+    std::fprintf(stderr, "[gpu] AGC driver mapping request=relocatable-guest bytes=0x%zx alignment=0x%zx protection=rw flags=guest-arena-allocation arena=0x%llx+0x%zx\n",
         DriverMemoryBytes,
-        static_cast<unsigned long long>(arenaBase), arenaBytes,
-        GuestArena::GuestArenaOverlapsHostRegion_nid_no_patch(DriverMemoryAddress, DriverMemoryBytes) ? 1 : 0);
-    mapped = GuestArena::GuestArenaAllocateFromHint_nid_postfix(DriverMemoryAddress, DriverMemoryBytes, DriverMemoryBytes);
-    if (reinterpret_cast<std::uintptr_t>(mapped) != DriverMemoryAddress) {
-        GuestArena::GuestArenaRelease_nid_postfix(mapped, DriverMemoryBytes);
-        std::fprintf(stderr, "[gpu] AGC driver mapping unavailable: requested=0x%llx candidate=0x%llx bytes=0x%zx arena=0x%llx+0x%zx\n",
-            static_cast<unsigned long long>(DriverMemoryAddress), reinterpret_cast<unsigned long long>(mapped), DriverMemoryBytes,
-            static_cast<unsigned long long>(arenaBase), arenaBytes);
-        throw std::runtime_error("the AGC driver memory fixed guest address is occupied");
-    }
+        DriverMemoryBytes,
+        static_cast<unsigned long long>(arenaBase), arenaBytes);
+    mapped = GuestArena::GuestArenaAllocate_nid_postfix(DriverMemoryBytes, DriverMemoryBytes);
+    memoryAddress = reinterpret_cast<std::uintptr_t>(mapped);
+    std::fprintf(stderr, "[gpu] AGC driver mapping selected=0x%llx bytes=0x%zx alignment=0x%zx overlapHost=%d\n",
+        static_cast<unsigned long long>(memoryAddress), DriverMemoryBytes, DriverMemoryBytes,
+        GuestArena::GuestArenaOverlapsHostRegion_nid_no_patch(memoryAddress, DriverMemoryBytes) ? 1 : 0);
     try {
         GuestArena::GuestArenaCommit_nid_postfix(mapped, DriverMemoryBytes, 0x04, DriverMemoryBytes);
     } catch (const std::system_error& error) {
-        std::fprintf(stderr, "[gpu] AGC driver mapping failed: requested=0x%llx actual=0x%llx bytes=0x%zx errno=%d message=%s\n",
-            static_cast<unsigned long long>(DriverMemoryAddress), reinterpret_cast<unsigned long long>(mapped), DriverMemoryBytes,
+        std::fprintf(stderr, "[gpu] AGC driver mapping failed: actual=0x%llx bytes=0x%zx errno=%d message=%s\n",
+            reinterpret_cast<unsigned long long>(mapped), DriverMemoryBytes,
             error.code().value(), error.what());
         GuestArena::GuestArenaRelease_nid_postfix(mapped, DriverMemoryBytes);
         throw;
@@ -121,24 +116,33 @@ void MapDriverMemory() {
 #else
     mapped = mmap(reinterpret_cast<void*>(DriverMemoryAddress), DriverMemoryBytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if (mapped == MAP_FAILED) throw std::system_error(errno, std::generic_category(), "map the AGC driver memory");
+    memoryAddress = DriverMemoryAddress;
 #endif
-    if (reinterpret_cast<std::uint64_t>(mapped) != DriverMemoryAddress) throw std::runtime_error("the AGC driver memory was not mapped at its fixed address");
-    auto* routineTable = reinterpret_cast<std::uint64_t*>(FsRoutineTableAddress);
+    if (reinterpret_cast<std::uint64_t>(mapped) != memoryAddress) throw std::runtime_error("the AGC driver memory was not mapped at its claimed guest address");
+    const auto fsTableAddress = memoryAddress + FsTableOffset;
+    const auto fsRoutineTableAddress = fsTableAddress + FsTableSlots * FsTableSlotBytes;
+    const auto fsRoutineAddress = fsRoutineTableAddress + FsRoutineTableBytes;
+    auto* routineTable = reinterpret_cast<std::uint64_t*>(fsRoutineTableAddress);
     for (std::uint64_t record = 0; record < FsRoutineRecords; ++record) {
-        routineTable[record * 2u] = FsRoutineAddress;
+        routineTable[record * 2u] = fsRoutineAddress;
         routineTable[record * 2u + 1u] = 0u;
     }
-    auto* routine = reinterpret_cast<std::uint32_t*>(FsRoutineAddress);
+    auto* routine = reinterpret_cast<std::uint32_t*>(fsRoutineAddress);
     routine[0] = ScalarSetpcB64LinkS14;
     routine[1] = ScalarEndProgram;
-    auto* slot = reinterpret_cast<std::uint64_t*>(FsTableAddress);
-    slot[0] = (FsRoutineTableAddress & 0xffffffffffffull) | 16ull << 48u;
+    auto* slot = reinterpret_cast<std::uint64_t*>(fsTableAddress);
+    slot[0] = (fsRoutineTableAddress & 0xffffffffffffull) | 16ull << 48u;
     slot[1] = FsTableDword3 << 32u | FsRoutineRecords;
 #ifndef _WIN32
     GuestWriteWatch::GuestWriteWatchRegister_nid_postfix(mapped, DriverMemoryBytes);
 #endif
-    GuestAllocations::Mutation mutation;
-    mutation.Add(mapped, DriverMemoryBytes, true, true, true);
+    {
+        GuestAllocations::Mutation mutation;
+        mutation.Add(mapped, DriverMemoryBytes, true, true, true);
+    }
+#ifdef __APPLE__
+    driverMemoryBase.store(memoryAddress, std::memory_order_release);
+#endif
 }
 
 bool StackHoldsImport() {
@@ -177,6 +181,19 @@ bool StackHoldsImport() {
 }
 
 }
+
+#ifdef __APPLE__
+std::uint64_t DriverMemoryBase() {
+    const auto address = driverMemoryBase.load(std::memory_order_acquire);
+    if (address == 0) throw std::runtime_error("the AGC driver memory has not been mapped");
+    return address;
+}
+
+std::uint64_t RetargetPs5DriverMemory(std::uint64_t address) {
+    if (address < Ps5DriverMemoryBase || address - Ps5DriverMemoryBase >= DriverMemorySpan) return address;
+    return RetargetPs5DriverMemory(address, DriverMemoryBase());
+}
+#endif
 
 std::uint64_t Driver::GpuMapImportThreads() {
     return gpuMapImportThreads.load(std::memory_order_relaxed);
@@ -610,5 +627,9 @@ std::unique_lock<std::mutex> HoldAsyncLog() {
 
 extern "C" void* AgcDriverStaticTable_nid_postfix() {
     static_cast<void>(AgcDriver::DriverDetail::Driver::Get());
-    return reinterpret_cast<void*>(AgcDriver::DriverDetail::FsTableAddress);
+#ifdef __APPLE__
+    return reinterpret_cast<void*>(AgcDriver::DriverDetail::RetargetPs5DriverMemory(AgcDriver::DriverDetail::Ps5DriverMemoryBase + 0x40000ull));
+#else
+    return reinterpret_cast<void*>(AgcDriver::DriverDetail::DriverMemoryAddress + 0x40000ull);
+#endif
 }

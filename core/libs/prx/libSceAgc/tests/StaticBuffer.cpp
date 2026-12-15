@@ -2,7 +2,7 @@
 #include "prx/libc/include/GuestAllocations.hpp"
 #include "prx/libc/include/GuestArena.hpp"
 #ifdef __APPLE__
-#include "prx/libSceAgcDriver/Execution/include/Driver/DriverMemory.hpp"
+#include "prx/libSceAgcDriver/Execution/include/Driver.hpp"
 #endif
 
 #include <array>
@@ -16,7 +16,7 @@
 namespace {
 
 #ifdef __APPLE__
-constexpr std::uintptr_t StaticTable = AgcDriver::DriverDetail::RetargetPs5DriverMemory(0xfe0040000ull) + GuestArena::GuestAddressOffset;
+std::uintptr_t StaticTable = 0;
 #else
 constexpr std::uintptr_t StaticTable = 0xfe0040000ull + GuestArena::GuestAddressOffset;
 #endif
@@ -109,6 +109,9 @@ int main() {
     return 0;
 #endif
     try {
+#ifdef __APPLE__
+        StaticTable = reinterpret_cast<std::uintptr_t>(AgcDriverStaticTable_nid_postfix());
+#endif
         testBuffers();
         testInvalidGuestPointers();
         testReadOnlyGuestPages();

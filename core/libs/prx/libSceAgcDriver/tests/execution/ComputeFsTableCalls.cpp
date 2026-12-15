@@ -1,6 +1,7 @@
 #include "prx/libSceAgcDriver/Execution/include/Driver.hpp"
 #include "prx/libSceAgcDriver/Execution/include/GuestMemory.hpp"
 #include "prx/libSceAgcDriver/Graphics/include/Draw.hpp"
+#include "prx/libc/include/GuestArena.hpp"
 #include "prx/libc/include/GuestWriteWatch.hpp"
 #include "SceShaders.hpp"
 #include "VulkanTestDevice.hpp"
@@ -24,13 +25,7 @@ using AgcDriver::Graphics::Require;
 constexpr std::uint32_t Threads = 64;
 constexpr std::uint32_t Untouched = 0xcafebabeu;
 constexpr std::uint32_t Marker = 0x55u;
-#ifdef __APPLE__
-constexpr std::uint64_t FsTable = AgcDriver::DriverDetail::RetargetPs5DriverMemory(0xfe0040000ull);
-constexpr std::uint64_t DriverMemory = AgcDriver::DriverDetail::RetargetPs5DriverMemory(0xfe0000000ull);
-#else
-constexpr std::uint64_t FsTable = 0xfe0040000ull;
-constexpr std::uint64_t DriverMemory = 0xfe0000000ull;
-#endif
+constexpr std::uint64_t FsTableOffset = 0x40000ull;
 constexpr std::size_t DriverMemoryBytes = 2u << 20u;
 
 alignas(256) constexpr std::array<std::uint32_t, 32> Caller{
@@ -77,11 +72,56 @@ std::string Dispatch() {
 }
 
 void CheckTable() {
+    const auto fsTable = reinterpret_cast<std::uintptr_t>(AgcDriverStaticTable_nid_postfix());
+    const auto driverMemory = fsTable - FsTableOffset;
     AgcDriverWaitIdle_nid_postfix();
-    Require(AgcDriver::GuestMemory::Accessible(reinterpret_cast<const void*>(DriverMemory), DriverMemoryBytes), "the full AGC driver memory is not mapped at its required guest address");
-    Require(AgcDriver::GuestMemory::Accessible(reinterpret_cast<const void*>(FsTable), 0x60u), "the FS table at 0xfe0040000 is not mapped");
+    Require(driverMemory % DriverMemoryBytes == 0u, "the AGC driver memory is not aligned to its 2 MiB allocation size");
+    Require(AgcDriver::GuestMemory::Accessible(reinterpret_cast<const void*>(driverMemory), DriverMemoryBytes), "the full AGC driver memory is not mapped at its claimed guest address");
+#ifdef __APPLE__
+    Require(!GuestArena::GuestArenaOverlapsHostRegion_nid_no_patch(driverMemory, DriverMemoryBytes), "the AGC driver memory overlaps a host region");
+#endif
+    Require(AgcDriver::GuestMemory::Accessible(reinterpret_cast<const void*>(fsTable), 0x60u), "the FS table is not mapped within the AGC driver memory");
+#ifdef __APPLE__
+    constexpr auto previousAppleBase = 0xee0000000ull + GuestArena::GuestAddressOffset;
+    Require(GuestArena::GuestArenaOverlapsHostRegion_nid_no_patch(previousAppleBase, DriverMemoryBytes), "the prior Apple base is no longer recognized as reserved by the guest arena");
+    Require(driverMemory != previousAppleBase, "the AGC driver memory reused its reserved Apple base");
+    Require(AgcDriver::DriverDetail::DriverMemoryBase() == driverMemory, "the published AGC driver base does not match its FS table pointer");
+    Require(AgcDriver::DriverDetail::RetargetPs5DriverMemory(AgcDriver::DriverDetail::Ps5DriverMemoryBase + FsTableOffset) == fsTable, "the runtime PS5 FS table pointer did not relocate into the allocated guest range");
+    Require(AgcDriver::DriverDetail::RetargetPs5DriverMemory(AgcDriver::DriverDetail::Ps5DriverMemoryBase, driverMemory) == driverMemory, "the PS5 AGC driver base did not relocate to the allocated guest address");
+    Require(AgcDriver::DriverDetail::RetargetPs5DriverMemory(AgcDriver::DriverDetail::Ps5DriverMemoryBase + FsTableOffset, driverMemory) == fsTable, "the PS5 FS table pointer did not relocate into the allocated guest range");
+    Require(AgcDriver::DriverDetail::RetargetPs5DriverMemory(AgcDriver::DriverDetail::Ps5DriverMemoryBase + DriverMemoryBytes - 1u, driverMemory) == driverMemory + DriverMemoryBytes - 1u, "the last byte of the PS5 AGC range did not relocate");
+    Require(AgcDriver::DriverDetail::RetargetPs5DriverMemory(AgcDriver::DriverDetail::Ps5DriverMemoryBase - 1u, driverMemory) == AgcDriver::DriverDetail::Ps5DriverMemoryBase - 1u, "the address before the PS5 AGC range was changed");
+    Require(AgcDriver::DriverDetail::RetargetPs5DriverMemory(AgcDriver::DriverDetail::Ps5DriverMemoryBase + DriverMemoryBytes, driverMemory) == AgcDriver::DriverDetail::Ps5DriverMemoryBase + DriverMemoryBytes, "the address after the PS5 AGC range was changed");
+    constexpr std::uint32_t userDataBaseRegister = 4u;
+    const std::array<std::uint32_t, 4> sourceUserData{
+        0x13579bdfu,
+        static_cast<std::uint32_t>(AgcDriver::DriverDetail::Ps5DriverMemoryBase + FsTableOffset),
+        static_cast<std::uint32_t>((AgcDriver::DriverDetail::Ps5DriverMemoryBase + FsTableOffset) >> 32u),
+        0x2468ace0u};
+    const std::array<std::uint32_t, 1> pointerRegisters{userDataBaseRegister + 1u};
+    const auto relocatedUserData = AgcDriver::DriverDetail::RetargetPs5DriverUserData(sourceUserData, userDataBaseRegister, pointerRegisters, driverMemory);
+    const auto relocatedUserDataPointer = static_cast<std::uint64_t>(relocatedUserData[1]) | static_cast<std::uint64_t>(relocatedUserData[2]) << 32u;
+    Require(relocatedUserDataPointer == fsTable, "the shader user-data FS table pointer did not relocate to the published table");
+    Require(relocatedUserData[0] == sourceUserData[0] && relocatedUserData[3] == sourceUserData[3], "relocating a shader user-data pointer changed unrelated registers");
+    Require(sourceUserData[1] == static_cast<std::uint32_t>(AgcDriver::DriverDetail::Ps5DriverMemoryBase + FsTableOffset), "relocating a shader user-data pointer modified the guest-owned register block");
+    const std::array<std::uint32_t, 4> sourceDescriptor{0x13579bdfu, sourceUserData[1], 0xa5a50000u | sourceUserData[2], 0x2468ace0u};
+    const std::array<std::uint32_t, 1> descriptorRegisters{userDataBaseRegister + 1u};
+    const auto relocatedDescriptor = AgcDriver::DriverDetail::RetargetPs5DriverUserData(sourceDescriptor, userDataBaseRegister, {}, descriptorRegisters, driverMemory);
+    const auto relocatedDescriptorBase = (static_cast<std::uint64_t>(relocatedDescriptor[1]) | static_cast<std::uint64_t>(relocatedDescriptor[2]) << 32u) & 0xffffffffffffull;
+    Require(relocatedDescriptorBase == fsTable, "the shader user-data buffer descriptor did not relocate to the published table");
+    Require((relocatedDescriptor[2] & 0xffff0000u) == (sourceDescriptor[2] & 0xffff0000u), "relocating a shader user-data buffer descriptor changed its upper descriptor flags");
+    Require(sourceDescriptor[1] == sourceUserData[1] && sourceDescriptor[2] == (0xa5a50000u | sourceUserData[2]), "relocating a shader user-data buffer descriptor modified the guest-owned descriptor");
+    bool rejectedOutOfRangePointer = false;
+    try {
+        const std::array<std::uint32_t, 1> invalidPointerRegisters{userDataBaseRegister + 3u};
+        static_cast<void>(AgcDriver::DriverDetail::RetargetPs5DriverUserData(sourceUserData, userDataBaseRegister, invalidPointerRegisters, {}, driverMemory));
+    } catch (const std::logic_error&) {
+        rejectedOutOfRangePointer = true;
+    }
+    Require(rejectedOutOfRangePointer, "the shader user-data relocation accepted a pointer outside the register block");
+#endif
     std::array<std::uint64_t, 12> slots{};
-    std::memcpy(slots.data(), reinterpret_cast<const void*>(FsTable), sizeof(slots));
+    std::memcpy(slots.data(), reinterpret_cast<const void*>(fsTable), sizeof(slots));
     const auto records = slots[0] & 0xffffffffffffull;
     Require(slots[0] >> 48u == 16u, "FS table slot 0 does not have a stride of 16");
     Require(slots[1] == 0x0000520400000008ull, "FS table slot 0 does not describe eight records with dword3 0x5204");
@@ -97,7 +137,7 @@ void CheckTable() {
     std::memcpy(routine.data(), reinterpret_cast<const void*>(table[2]), sizeof(routine));
     Require(routine[0] == 0xbe80200eu, "the FS routine does not start with s_setpc_b64 s[14:15]");
 #ifndef _WIN32
-    if (GuestWriteWatch::GuestWriteWatchAvailable_nid_postfix()) Require(AgcDriver::GuestMemory::Watched(DriverMemory, DriverMemoryBytes), "the AGC driver memory at 0xfe0000000 is not write-watched, so a refused import copies it on every address-based build");
+    if (GuestWriteWatch::GuestWriteWatchAvailable_nid_postfix()) Require(AgcDriver::GuestMemory::Watched(driverMemory, DriverMemoryBytes), "the AGC driver memory is not write-watched, so a refused import copies it on every address-based build");
 #endif
 }
 

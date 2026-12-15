@@ -40,34 +40,35 @@ reset or discard unique commits or edits to recover repository access.
 
 ## Current tasks
 
-- **P0 native player and Dreaming Sarah proof of concept.** Dreaming Sarah
-  reached AGC shader creation on iOS 27.3 through LiveContainer
-  after native ARM64 execution. Guest arena setup, direct mapping at
-  `0x7000000000` (length/alignment `0x10000`), save-data search, SAVEDATA00
-  mount/unmount and the guest-aware `vsnprintf` fix succeeded. The current
-  crash is an uncaught exception in `MapDriverMemory`: “the AGC driver memory
-  was not mapped at its fixed address,” on thread 13. Inspect the 2 MiB fixed
-  mapping at the Apple retargeted address, its flags/protection, arena and host
-  mapping conflicts, guest address translation and downstream CPU/shader/GPU
-  address use. The Apple mapping now claims the exact location through
-  `GuestArena` and commits it over the arena's inaccessible reservation, with
-  requested/candidate address, range, protection, alignment and error
-  diagnostics. The AGC FS-table regression now verifies the full fixed region
-  is accessible. This correction was reviewed and approved, then published in
-  `5c11eb208e16c34c95effa365b7fb1c037d6f491`; its local build/test and iPhone
-  validation remain pending. A successful targeted Codemagic artifact and its
-  complete manifest are now available at source revision
-  `6a5cb512ce5c9c6ff5042d4c125a688fe92a6132`. Replace only
-  `libSceAgcDriver.prx` in the existing Dreaming Sarah IPA after its producing
-  full-library source revision and baseline manifest validate. Continue auditing neighboring fixed-address assumptions and
-  validate the Apple mapping on device before calling the correction complete.
-  Preserve input, audio, UIKit/SDL functionality and prior arena/va_list fixes.
-  Do not suppress the exception, fake a successful mapping or special-case a
-  title. The acceptance criterion is user-confirmed rendering and functional
-  input during native gameplay on the physical iPhone through LiveContainer.
-  Check whether the existing `Game.dylib` and libraries can be reused before
-  another build. Duplicate SDL Objective-C class warnings are a separate
-  outstanding investigation.
+- **P0 native player and Dreaming Sarah proof of concept.** The iOS 27.3
+  LiveContainer run reaches savedata discovery, SAVEDATA00 mount/unmount and
+  `sceAgcCreateShader`; prior guest arena and variadic-argument fixes remain
+  effective. The latest report is `EXC_CRASH/SIGABRT` on thread 13 in
+  `MapDriverMemory()`. It requests `0xee0000000` for 2 MiB at 2 MiB alignment,
+  then the arena returns `0x7000400000`. `0xee0000000` lies inside the arena's
+  deliberately excluded interval `[0x7ffffc000, 0x1000000000)`. The logged
+  `overlapHost=1` combines host mappings with this reserved interval, so it
+  does not establish whether those exact pages also have an OS mapping.
+  Source inspection confirms that the prior Apple address was a host-side
+  relocation assumption: shader table-call constants already pass through
+  `RetargetPs5DriverMemory`, and the static-table API returns the driver's
+  mapped table pointer. The current source now allocates the 2 MiB AGC block
+  from the guest arena at 2 MiB alignment, initializes the FS table and
+  routines relative to that address, and rebases PS5 driver pointers in shader
+  instructions and copied user-data registers to the runtime allocation. The
+  prepared invocation owns copied user data, so guest register storage is not
+  modified and relocated spans remain valid. This preserves guest/host pointer
+  identity and avoids replacing any occupied mapping. Regression assertions
+  cover the previously reserved base, alignment, full-range accessibility,
+  runtime and boundary translation, user-data pointer bounds and consistency,
+  FS-table consistency and shader table execution. Production changes are
+  confined to `libSceAgcDriver`; the
+  targeted workflow can rebuild only `libSceAgcDriver.prx`. Reuse the existing
+  `Game.dylib` and other compatible IPA members. Local CMake/Vulkan execution
+  and physical validation are pending; user-started Codemagic output and a
+  LiveContainer retest are required before marking the fix complete. Preserve
+  input, audio, UIKit/SDL functionality and earlier memory fixes. Duplicate
+  SDL Objective-C class warnings remain a separate investigation.
 - **Targeted AGC artifact (complete).** The third user-started Codemagic build
   compiled, linked and NID-patched one library with zero failed steps. Its
   archive manifest records source `6a5cb512ce5c9c6ff5042d4c125a688fe92a6132`,

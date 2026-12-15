@@ -148,7 +148,10 @@ std::shared_ptr<const ShaderSnapshot> ReadUserDataTailContinuation(std::span<con
     if (!tail) return nullptr;
     const auto slot = tail->userDataRegister - userDataBase;
     const auto high = tail->constantHigh ? *tail->constantHigh : userData[slot + 1u];
-    const auto address = userData[slot] | (static_cast<std::uint64_t>(high) << 32u);
+    auto address = userData[slot] | (static_cast<std::uint64_t>(high) << 32u);
+#ifdef __APPLE__
+    address = DriverDetail::RetargetPs5DriverMemory(address);
+#endif
     require(address != 0 && (address & 3u) == 0u, "user-data tail continuation address is null or not dword aligned");
     return ReadRawShader(address);
 }
@@ -1099,31 +1102,47 @@ std::vector<ShaderRecompiler::TableCallee> ReadTableCallees(const ShaderRecompil
         for (std::size_t index = 0u; index < 4u; ++index) words[index] = request.context.userData[slot + index];
         std::memcpy(descriptor.fields.data(), words, sizeof(words));
     } else {
-        const auto pointer = call.constantPointer ? *call.constantPointer : static_cast<std::uint64_t>(request.context.userData[slot]) | static_cast<std::uint64_t>(request.context.userData[slot + 1u]) << 32u;
+        auto pointer = call.constantPointer ? *call.constantPointer : static_cast<std::uint64_t>(request.context.userData[slot]) | static_cast<std::uint64_t>(request.context.userData[slot + 1u]) << 32u;
+#ifdef __APPLE__
+        pointer = DriverDetail::RetargetPs5DriverMemory(pointer);
+#endif
         const auto words = ReadGuestBytes(pointer + call.descriptorOffset, 16u, "call table descriptor", dependencies, !split);
         std::memcpy(descriptor.fields.data(), words.data(), words.size());
     }
     if (call.nestedDescriptorOffset) {
         if (*call.nestedDescriptorOffset + 16ull > descriptor.GetSize()) throw std::runtime_error("the buffer holding its call table descriptor has " + std::to_string(descriptor.GetSize()) + " bytes, too few for offset " + hexText(*call.nestedDescriptorOffset));
-        const auto nested = ReadGuestBytes(descriptor.Base48() + *call.nestedDescriptorOffset, 16u, "nested call table descriptor", dependencies, !split);
+        auto pointer = descriptor.Base48();
+#ifdef __APPLE__
+        pointer = DriverDetail::RetargetPs5DriverMemory(pointer);
+#endif
+        const auto nested = ReadGuestBytes(pointer + *call.nestedDescriptorOffset, 16u, "nested call table descriptor", dependencies, !split);
         std::memcpy(descriptor.fields.data(), nested.data(), nested.size());
     }
     const auto bytes = descriptor.GetSize();
     if (bytes > limitBytes) throw std::runtime_error("its call table of " + std::to_string(bytes) + " bytes is larger than the " + std::to_string(limitBytes) + " bytes that are searched for callees");
-    const auto table = bytes == 0u ? std::vector<std::uint8_t>{} : ReadGuestBytes(descriptor.Base48(), bytes, "call table", dependencies, false);
+    auto tableAddress = descriptor.Base48();
+#ifdef __APPLE__
+    tableAddress = DriverDetail::RetargetPs5DriverMemory(tableAddress);
+#endif
+    const auto table = bytes == 0u ? std::vector<std::uint8_t>{} : ReadGuestBytes(tableAddress, bytes, "call table", dependencies, false);
     auto dependency = std::make_shared<ShaderRecompiler::SrtGuestWords>();
     std::set<std::uint64_t> targets;
     for (std::uint64_t offset = call.entryOffset; offset + 8u <= bytes; offset += call.entryStride) {
         std::uint64_t target = 0;
         std::memcpy(&target, table.data() + offset, sizeof(target));
-        const auto address = descriptor.Base48() + offset;
+        const auto address = tableAddress + offset;
         if (!dependency->runs.empty() && address <= dependency->runs.back().first + dependency->runs.back().second * sizeof(std::uint32_t)) {
             auto& run = dependency->runs.back();
             run.second = static_cast<std::uint32_t>((address + sizeof(target) - run.first) / sizeof(std::uint32_t));
         } else {
             dependency->runs.emplace_back(address, 2u);
         }
-        if (target != 0u) targets.insert(target);
+        if (target != 0u) {
+#ifdef __APPLE__
+            target = DriverDetail::RetargetPs5DriverMemory(target);
+#endif
+            targets.insert(target);
+        }
         if (call.entryStride == 0u) break;
     }
     if (split && targets.size() > SplitTableCallMaxTargets) throw std::runtime_error("its call table holds " + std::to_string(targets.size()) + " distinct targets; at most " + std::to_string(SplitTableCallMaxTargets) + " are split");
@@ -1131,7 +1150,7 @@ std::vector<ShaderRecompiler::TableCallee> ReadTableCallees(const ShaderRecompil
         for (const auto& [address, count] : dependency->runs) {
             const auto offset = dependency->words.size();
             dependency->words.resize(offset + count);
-            std::memcpy(dependency->words.data() + offset, table.data() + address - descriptor.Base48(), count * sizeof(std::uint32_t));
+            std::memcpy(dependency->words.data() + offset, table.data() + address - tableAddress, count * sizeof(std::uint32_t));
         }
         RecordLinkDependency(std::move(dependency), dependencies);
     }
@@ -1174,7 +1193,7 @@ std::optional<std::vector<std::uint32_t>> RetargetDriverBlockPointers(std::span<
         const auto address = DriverDetail::RetargetPs5DriverMemory(*call.constantPointer);
         if (address == *call.constantPointer) continue;
         const auto rewritten = ShaderRecompiler::RetargetTableCallPointer(words, program, call, address);
-        if (!rewritten) continue;
+        if (!rewritten) throw std::runtime_error("AGC driver: a constant FS table pointer could not be relocated in shader code");
         words = std::move(*rewritten);
         retargeted = true;
     }
@@ -1191,7 +1210,11 @@ std::shared_ptr<const PreparedShaderState::UserDataLink> LinkUserDataCallees(con
     const ShaderRecompiler::SwappcInfo swappc{false, request.context.userDataBaseRegister, static_cast<std::uint32_t>(request.context.userData.size()), request.context.waveSize};
     const auto addressOf = [&](const ShaderRecompiler::UserDataCall& call) {
         const auto slot = call.userDataRegister - swappc.userDataBaseRegister;
-        return static_cast<std::uint64_t>(request.context.userData[slot]) | static_cast<std::uint64_t>(request.context.userData[slot + 1u]) << 32u;
+        auto address = static_cast<std::uint64_t>(request.context.userData[slot]) | static_cast<std::uint64_t>(request.context.userData[slot + 1u]) << 32u;
+#ifdef __APPLE__
+        address = DriverDetail::RetargetPs5DriverMemory(address);
+#endif
+        return address;
     };
     const auto sameProgram = [&](const PreparedShaderState::UserDataLink& link) {
         return link.codeOffset == codeOffset && link.userDataBaseRegister == swappc.userDataBaseRegister && link.userDataCount == swappc.userDataCount && link.waveSize == swappc.waveSize;
@@ -1837,6 +1860,26 @@ ShaderRecompiler::PreparedShaderInvocation InvocationFor(const ShaderSnapshot& s
     if (shared == nullptr || shared->code.empty()) tail.code = LinkGraphicsUserDataTail(request, snapshot);
     const auto& linked = shared != nullptr && tail.code.empty() ? *shared : tail;
     auto source = request;
+#ifdef __APPLE__
+    if (link != nullptr && link->sites != nullptr) {
+        std::vector<std::uint32_t> pointerRegisters;
+        std::vector<std::uint32_t> descriptorRegisters;
+        for (const auto& call : link->sites->calls) pointerRegisters.push_back(call.userDataRegister);
+        for (const auto& call : link->sites->tableCalls) {
+            if (call.constantPointer) continue;
+            (call.descriptorInUserData ? descriptorRegisters : pointerRegisters).push_back(call.userDataRegister);
+        }
+        if (!pointerRegisters.empty() || !descriptorRegisters.empty()) {
+            const auto driverMemoryBase = DriverDetail::DriverMemoryBase();
+            auto userData = std::make_shared<std::vector<std::uint32_t>>(DriverDetail::RetargetPs5DriverUserData(source.context.userData,
+                source.context.userDataBaseRegister, pointerRegisters, descriptorRegisters, driverMemoryBase));
+            if (!std::ranges::equal(*userData, source.context.userData)) {
+                source.context.userDataOwner = userData;
+                source.context.userData = *userData;
+            }
+        }
+    }
+#endif
     if (!linked.code.empty()) {
         source.shader.code = linked.code;
         source.context.linkedCallFallbacks = linked.fallbacks;

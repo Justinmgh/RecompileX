@@ -322,6 +322,7 @@ struct GuestContext {
     std::span<const std::uint32_t> splitState;
     bool convertedSamples = false;
     bool layerRowSamples = false;
+    std::shared_ptr<const std::vector<std::uint32_t>> userDataOwner;
 };
 
 struct SharedVectorRegisters {

@@ -1,12 +1,12 @@
 # RecompileX development status
 
-**2026-12-15 · AGC mapping correction published · targeted Codemagic PRX rebuild and IPA replacement prepared · device validation pending**
+**2026-12-15 · AGC fixed-address conflict traced · relocation-safe mapping implemented and locally checked · native build and device validation pending**
 
 ## Current development objectives
 
 - Current P0 is playable native Dreaming Sarah gameplay through LiveContainer. The user-reported iOS 27.3 run reached AGC shader creation after successful guest arena setup, direct mapping, save-data search/mount/unmount and guest formatting.
 
-- The reported `MapDriverMemory()` exception is addressed by a correction that claims and commits the fixed 2 MiB guest range through `GuestArena`, with diagnostics and an AGC regression assertion. It is reviewed and architecturally approved, published in `5c11eb208e16c34c95effa365b7fb1c037d6f491`, but has not yet been built or physically validated. The next acceptance evidence is successful shader creation, rendering and functional input during native gameplay.
+- The latest physical run confirms the earlier fixed-address implementation reached `MapDriverMemory()` and then aborted on thread 13. The requested `0xee0000000` lies inside the guest arena's intentionally excluded system interval `[0x7ffffc000, 0x1000000000)`, and the allocator's `overlapHost` diagnostic combines host mappings with that interval. The AGC driver now allocates its 2 MiB block from the guest arena and rebases shader literal pointers and copied user-data pointers to the selected aligned guest address. The relocation helper and Apple static-buffer source checks pass; CMake/Vulkan integration tests, a targeted PRX build and physical gameplay validation remain pending.
 - Once the user confirms playability, shift P0 to the staged fully offline on-device native recompilation roadmap recorded below. Preserve the C++ reference backend, Linux conversion pipeline and separate RxPlayer.
 - Preserve LiveContainer compatibility and the shared IPA/ZIP artifact path. No game files or device logs enter GitHub or provider artifacts.
 - Keep RecompileX a native recompilation project. Preserve C++ as the reference backend, compare LLVM IR and direct ARM64 generation, and pursue fully offline on-device Mach-O generation, supported signing and loading, and LiveContainer compatibility. Investigate native execution thoroughly before drawing conclusions about platform limits.
@@ -39,7 +39,7 @@ checkpoints and cancellation on the physical iPhone before optimization.
 | Actions security | All 29 workflow files audited. Third-party action refs are pinned to full commit SHAs; checkout token persistence is disabled; both iOS manual build jobs are limited to `main`. Preserve these changes. Bitrise is on hold pending the user's support response. |
 | Selectable GitHub-hosted macOS runners | Both manual workflows retain macos-15, macos-26, macos-15-intel and macos-26-intel; macos-15 remains the default. Actual macOS/Xcode jobs remain unverified. |
 | P0 ARM64 guest va_list formatting crash | Explicit guest formatting and scanning paths read the PS5 SysV argument record. Mixed register/stack tests pass locally. Rebuild the iOS libraries and retest on device. |
-| Dreaming Sarah native gameplay P0 | AGC fixed guest mapping correction is published and approved pending build/device validation. The third targeted Codemagic build succeeded and its source/submodule manifest was independently verified. Replace only `libSceAgcDriver.prx` in the existing IPA after validating that IPA's baseline revision. No player/Game.dylib rebuild is needed. |
+| Dreaming Sarah native gameplay P0 | Device logs confirm savedata discovery/mount/unmount and entry into `sceAgcCreateShader`; the prior fixed-base map still conflicts with the arena's system-reserved interval. A runtime-relocated 2 MiB guest-arena allocation and shader/FS-table pointer rebasing are implemented locally. Rebuild only `libSceAgcDriver.prx`, then validate mapping, shader creation, rendering and input on the iPhone through LiveContainer. Reuse `Game.dylib` and other compatible IPA members. Duplicate SDL Objective-C class warnings are tracked separately. |
 | Native iOS player / build path | Codemagic retains the full manual fallback and separate manual AGC PRX-only workflow. Pre-build provenance validation now checks clean source, recursive pinned submodules (including committed `update = none` exclusions), target and SDK before host tools/compilation. Post-build manifest generation repeats provenance and verifies Mach-O metadata/hashes. |
 | Codemagic native builds | User reports successful RxProbe ZIP download and standalone installation. Two targeted AGC runs were user-started; no additional remote build was initiated in this session. |
 | RxProbe controls and LiveContainer (deprioritized) | User reports scene UI works through LiveContainer, bundled reference returns 42, and generated native dylib/hash diagnostics succeed. Generated dylib `dlopen` still fails with errno 1; unsigned IPA export is now the preferred next experiment. |
@@ -795,6 +795,84 @@ CMake/Ninja and the AGC test dependencies. No Codemagic or GitHub Actions build
 was started; an iPhone test remains necessary before the correction is
 considered verified.
 
+### Latest AGC address conflict and relocation
+
+The user's 2026-12-15 LiveContainer report confirms the updated
+`MapDriverMemory()` implementation runs on the iPhone, but the fixed address
+still collides with the arena's reserved range. The IPS report is
+`EXC_CRASH/SIGABRT`, faulting thread 13, through
+`AgcDriver::DriverDetail::MapDriverMemory()` → `Driver::Driver()` →
+`Driver::Get()` → `AgcDriverRegisterShader_nid_postfix()` →
+`sceAgcCreateShader()`. The player log confirms guest arena setup, SAVEDATA00
+search/mount/unmount, then an AGC mapping request at `0xee0000000`, length and
+alignment `0x200000`, read/write, `overlapHost=1`; the nearest candidate was
+`0x7000400000`, and the fixed-address exception terminated the process.
+
+`GuestArena.cpp` defines the system-reserved interval as
+`[0x7ffffc000, 0x1000000000)` and inserts it in both `_used` and
+`_hostRegions` at startup. The prior Apple address `0xee0000000` lies within
+that interval. The `overlapHost` query checks the combined `_hostRegions`
+list, so it can report this arena exclusion even when no host mapping occupies
+the requested pages. The device log does not enumerate each range and therefore
+cannot prove whether macOS also maps those exact pages. The code does not
+attempt to overwrite them.
+
+The original PS5 driver range at `0xfe0000000` is consumed as a shader table
+pointer and by the static-buffer table. The Apple-only `0xee0000000` address
+was a host-side relocation choice, not the address returned by the guest API.
+The existing shader path already identifies table-call constants in the PS5
+range and rewrites them through `RetargetTableCallPointer`; the static-table
+entry point returns the address used by the library. The guest arena's normal
+allocation model exposes host pointers as guest pointers, and the FS table's
+routine pointers are stored in that same range. These consumers allow the
+host-side base to move while retaining pointer identity in guest-visible data,
+shader code and graphics memory tracking.
+
+The current source allocates the 2 MiB range from `GuestArena` with 2 MiB
+alignment, commits it using the arena's existing read/write path, initializes
+the FS table and routine relative to the returned base, and publishes that
+base to the Apple shader-pointer rewriter. Shader constants, user-data table
+pointers, nested descriptor pointers, table-entry targets and user-data call
+targets are rebased before the driver reads or links their callees. For linked
+user-data calls, the pointer words are copied before rebasing; the prepared
+request retains ownership of the copy, and guest register storage is left
+unchanged. The compile-time relocation helper accepts a target base for
+boundary tests; the runtime helper maps only addresses within the original PS5
+span. The standalone helper regression checks the relocated user-data pointer,
+unchanged neighboring registers and source storage, and rejection of an
+out-of-range pointer pair. The AGC integration regression checks the old
+reserved base, selected-range alignment/accessibility, no overlap with host
+regions, runtime and boundary pointer relocation, FS-table/base consistency,
+write-watch coverage and the compute call through the table. A complete
+user-data-path dispatch remains unverified on device. The static-buffer
+regression obtains the table through the real driver entry point. No
+title-specific address, overwrite mapping or failure suppression is used.
+
+Only production files in `libSceAgcDriver` change, so the minimum native
+artifact rebuild is `libSceAgcDriver.prx`. `libSceAgc`, libc, the compiled
+`Game.dylib` and other compatible IPA members do not need rebuilding. The
+targeted IPA replacement workflow remains usable after its source provenance
+and ABI checks pass. Duplicate SDL Objective-C class warnings are separate;
+the supplied crash stack attributes this termination to the uncaught AGC
+mapping exception and does not establish a connection to those warnings.
+
+Available local checks: the relocation and user-data helper compiled with
+`g++ -std=c++20 -Wall -Wextra -Werror` and passed compile-time and runtime
+boundary assertions; the modified `GuestContext` declaration passed a
+standalone syntax check; `StaticBuffer.cpp` passed `g++ -fsyntax-only` for its
+Apple conditional path; `git diff --check`, `tools/debt_fold.py --check` and
+`tools/check_conventions.py` passed. A syntax-only check of
+`ComputeFsTableCalls.cpp` stops at the missing `vulkan/vulkan.h` header; the
+`3rdparty/Vulkan-Headers` submodule is uninitialized. Full AGC CTest execution
+is unavailable because CMake and Ninja are absent. The documented Debian
+installer was attempted with elevated tool access but exited with `sudo is
+required`; this container remains the unprivileged `agent` user with no sudo.
+The required-function overlap check could not query GitHub GraphQL because the
+proxy denied its connection (`socket: operation not permitted`). No remote
+build was started. A Codemagic targeted PRX build and physical LiveContainer
+retest must confirm that the new allocation reaches shader creation,
+rendering and functional input.
+
 ### Targeted AGC library build and IPA replacement
 
 Codemagic now exposes **RecompileX AGC iOS library** as a separate dashboard
@@ -1164,9 +1242,11 @@ still exits 1 with the same ten findings against upstream.
    provide its PRX/manifest plus the existing Dreaming Sarah IPA and its
    producing Codemagic revision for actual artifact compatibility/repackaging.
    The workspace contains no title IPA, Game.dylib or prior PRX to compare.
-3. Physical-device validation remains outstanding. Capture mapping success,
-   shader creation, rendering and functional input through LiveContainer. Only
-   user-confirmed playable gameplay completes this P0.
+3. The latest physical-device run reached the old fixed-address mapping and
+   aborted before shader creation completed. Rebuild the locally implemented
+   runtime-relocated `libSceAgcDriver.prx`, then verify mapping, shader creation,
+   rendering and functional input through LiveContainer. Only user-confirmed
+   playable gameplay completes this P0.
 4. Investigate duplicate SDL Objective-C class warnings separately, including
    class ownership/linkage and possible effects; they were not implicated by
    the prior MapDriverMemory exception.
