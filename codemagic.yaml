@@ -17,6 +17,7 @@ workflows:
         script: bash tools/ios/build-rx-probe.sh "$CM_BUILD_DIR/RxProbe-unsigned.ipa"
     artifacts:
       - RxProbe-unsigned.ipa
+      - RxProbe-unsigned.zip
   recompilex-ios-libraries:
     name: RecompileX iOS libraries
     instance_type: mac_mini_m2

@@ -74,3 +74,4 @@ mkdir -p "$package_dir/Payload"
 ditto "$app" "$package_dir/Payload/RxProbe.app"
 (cd "$package_dir" && zip -qry "$ipa_path" Payload)
 unzip -t "$ipa_path"
+bash "$script_dir/package-unsigned-ipa.sh" "$ipa_path"

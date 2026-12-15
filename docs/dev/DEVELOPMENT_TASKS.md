@@ -16,14 +16,16 @@ evidence or decision needed to continue in [Development status](DEVELOPMENT_STAT
 
 ## Current tasks
 
-- **Codemagic native builds (configuration complete; first manual RxProbe run
-  pending).** The user reports a personal Codemagic account connected to
-  `icbto09/RecompileX` and `Test_Madeira-PATCHED`. Keep GitHub as the source of
+- **Codemagic native builds (configuration complete; first RxProbe build
+  succeeded, user-reported).** The user reports a personal Codemagic account
+  connected to `icbto09/RecompileX` and `Test_Madeira-PATCHED`. Keep GitHub as the source of
   truth. The root `codemagic.yaml` provides separate M2 workflows for the
   unsigned RxProbe IPA and iOS libraries, restricted to a manual build of the
   current published `main` commit. Do not add push, pull-request, scheduled or
-  publishing triggers. The first RxProbe build must be started by the user in
-  Codemagic; download its unsigned IPA artifact and verify it on iPhone.
+  publishing triggers. The user reports the first RxProbe build completed
+  successfully. Safari attempted to install its direct IPA download; the shared
+  packaging step now also publishes a ZIP containing the byte-identical IPA.
+  Download the ZIP on iPhone. No remote build is part of this update.
 - **iOS libraries and Dreaming Sarah.** After a trusted build of the libraries,
   verify the guest-aware formatting fix on iPhone and compare guest memory
   diagnostics with the previous crash. Keep game files and device logs out of
@@ -52,6 +54,6 @@ evidence or decision needed to continue in [Development status](DEVELOPMENT_STAT
   relevant evidence or a related local task is available; do not undertake
   unrelated cleanup.
 
-No CI or provider build is authorized by this task file. The user starts the
-manual Codemagic build from the dashboard after the validated configuration is
-published.
+No CI or provider build is authorized by this task file. Future Codemagic runs
+are initiated manually by the user from the dashboard; implementation tasks
+must not start them.

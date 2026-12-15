@@ -1,6 +1,6 @@
 # RecompileX development status
 
-**2026-12-15 · Codemagic workflows published in `b5466fa82c140da69aa618d2c637d1584eae09b4` with `[skip ci]` · status finalized in this follow-up · no CI, Codemagic build or runner started**
+**2026-12-15 · First Codemagic RxProbe build succeeded (user-reported); ZIP artifact delivery validated locally · publication pending · no build started for this update**
 
 ## Current development objectives
 
@@ -20,18 +20,18 @@ The project publishes routine instructions in [Development tasks](DEVELOPMENT_TA
 | Selectable GitHub-hosted macOS runners | Both manual workflows retain macos-15, macos-26, macos-15-intel and macos-26-intel; macos-15 remains the default. Actual macOS/Xcode jobs remain unverified. |
 | P0 ARM64 guest va_list formatting crash | Explicit guest formatting and scanning paths read the PS5 SysV argument record. Mixed register/stack tests pass locally. Rebuild the iOS libraries and retest on device. |
 | Dreaming Sarah retest | The latest device report confirms initial arena correction, first direct mapping, guest startup and save-data search. Device retest of the vsnprintf correction is pending. |
-| Codemagic native builds | Root `codemagic.yaml` adds separate manual M2 workflows for RxProbe unsigned IPA and iOS libraries. The first RxProbe run and device test require the user to start the dashboard build. |
-| RxProbe unsigned IPA | Shared native packaging path remains in GitHub Actions and produces an unsigned IPA artifact; the actual hosted build and device install require user-initiated validation. |
+| Codemagic native builds | Root `codemagic.yaml` adds separate manual M2 workflows for RxProbe unsigned IPA and iOS libraries. The first RxProbe build completed successfully (user-reported); device testing and the new ZIP artifact need future user-started validation. |
+| RxProbe unsigned IPA | Shared native build now produces the original IPA and a ZIP containing its byte-identical contents. GitHub Actions and Codemagic publish both artifacts. The first build's direct IPA download caused Safari on iPhone to invoke installation instead of saving the file; use the ZIP download. |
 
 ## Environment configuration and limitations
 
 | Component | Verified configuration |
 | --- | --- |
 | Linux x86-64 | `/workspace/RecompileX-main` is the `main` checkout. Codemagic implementation commit `b5466fa82c140da69aa618d2c637d1584eae09b4` was fast-forward published; GitHub API confirmed it as the main head immediately after publication. Direct Git fetch still fails through proxy port 8080. Git, Python, CMake, Ninja and local LLVM toolchains are available as recorded below. |
-| macOS workflow builds | This workspace is Linux and has no Xcode or Apple SDK. Workflow parsing and synthetic setup checks do not verify hosted macOS builds. No workflow was dispatched. |
+| macOS workflow builds | This workspace is Linux and has no Xcode or Apple SDK. Workflow parsing and synthetic setup checks do not verify hosted macOS builds. The first Codemagic RxProbe build success is user-reported; no build was started for the ZIP update. |
 | Provider documentation and account | Codemagic YAML, Xcode 26.6 image, M2 machine and pricing facts were checked against current official docs. The user reports that the personal account is connected to RecompileX and Test_Madeira-PATCHED. Bitrise is on hold; its prior security findings remain recorded below. |
 | GitHub security settings | The user reports selecting approval for all external contributors, read-only default workflow permissions, and disabling Actions from creating or approving pull requests. The Actions settings endpoint is unavailable to the connected GitHub API, so these choices were not independently verified. GitHub API metadata shows `main` has no branch protection and no repository ruleset. |
-| Provider scope | Codemagic is the primary alternative and is configured for manual use only. Bitrise implementation work is paused pending provider support; WarpBuild is discontinued. No remote build, runner activation, subscription or credential exchange was initiated. |
+| Provider scope | Codemagic is the primary alternative and is configured for manual use only. Bitrise implementation work is paused pending provider support; WarpBuild is discontinued. No remote build was started for this ZIP update; the prior successful RxProbe build is user-reported. |
 
 ### GitHub Actions security audit
 
@@ -171,8 +171,10 @@ The workflow **RxProbe unsigned IPA** uses only `workflow_dispatch` and offers
 the supported GitHub-hosted runner choices, defaulting to `macos-15`. It
 configures `tools/ios/probe` with Xcode for ARM64 and iOS 18, disables code
 signing, builds the Release app and checks its executable, architecture and
-bundle metadata before packaging `Payload/RxProbe.app`. It uploads only
-`RxProbe-unsigned.ipa` as the `RxProbe-unsigned` artifact for 14 days.
+bundle metadata before packaging `Payload/RxProbe.app`. It uploads
+`RxProbe-unsigned.ipa` and `RxProbe-unsigned.zip` together in the
+`RxProbe-unsigned` artifact for 14 days. The ZIP is created by the shared
+packaging helper and contains the same IPA bytes as the direct artifact.
 Repository permissions are limited to reading contents.
 
 After explicit authorization for a build, select this workflow in GitHub Actions,
@@ -203,8 +205,9 @@ Silicon host architecture, selected Xcode 26.6 and the iPhoneOS SDK before
 build steps begin. This fails closed if the user selects another branch or a
 stale revision.
 
-RxProbe reuses `tools/ios/build-rx-probe.sh` and exposes only
-`RxProbe-unsigned.ipa` as a downloadable artifact. The libraries workflow
+RxProbe reuses `tools/ios/build-rx-probe.sh` and exposes both
+`RxProbe-unsigned.ipa` and `RxProbe-unsigned.zip` as downloadable artifacts. The
+libraries workflow
 recursively initializes submodules, uses the existing host-tool and FFmpeg
 scripts, configures the existing iOS CMake/Ninja build and exposes PRX/runtime
 outputs, logs and the summary. `tools/ios/build-host-tools.sh` now honors
@@ -232,20 +235,51 @@ The official JSON schema endpoint could not be downloaded through the Cloud
 workspace proxy (`proxy port 8080` unavailable), and the schema is not hosted in
 the fetched docs repository. Codemagic's dashboard YAML editor validates this
 schema after the file is published. This Linux workspace has no macOS, Xcode or
-iPhoneOS SDK, so neither workflow has been built locally or remotely.
+iPhoneOS SDK, so neither workflow can be built locally. The first successful
+Codemagic RxProbe build is user-reported; the updated ZIP artifact has not yet
+been produced by a hosted build.
 
-The user can start the first RxProbe build by opening the RecompileX app in
-Codemagic, clicking **Start new build**, selecting branch **main** and workflow
-**RxProbe unsigned IPA** (`rxprobe-unsigned-ipa`), then starting it. Download
-`RxProbe-unsigned.ipa` from that build's artifacts after success. The libraries
-workflow is selected the same way under **RecompileX iOS libraries**. No build
-was initiated here.
+The user reports that the first RxProbe build completed successfully. Its IPA
+artifact opened the iOS installation mechanism when downloaded through Safari
+on iPhone, rather than being saved as a file. The shared ZIP wrapper below is
+the delivery fix. After this update is published, a user-started Codemagic run
+can verify both artifacts; download `RxProbe-unsigned.zip` on iPhone and
+extract the byte-identical IPA. The libraries workflow remains selectable as
+**RecompileX iOS libraries**. No build was initiated for this update.
 
 The implementation was published directly to `main` as
 `b5466fa82c140da69aa618d2c637d1584eae09b4` (`build(ios): add Codemagic native
 workflows [skip ci]`). The GitHub API confirmed that revision as `main` and
 reported no push-triggered GitHub Actions runs for it. This status finalization
 is a separate follow-up commit; no GitHub or Codemagic build was started.
+
+### Shared unsigned IPA ZIP delivery
+
+Added `tools/ios/package-unsigned-ipa.sh`, called by the provider-independent
+`tools/ios/build-rx-probe.sh` after the existing unsigned IPA package has been
+validated. The helper creates `RxProbe-unsigned.zip`, checks ZIP integrity, and
+compares the enclosed `.ipa` with the original using `cmp`. GitHub Actions
+keeps the existing `RxProbe-unsigned` artifact name and now includes both the
+`.ipa` and `.zip`; Codemagic exposes both files as build artifacts. Future
+supported unsigned IPA workflows should call the same helper and upload both
+files.
+
+The user reports that the first Codemagic RxProbe build completed successfully.
+Safari on iPhone invoked the iOS installation flow when the IPA artifact was
+downloaded directly. The ZIP is intended for iPhone Safari downloads; the
+enclosed IPA remains byte-for-byte identical. A synthetic 4,384-byte IPA
+fixture passed ZIP integrity and byte comparison; both SHA-256 values were
+`147528359c3b109e0adb2198232f59583a7ab4f2c7e5fbdd17f0c69eab5218db`. The
+compile, code-signing-disabled, manual-trigger, trusted-main and permissions
+settings are unchanged. No remote build was started for this update, preserving
+remaining Codemagic free minutes.
+
+Local validation parsed the GitHub and Codemagic YAML and confirmed both artifact
+paths while preserving `workflow_dispatch`-only GitHub execution and Codemagic's
+no-trigger/no-publishing configuration. `bash -n` passed for the shared helper
+and build script, and `git diff --check` passed. The default convention checker
+reports the same ten pre-existing errors; `python3 tools/check_conventions.py
+--base origin/main` passes.
 
 ### Selectable macOS build runners
 
@@ -628,9 +662,10 @@ still exits 1 with the same ten findings against upstream.
    line from the device console. Compare host limits, reservations, returned
    bytes, retained bounds, effective alignment, hint, free bytes and largest
    aligned gap; check how far guest execution proceeds.
-2. A user must initiate the manual RxProbe IPA workflow, then verify the
-   artifact, signing, loading and execution on an iPhone independently of
-   RxPlayer.
+2. The user reports that the first Codemagic RxProbe build completed
+   successfully. A future user-started build is needed to verify hosted
+   publication of the new ZIP; download it on iPhone, extract the IPA, then
+   verify signing, loading and execution independently of RxPlayer.
 3. The three earlier tooling failures and ten convention errors remain
    separate. No unrelated cleanup or GPU changes were made.
 4. The Release bridge test crashes were investigated independently. All ten
@@ -639,12 +674,12 @@ still exits 1 with the same ten findings against upstream.
 5. The hosted macOS runner choices have not been exercised by actual Xcode
    builds. The runner dropdown still defaults to macos-15; user-started
    workflow_dispatch runs are required for end-to-end verification.
-6. Codemagic is configured for two manual M2 workflows, but neither has been
-   built. The first manual RxProbe dashboard run is required to verify the real
-   Codemagic environment, current repository integration, unsigned IPA artifact,
-   and actual time consumption against the personal free-minute allowance.
-   The iOS libraries workflow also requires a user-started run before its
-   end-to-end build and artifact outputs are verified.
+6. Codemagic is configured for two manual M2 workflows. The first RxProbe build
+   completed successfully according to the user; the run's unsigned IPA
+   artifact triggered iOS installation when downloaded through Safari. This
+   update adds a ZIP wrapper, but the updated ZIP artifact still needs a future
+   user-started run for hosted verification. The iOS libraries workflow has not
+   been built and still needs a user-started run for end-to-end verification.
 7. Bitrise Build Hub remains on hold pending the provider support response.
    Preserve the previous security audit and do not implement or activate a pool.
    WarpBuild remains discontinued for personal GitHub accounts.
@@ -660,11 +695,12 @@ still exits 1 with the same ten findings against upstream.
   authorized. Include [skip ci] and review triggers before each push.
   Preserve published history. CI builds require separate explicit
   authorization.
-- To validate Codemagic, start **RxProbe unsigned IPA** manually from the
-  RecompileX Codemagic app on branch `main`, then download the unsigned IPA
-  artifact and report the build URL/result and device outcome. Do not dispatch
-  GitHub Actions or Codemagic builds autonomously. The iOS libraries workflow
-  may be started from the same dashboard when explicitly requested.
+- The first Codemagic RxProbe build success is user-reported. After this update
+  is published, a future user-started **RxProbe unsigned IPA** run can verify
+  hosted ZIP packaging; download `RxProbe-unsigned.zip` through Safari on
+  iPhone and extract the enclosed IPA. Do not dispatch GitHub Actions or
+  Codemagic builds autonomously. The iOS libraries workflow may be started
+  from the same dashboard when explicitly requested.
 - Bitrise remains on hold until the user supplies its support response and
   further instructions. The earlier audit still records the GitHub settings,
   workflow protection and isolation questions that would need review before a

@@ -80,32 +80,40 @@ build steps when these conditions do not match. No signing configuration,
 Apple credentials, game data or extra application framework is used.
 
 RxProbe calls the existing `tools/ios/build-rx-probe.sh`, which disables code
-signing, verifies the ARM64 app bundle and packages `RxProbe-unsigned.ipa`.
-Codemagic exposes that IPA as a downloadable build artifact. The iOS libraries
-workflow recursively initializes submodules and reuses the existing host-tool
-and FFmpeg build scripts before configuring CMake/Ninja for iOS ARM64. It
-exposes the existing PRX/runtime outputs plus configuration/build logs and the
-build summary as downloadable artifacts.
+signing, verifies the ARM64 app bundle and packages `RxProbe-unsigned.ipa`. It
+then calls the shared `tools/ios/package-unsigned-ipa.sh` helper to create
+`RxProbe-unsigned.zip`, validate the ZIP, and compare the enclosed IPA byte for
+byte with the original. Codemagic and GitHub Actions publish both files. For
+future unsigned IPA workflows on supported providers, call this shared helper
+and expose both the original IPA and matching ZIP as downloadable artifacts.
+On iPhone, download the ZIP in Safari and extract the IPA; opening the IPA URL
+directly may invoke iOS app installation instead of saving the file. The iOS
+libraries workflow recursively initializes submodules and reuses the existing
+host-tool and FFmpeg build scripts before configuring CMake/Ninja for iOS
+ARM64. It exposes the existing PRX/runtime outputs plus configuration/build
+logs and the build summary as downloadable artifacts.
 
 Official Codemagic documentation lists 500 free M2 minutes per month on an
 individual personal account, reset on the first day of each month. Free minutes
 do not apply to Team accounts. The YAML schema permits at most 120 minutes per
 build; the libraries workflow uses this maximum and RxProbe is capped at 30
 minutes. Builds beyond the 500 free minutes can incur charges if billing is
-enabled, so check the account's current usage and billing state before starting
-the first build. Codemagic's Xcode 26.6 image page lists Xcode 26.6 (build 17F113),
+enabled, so check the account's current usage and billing state before future
+builds. Codemagic's Xcode 26.6 image page lists Xcode 26.6 (build 17F113),
 iOS 26.5, and an 8-core M2 with 12 GB RAM; its generic pricing table lists 8 GB for M2, so the workflow uses
 conservative parallelism. The target build requires Apple's LLVM/Clang shipped
 with Xcode; inspection found no iOS-target `find_package(LLVM)` requirement,
 so Homebrew LLVM is not installed unnecessarily.
 
-To start the first RxProbe build, open the Codemagic app for RecompileX, click
-**Start new build**, select branch **main**, select **RxProbe unsigned IPA**
-(`rxprobe-unsigned-ipa`), and start the build. After it completes, download
-`RxProbe-unsigned.ipa` from build artifacts. For libraries, repeat with
-**RecompileX iOS libraries** (`recompilex-ios-libraries`). The RxProbe build
-must be initiated before any device verification; this repository change does
-not start a build.
+The user reports that the first RxProbe build completed successfully. That
+build's direct IPA download caused Safari on iPhone to invoke the installer.
+After the ZIP packaging update is published, a user can start **RxProbe
+unsigned IPA** (`rxprobe-unsigned-ipa`) from the Codemagic RecompileX app by
+clicking **Start new build**, selecting branch **main**, and starting the
+workflow. Download `RxProbe-unsigned.zip` on iPhone and extract the enclosed
+IPA; `RxProbe-unsigned.ipa` remains available as a separate artifact. For
+libraries, choose **RecompileX iOS libraries** (`recompilex-ios-libraries`).
+This update does not start a build.
 
 #### Bitrise Build Hub: on hold
 
