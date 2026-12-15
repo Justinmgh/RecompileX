@@ -923,3 +923,8 @@ still exits 1 with the same ten findings against upstream.
   state in its dashboard before starting builds; no credentials should be sent
   in chat.
 - Keep game files, credentials, secrets and private transcripts out of GitHub.
+
+The iPhoneOS SDK correction was published to `main` in
+`abb1ee929055b745966af8a4d634b5a0ea01b092`
+(`fix(ios): select native iPhoneOS SDK [skip ci]`). No remote build was
+started. GitHub Actions workflow execution remains manual-only.
