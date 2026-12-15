@@ -1,6 +1,6 @@
 # RecompileX development status
 
-**2026-12-15 · Codemagic native workflows implemented and locally validated · publication pending · no CI, Codemagic build or runner started**
+**2026-12-15 · Codemagic workflows published in `b5466fa82c140da69aa618d2c637d1584eae09b4` with `[skip ci]` · status finalized in this follow-up · no CI, Codemagic build or runner started**
 
 ## Current development objectives
 
@@ -27,7 +27,7 @@ The project publishes routine instructions in [Development tasks](DEVELOPMENT_TA
 
 | Component | Verified configuration |
 | --- | --- |
-| Linux x86-64 | `/workspace/RecompileX-main` is on `main` at `1ecdc251cbdbed41584f282d2143403c559fa4af`; the GitHub API confirms this is also the current published main head. Direct Git fetch still fails through proxy port 8080. Git, Python, CMake, Ninja and local LLVM toolchains are available as recorded below. |
+| Linux x86-64 | `/workspace/RecompileX-main` is the `main` checkout. Codemagic implementation commit `b5466fa82c140da69aa618d2c637d1584eae09b4` was fast-forward published; GitHub API confirmed it as the main head immediately after publication. Direct Git fetch still fails through proxy port 8080. Git, Python, CMake, Ninja and local LLVM toolchains are available as recorded below. |
 | macOS workflow builds | This workspace is Linux and has no Xcode or Apple SDK. Workflow parsing and synthetic setup checks do not verify hosted macOS builds. No workflow was dispatched. |
 | Provider documentation and account | Codemagic YAML, Xcode 26.6 image, M2 machine and pricing facts were checked against current official docs. The user reports that the personal account is connected to RecompileX and Test_Madeira-PATCHED. Bitrise is on hold; its prior security findings remain recorded below. |
 | GitHub security settings | The user reports selecting approval for all external contributors, read-only default workflow permissions, and disabling Actions from creating or approving pull requests. The Actions settings endpoint is unavailable to the connected GitHub API, so these choices were not independently verified. GitHub API metadata shows `main` has no branch protection and no repository ruleset. |
@@ -240,6 +240,12 @@ Codemagic, clicking **Start new build**, selecting branch **main** and workflow
 `RxProbe-unsigned.ipa` from that build's artifacts after success. The libraries
 workflow is selected the same way under **RecompileX iOS libraries**. No build
 was initiated here.
+
+The implementation was published directly to `main` as
+`b5466fa82c140da69aa618d2c637d1584eae09b4` (`build(ios): add Codemagic native
+workflows [skip ci]`). The GitHub API confirmed that revision as `main` and
+reported no push-triggered GitHub Actions runs for it. This status finalization
+is a separate follow-up commit; no GitHub or Codemagic build was started.
 
 ### Selectable macOS build runners
 
