@@ -642,6 +642,14 @@ only the updated PRX replaced. No game recompilation is needed. The next device
 test must capture the new mapping diagnostics and verify shader creation,
 rendering and input before the current P0 is complete.
 
+The correction and focused regression assertion were published in
+`5c11eb208e16c34c95effa365b7fb1c037d6f491`
+(`fix(agc): map driver memory through guest arena [skip ci]`). The local build
+and Vulkan integration test could not run because this workspace lacks
+CMake/Ninja and the AGC test dependencies. No Codemagic or GitHub Actions build
+was started; an iPhone test remains necessary before the correction is
+considered verified.
+
 ### P0 ARM64 va_list formatting crash
 
 The crash stack reaches the explicit guest `vsnprintf_nid_postfix` API. The
