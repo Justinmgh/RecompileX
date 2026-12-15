@@ -16,16 +16,21 @@ evidence or decision needed to continue in [Development status](DEVELOPMENT_STAT
 
 ## Current tasks
 
-- **Codemagic native builds (configuration complete; first RxProbe build
-  succeeded, user-reported).** The user reports a personal Codemagic account
-  connected to `icbto09/RecompileX` and `Test_Madeira-PATCHED`. Keep GitHub as the source of
-  truth. The root `codemagic.yaml` provides separate M2 workflows for the
-  unsigned RxProbe IPA and iOS libraries, restricted to a manual build of the
-  current published `main` commit. Do not add push, pull-request, scheduled or
-  publishing triggers. The user reports the first RxProbe build completed
-  successfully. Safari attempted to install its direct IPA download; the shared
-  packaging step now also publishes a ZIP containing the byte-identical IPA.
-  Download the ZIP on iPhone. No remote build is part of this update.
+- **P0 RxProbe device controls and LiveContainer.** The user reports that
+  Codemagic built RxProbe, the ZIP downloaded and standalone installation
+  worked. LiveContainer showed a black screen. Standalone generated a dylib
+  offline, but `dlopen` returned `code signature invalid (errno=1)` at slice
+  0, offset `0x8070`, size `0x200`. No native call was confirmed.
+  The signature audit, embedded control, scene lifecycle and persistent
+  diagnostics are implemented. LiveContainer remains required to conserve
+  sideloading slots. On the next user-authorized build, compare **1. Bundled**
+  and **2. Generate** offline in both environments. Record whether a scene
+  appears, the installed signature metadata and the last successful stage.
+  Neither a trust cause nor a LiveContainer fix is confirmed yet.
+- **Codemagic native builds.** Keep the two manual M2 workflows on trusted
+  GitHub main. Preserve the original unsigned IPA and verified ZIP across
+  providers. The ZIP resolves the reported Safari installation prompt.
+  The libraries workflow still needs separate user-initiated validation.
 - **iOS libraries and Dreaming Sarah.** After a trusted build of the libraries,
   verify the guest-aware formatting fix on iPhone and compare guest memory
   diagnostics with the previous crash. Keep game files and device logs out of
@@ -33,7 +38,8 @@ evidence or decision needed to continue in [Development status](DEVELOPMENT_STAT
 - **Native recompilation architecture.** Retain C++ as the reference backend.
   Continue comparing LLVM IR and direct ARM64 generation, and verify local
   Mach-O generation, signing, loading and execution on iPhone when device access
-  is available.
+  is available. Evaluate a bounded interpreter over data as a separate offline
+  path. Keep interpreted results distinct from native execution.
 - **GitHub Actions security hardening (preserve).** The audit of all workflow
   files is complete. Preserve full commit-SHA action pins, disabled checkout
   credential persistence, least-privilege permissions, trusted-base handling

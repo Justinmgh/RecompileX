@@ -1,8 +1,10 @@
 # RecompileX development status
 
-**2026-12-15 · First Codemagic RxProbe build succeeded (user-reported); ZIP artifact delivery published in `d0310bdbd4e3d22b3eba56e4b0e1e7f5b2174ea6` with `[skip ci]` · status finalized in this follow-up · no build started for this update**
+**2026-12-15 · RxProbe device investigation · ZIP and standalone UI confirmed by user · native loading rejected · LiveContainer retest pending**
 
 ## Current development objectives
+
+- Diagnose the reported offline load rejection and LiveContainer black screen with independent controls. LiveContainer support is required because standalone installs consume sideloading slots.
 
 - Rebuild the iOS libraries with the guest-aware formatting fix, then verify Dreaming Sarah on iPhone. The latest device run stops in guest vsnprintf.
 - Preserve the native C++ backend while investigating LLVM IR and direct ARM64 generation; prove local Mach-O generation, signing, loading and execution on iPhone.
@@ -20,8 +22,8 @@ The project publishes routine instructions in [Development tasks](DEVELOPMENT_TA
 | Selectable GitHub-hosted macOS runners | Both manual workflows retain macos-15, macos-26, macos-15-intel and macos-26-intel; macos-15 remains the default. Actual macOS/Xcode jobs remain unverified. |
 | P0 ARM64 guest va_list formatting crash | Explicit guest formatting and scanning paths read the PS5 SysV argument record. Mixed register/stack tests pass locally. Rebuild the iOS libraries and retest on device. |
 | Dreaming Sarah retest | The latest device report confirms initial arena correction, first direct mapping, guest startup and save-data search. Device retest of the vsnprintf correction is pending. |
-| Codemagic native builds | Root `codemagic.yaml` adds separate manual M2 workflows for RxProbe unsigned IPA and iOS libraries. The first RxProbe build completed successfully (user-reported); device testing and the new ZIP artifact need future user-started validation. |
-| RxProbe unsigned IPA | Shared native build now produces the original IPA and a ZIP containing its byte-identical contents. GitHub Actions and Codemagic publish both artifacts. The first build's direct IPA download caused Safari on iPhone to invoke installation instead of saving the file; use the ZIP download. |
+| Codemagic native builds | User reports successful RxProbe ZIP download and standalone installation. No new build dispatched. |
+| P0 RxProbe device controls and LiveContainer | Standalone UI and generation worked. Loading failed before lookup. Scene support, bundled reference and on-device diagnostics await retest. |
 
 ## Environment configuration and limitations
 
@@ -119,6 +121,104 @@ The separate checkout preserves the original worktree.
 
 ## Completed work and relevant commit references
 
+### P0 RxProbe device controls and LiveContainer
+
+The user confirmed that the Codemagic ZIP downloaded and that standalone
+installation displayed the interface. Offline generation reached `dlopen`,
+which returned `code signature invalid (errno=1)`, slice offset 0, blob offset
+`0x8070`, blob size `0x200`. No symbol call was observed. LiveContainer
+displayed a black screen before a probe result was available. Treat these as
+separate failures. The original phone image was unavailable for inspection.
+
+Implementation `a4d0fa7b01d2a431fd10490d7287c7a19d1fd599` adds a scene
+delegate and a window attached to the connecting UIWindowScene. The original
+frame-only window lacked an explicit scene. LiveContainer's
+[UIKit compatibility code](https://github.com/LiveContainer/LiveContainer/blob/5c4900e1f20d802c043646f55c93c66dcd131db0/TweakLoader/UIKit%2BGuestHooks.m)
+specifically mentions black screens in older apps missing the scene
+configuration callback. This makes scene attachment a plausible cause.
+RxProbe uses public UIKit APIs, retaining a legacy launch path if there is
+no scene manifest. Launch, scene connection and visible UI are separate
+markers. If the screen remains black, check the last marker in
+`Documents/last-stage.txt` or the local console. Absence of a marker alone
+does not establish a signing failure.
+
+For the next user-initiated device test, use the same ZIP and iOS version
+in LiveContainer and standalone. Launch offline without a debugger.
+
+1. Tap **1. Bundled**. The app explicitly opens the embedded Xcode-built
+   RxReference framework and looks up `rx_probe_reference` expecting 42.
+   It is embedded without startup linkage. Xcode signs on copy in signed
+   builds. The existing unsigned IPA still needs normal installation signing
+   of the app and nested framework. A missing CMS or team field makes the
+   conventional signing control inconclusive. Presence alone proves no trust.
+2. Tap **2. Generate**. A random challenge is encoded in a new ad hoc dylib
+   on the phone. Readback checks the structure and page hashes with
+   CommonCrypto, then interprets MOVZ and RET as data. The native attempt
+   separately records open, lookup and return. Only a matching native return
+   establishes native success for this image and installation.
+3. Scroll or select text, **Copy** or **Export** the report locally. The
+   history is saved atomically at each stage and trimmed near 64K characters.
+   Review paths before sharing redacted results. Report the install method,
+   OS and container versions. No automatic upload is configured.
+
+If the bundled control succeeds and generation fails, the process can load
+at least one embedded library. Location, signature identity, trust and image
+layout still differ. If both fail, check framework packaging and installation
+signing first. A failed structural check is distinct from a loader rejection.
+Record any dyld or system policy diagnostics before assigning a cause. Apple's
+[app code signing process](https://support.apple.com/guide/security/app-code-signing-process-sec7c917bf14/web)
+describes checks on loaded libraries and signing teams. An ad hoc digest
+has no developer identity and cannot establish platform trust.
+
+### Independent signature audit
+
+Compared the writer with Apple's [Mach-O loader definitions](https://github.com/apple-oss-distributions/xnu/blob/main/EXTERNAL_HEADERS/mach-o/loader.h),
+[XNU signature structures](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/kern/cs_blobs.h)
+and [Security CodeDirectory](https://github.com/apple-oss-distributions/Security/blob/main/OSX/libsecurity_codesigning/lib/codedirectory.h).
+The Linux fixture is a thin ARM64 iOS 18 dylib with 11 load commands.
+LLVM resolves `_rx_probe` at 0x4000. Executable text spans [0, 0x8000).
+Read-only linkedit ends at EOF, 0x8270. LC_CODE_SIGNATURE matches the
+reported 16-byte aligned range. The big-endian SuperBlob uses 504 of 512
+bytes, followed by eight zero bytes. Its index points to a 448-byte
+CodeDirectory at +36, 12-byte empty requirements set at +484 and eight-byte
+empty CMS wrapper at +496. The identifier begins at +88 within the directory.
+Hash offset 160 follows the requirements digest and zero Info slot. Code limit
+0x8070 covers eight full 4096-byte pages and a final 112 bytes. Executable
+segment flags are zero. The linker/ad hoc flags carry no team or CMS identity.
+No defect was found in these checked fields. The signer was left intact.
+
+Independent Python hashlib checks verified every code slot and the embedded
+requirements where present. Comparison inputs were ARM64 slices inspected
+locally, with no third-party binaries added to the repository.
+
+| Image | CodeDirectory | Flags | SHA-256 pages | CMS bytes |
+| --- | --- | --- | --- | --- |
+| RxProbe, challenge 42 | 0x20400 | 0x20002 | 9 × 4 KiB | 0 |
+| LLVM 19 LLD iOS control | 0x20400 | 0x20002 | 9 × 4 KiB | 0 |
+| [Sentry 8.36.0](https://github.com/getsentry/sentry-cocoa/releases/tag/8.36.0) dynamic iOS Simulator | 0x20400 | 0x2 | 513 × 4 KiB | 0 |
+| [Sparkle 2.11.0](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.0) macOS distribution framework | 0x20500 | 0x10002 | 28 × 16 KiB | 0 |
+| [Rectangle 2.0.5](https://github.com/rxhanson/Rectangle/releases/tag/v2.0.5) embedded Sparkle, macOS Developer ID | 0x20500 | 0x10000 | 28 × 16 KiB | 8973 |
+
+The three Apple-linked slices report TOOL_LD. Sentry's device framework
+was unsigned. OpenSSL verified the detached Developer ID CMS over its
+CodeDirectory. A separate cryptographic check verified the leaf and issuer
+signatures against the Apple Root CA fingerprint. Generic OpenSSL trust
+validation stopped at an unhandled critical Apple extension. These comparisons
+do not establish device acceptance. The same-team signed iOS reference and
+Apple `codesign --verify --strict --verbose=4` checks on a Mac remain pending.
+For a signed reference compare `codesign -d --verbose=4` on both the app and
+its embedded framework, including team, flags and authority.
+
+Keep C++ as the reference backend. LLVM IR and direct ARM64 generation still
+need an authorized path to native execution. For fully offline operation,
+precompiled interpreter code can process locally translated guest instructions
+as data without generating executable pages. The two-instruction control
+only tests that separation. A broader interpreter would need checked guest
+memory, control flow, flags and ABI handling, with differential tests against
+C++ and device performance measurements. A signed ahead-of-time library is
+a useful native baseline but requires preparation before installation.
+No backend switch, extra entitlement or platform bypass was introduced.
+
 ### Provider retirement and replacement investigation
 
 Removed the retired provider's account/project metadata, custom build
@@ -145,7 +245,7 @@ Packaging then failed because Apple lipo treated the executable path after
 accepted a synthetic ARM64 Mach-O and rejected an x86-64 requirement for that
 same image. Workflow YAML and shell syntax passed. The convention check passed
 against main and reproduced the ten existing upstream findings.
-Successful IPA packaging and physical-device execution remain unverified.
+This earlier GitHub run did not verify packaging or execution.
 
 Run `49241720741` on `40082a31bb` was cancelled while queued. The corrected
 workflow has not produced an IPA. Another manual run requires explicit user request.
@@ -235,16 +335,13 @@ The official JSON schema endpoint could not be downloaded through the Cloud
 workspace proxy (`proxy port 8080` unavailable), and the schema is not hosted in
 the fetched docs repository. Codemagic's dashboard YAML editor validates this
 schema after the file is published. This Linux workspace has no macOS, Xcode or
-iPhoneOS SDK, so neither workflow can be built locally. The first successful
-Codemagic RxProbe build is user-reported; the updated ZIP artifact has not yet
-been produced by a hosted build.
+iPhoneOS SDK, so neither workflow can be built locally. The user subsequently confirmed a successful
+Codemagic ZIP download and standalone installation.
 
 The user reports that the first RxProbe build completed successfully. Its IPA
 artifact opened the iOS installation mechanism when downloaded through Safari
 on iPhone, rather than being saved as a file. The shared ZIP wrapper below is
-the delivery fix. After this update is published, a user-started Codemagic run
-can verify both artifacts; download `RxProbe-unsigned.zip` on iPhone and
-extract the byte-identical IPA. The libraries workflow remains selectable as
+the delivery fix. The user confirmed the ZIP worked on iPhone. The libraries workflow remains selectable as
 **RecompileX iOS libraries**. No build was initiated for this update.
 
 The implementation was published directly to `main` as
@@ -480,6 +577,28 @@ Codemagic is the primary third-party build provider and is configured for manual
 
 ## Local validation and test results
 
+### RxProbe signature and launch changes
+
+- The pre-change overlap check searched 1,028 upstream and zero fork PRs.
+  The names scan covers PS5 exports only. No guest exports were changed.
+- Release host CMake and CTest `probe_signature` passed. The 42 fixture
+  matched the prior image byte for byte. Fourteen mutations were rejected.
+  Interpreter checks covered 0, 1, 42, 32767, 32768, 65535 and three invalid
+  samples. A separate ASan/UBSan harness rejected all 2,000 truncations and
+  bit flips. LeakSanitizer needed a rerun outside the ptrace sandbox.
+  Relinker tests `macos_output` and `macos_code_signature` passed.
+- Reproduce with `cmake -S tools/ios/probe -B build-probe`,
+  `cmake --build build-probe` and `ctest --test-dir build-probe -V` on Linux.
+  For thin ARM64 SHA-256 reference slices run
+  `python3 tools/ios/probe/test_probe.py --reference <path>`.
+- Clang/LLD cross-compiled the control and LLVM verified its ARM64 export
+  and return of 42 by disassembly. Clang syntax checked Main.mm against
+  temporary UIKit declarations. Xcode compilation, signing, packaging,
+  launch and native execution of the new build remain unverified.
+  Shell syntax, workflow trigger inspection and the fork convention check
+  passed. The upstream comparison retains the ten findings below.
+  No CI or provider build was started.
+
 ### GitHub Actions security audit and provider priority
 
 - The previously completed Bitrise audit found that personal GitHub accounts use a repository-specific pool without runner groups, so labels do not restrict eligible workflows. Documentation did not verify per-job isolation, disk cleanup or credential destruction. The implementation investigation is now on hold while the user awaits Bitrise support; do not activate a pool.
@@ -497,7 +616,7 @@ Codemagic is the primary third-party build provider and is configured for manual
 - Official Codemagic docs were checked at docs repository revision `bd22d4a4d822de49181278a8ac799f2b3bedd6ee`: root YAML workflow format and manual dashboard build procedure; `mac_mini_m2`; stable Xcode 26.6 image (build 17F113, iOS 26.5); 120-minute maximum; and 500 free M2 minutes per month for personal accounts. Current docs specify reset on the first of each month and no free minutes on Team accounts. The versioned Xcode image lists M2 8-core/12-GB; the general pricing page says 8 GB, so the build is capped at three concurrent compile jobs.
 - `python3 tools/check_conventions.py --base origin/main` passed. The required default `python3 tools/check_conventions.py` reports the ten separately documented pre-existing upstream convention errors; it found no new error, so no unrelated cleanup was made.
 - The official schema documentation links `https://codemagic.io/codemagic-schema.json`, but this environment's proxy rejected the schema download. The docs repository does not contain the schema. Local YAML/contract checks passed; Codemagic's dashboard YAML editor performs the documented frontend schema validation after publication. The schema excludes max duration, software-version availability and billing entitlement checks.
-- No local macOS/Xcode build or remote Codemagic/GitHub Actions build was run. No game files, credentials or private logs were uploaded. The first remote test remains the user's manual dashboard action.
+- The initial configuration checks were local. The user later confirmed the Codemagic ZIP and standalone installation.
 
 ### Guest formatting and scanning
 
@@ -621,7 +740,7 @@ constant 42. LLVM inspected the export and instructions. A separate local
 harness exercised 1, 42, 32767, 32768 and 65535. All nine SHA-256 slots
 verified per image and Unicorn returned each input. Both `macos_output`
 and `macos_code_signature` passed again. GCC repeated the existing signer
-warning. UIKit compilation and iOS loading remain untested.
+warning. This was the host experiment preceding the device report.
 
 On a Mac with Xcode, configure the standalone app from the checkout.
 
@@ -632,14 +751,10 @@ cmake -S tools/ios/probe -B ../rx-probe-ios -G Xcode \
 open ../rx-probe-ios/RxProbe.xcodeproj
 ```
 
-Select the RxProbe scheme, unique bundle ID and development team. Sign and
-install the app on a physical iPhone. Disconnect the debugger, launch offline
-and tap **Run on-device probe**. Each tap chooses a random nonzero 16-bit
-value and generates and signs the library on the phone before calling
-`dlopen`, `dlsym` and the function. Record the expected and returned values
-or the first failure. Relaunch after termination to see the last saved
-stage in `Documents/last-stage.txt`. Ad hoc signing does not grant permission
-to load code. A policy denial is a separate result from a generation failure.
+For an Xcode development installation, select the RxProbe scheme, configure
+the app and embedded framework for the same team and sign normally. For the
+unsigned IPA, the installer must sign nested code as well as the app. Inspect
+the installed framework's reported signature before interpreting its result.
 
 ### Pre-existing convention errors
 
@@ -669,10 +784,8 @@ still exits 1 with the same ten findings against upstream.
    line from the device console. Compare host limits, reservations, returned
    bytes, retained bounds, effective alignment, hint, free bytes and largest
    aligned gap; check how far guest execution proceeds.
-2. The user reports that the first Codemagic RxProbe build completed
-   successfully. A future user-started build is needed to verify hosted
-   publication of the new ZIP; download it on iPhone, extract the IPA, then
-   verify signing, loading and execution independently of RxPlayer.
+2. Retest the bundled control, generated image and scene presentation offline
+   in LiveContainer and standalone. Record the last stage before any failure.
 3. The three earlier tooling failures and ten convention errors remain
    separate. No unrelated cleanup or GPU changes were made.
 4. The Release bridge test crashes were investigated independently. All ten
@@ -681,12 +794,8 @@ still exits 1 with the same ten findings against upstream.
 5. The hosted macOS runner choices have not been exercised by actual Xcode
    builds. The runner dropdown still defaults to macos-15; user-started
    workflow_dispatch runs are required for end-to-end verification.
-6. Codemagic is configured for two manual M2 workflows. The first RxProbe build
-   completed successfully according to the user; the run's unsigned IPA
-   artifact triggered iOS installation when downloaded through Safari. This
-   update adds a ZIP wrapper, but the updated ZIP artifact still needs a future
-   user-started run for hosted verification. The iOS libraries workflow has not
-   been built and still needs a user-started run for end-to-end verification.
+6. The user confirmed the RxProbe ZIP worked on iPhone. The Codemagic
+   iOS libraries workflow remains unverified.
 7. Bitrise Build Hub remains on hold pending the provider support response.
    Preserve the previous security audit and do not implement or activate a pool.
    WarpBuild remains discontinued for personal GitHub accounts.
@@ -702,12 +811,9 @@ still exits 1 with the same ten findings against upstream.
   authorized. Include [skip ci] and review triggers before each push.
   Preserve published history. CI builds require separate explicit
   authorization.
-- The first Codemagic RxProbe build success is user-reported. After this update
-  is published, a future user-started **RxProbe unsigned IPA** run can verify
-  hosted ZIP packaging; download `RxProbe-unsigned.zip` through Safari on
-  iPhone and extract the enclosed IPA. Do not dispatch GitHub Actions or
-  Codemagic builds autonomously. The iOS libraries workflow may be started
-  from the same dashboard when explicitly requested.
+- Only the user may initiate the next build. Compare the two probe buttons
+  in each installation, recording iOS and LiveContainer versions and the
+  relevant redacted stages. Keep raw logs and private paths local.
 - Bitrise remains on hold until the user supplies its support response and
   further instructions. The earlier audit still records the GitHub settings,
   workflow protection and isolation questions that would need review before a
