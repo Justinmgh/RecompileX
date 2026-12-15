@@ -55,10 +55,11 @@ reset or discard unique commits or edits to recover repository access.
   diagnostics. The AGC FS-table regression now verifies the full fixed region
   is accessible. This correction was reviewed and approved, then published in
   `5c11eb208e16c34c95effa365b7fb1c037d6f491`; its local build/test and iPhone
-  validation remain pending. Use the targeted Codemagic library workflow and
-  replace only `libSceAgcDriver.prx` in the existing Dreaming Sarah IPA when its
-  baseline revision and artifact metadata validate. Keep the full build as a
-  fallback. Continue auditing neighboring fixed-address assumptions and
+  validation remain pending. A successful targeted Codemagic artifact and its
+  complete manifest are now available at source revision
+  `6a5cb512ce5c9c6ff5042d4c125a688fe92a6132`. Replace only
+  `libSceAgcDriver.prx` in the existing Dreaming Sarah IPA after its producing
+  full-library source revision and baseline manifest validate. Continue auditing neighboring fixed-address assumptions and
   validate the Apple mapping on device before calling the correction complete.
   Preserve input, audio, UIKit/SDL functionality and prior arena/va_list fixes.
   Do not suppress the exception, fake a successful mapping or special-case a
@@ -67,19 +68,15 @@ reset or discard unique commits or edits to recover repository access.
   Check whether the existing `Game.dylib` and libraries can be reused before
   another build. Duplicate SDL Objective-C class warnings are a separate
   outstanding investigation.
-- **Recover the first targeted AGC artifact.** The downloaded Codemagic archive
-  passed ZIP integrity and contains the 17,612,488-byte
-  `libSceAgcDriver.prx` (SHA-256
-  `2483cb8e9ed2cfcaf5f0fde722bc2bc12692f77f1612d373f8f0db06ee9bab08`), logs
-  and a summary recording one successful build/NID patch and zero failed
-  build steps. Its manifest is missing because the manifest parser stripped
-  Git's initialized-submodule marker. Recover a manifest only after obtaining
-  the exact Codemagic source revision, recursive submodule commits and
-  initialization evidence, SDK path/version and deployment settings. Never
-  infer these from current `main`; distinguish binary-inspected facts from
-  build-record provenance. If the provenance cannot be verified, a targeted
-  rebuild remains necessary before IPA replacement.
-- **Linux Mach-O inspector hardening.** Validate platform identifiers, load
+- **Targeted AGC artifact (complete).** The third user-started Codemagic build
+  compiled, linked and NID-patched one library with zero failed steps. Its
+  archive manifest records source `6a5cb512ce5c9c6ff5042d4c125a688fe92a6132`,
+  all 52 recursive submodule revisions and the arm64 iPhoneOS 18.0 / SDK 26.5
+  target. The PRX hash and manifest were independently verified. No further
+  build or historical artifact recovery is needed. Continue with local legacy
+  IPA baseline creation and PRX-only replacement after verifying the source
+  revision that produced the existing IPA.
+- **Linux Mach-O inspector hardening (complete).** Validate platform identifiers, load
   command conflicts, export trie and symbol handling, CPU/file types, universal
   bounds and version normalization against malformed fixtures and the local
   recovered AGC PRX. Preserve IPA compatibility/integrity checks and never

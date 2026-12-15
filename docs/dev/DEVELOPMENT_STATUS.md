@@ -39,7 +39,7 @@ checkpoints and cancellation on the physical iPhone before optimization.
 | Actions security | All 29 workflow files audited. Third-party action refs are pinned to full commit SHAs; checkout token persistence is disabled; both iOS manual build jobs are limited to `main`. Preserve these changes. Bitrise is on hold pending the user's support response. |
 | Selectable GitHub-hosted macOS runners | Both manual workflows retain macos-15, macos-26, macos-15-intel and macos-26-intel; macos-15 remains the default. Actual macOS/Xcode jobs remain unverified. |
 | P0 ARM64 guest va_list formatting crash | Explicit guest formatting and scanning paths read the PS5 SysV argument record. Mixed register/stack tests pass locally. Rebuild the iOS libraries and retest on device. |
-| Dreaming Sarah native gameplay P0 | AGC fixed guest mapping correction is published and approved pending build/device validation. Two user-started targeted Codemagic AGC runs compiled, linked and NID-patched the PRX. Both failed only in post-build manifest generation on recursive submodule status validation; no player/Game.dylib rebuild is needed for these retained PRX artifacts. |
+| Dreaming Sarah native gameplay P0 | AGC fixed guest mapping correction is published and approved pending build/device validation. The third targeted Codemagic build succeeded and its source/submodule manifest was independently verified. Replace only `libSceAgcDriver.prx` in the existing IPA after validating that IPA's baseline revision. No player/Game.dylib rebuild is needed. |
 | Native iOS player / build path | Codemagic retains the full manual fallback and separate manual AGC PRX-only workflow. Pre-build provenance validation now checks clean source, recursive pinned submodules (including committed `update = none` exclusions), target and SDK before host tools/compilation. Post-build manifest generation repeats provenance and verifies Mach-O metadata/hashes. |
 | Codemagic native builds | User reports successful RxProbe ZIP download and standalone installation. Two targeted AGC runs were user-started; no additional remote build was initiated in this session. |
 | RxProbe controls and LiveContainer (deprioritized) | User reports scene UI works through LiveContainer, bundled reference returns 42, and generated native dylib/hash diagnostics succeed. Generated dylib `dlopen` still fails with errno 1; unsigned IPA export is now the preferred next experiment. |
@@ -118,6 +118,13 @@ baseline creation, ZIP integrity, hash/provenance update, unchanged members and
 ABI mismatch rejection. The full repository convention checker also passes
 against `origin/main`.
 
+The IPA compatibility allowlists in both baseline and replacement utilities
+now permit `.gitignore` and `tools/install-debian13-deps.sh` changes, alongside
+their existing AGC/build tooling paths. The end-to-end fixture uses distinct
+baseline and target commits and confirms those changes are accepted while an
+unrelated PRX source change, disconnected source ancestry and a dependency ABI
+change are rejected.
+
 The submodule status fixtures pass for initialized lines with and without
 Git's optional descriptive suffix, and reject uninitialized, mismatched,
 conflicted and malformed records. The end-to-end manifest test uses the
@@ -125,65 +132,66 @@ recovered real PRX in a representative clean Git checkout, runs the preflight,
 generates a manifest, creates a legacy IPA baseline, and replaces the PRX while
 checking the existing `Game.dylib` remains byte-identical.
 
-Both supplied Codemagic archives pass ZIP integrity. Their PRXs were extracted
-only to `/tmp/recovered-libSceAgcDriver.prx` and
-`/tmp/recovered-libSceAgcDriver-2.prx`; each is 17,612,488 bytes, with SHA-256
-values `2483cb8e9ed2cfcaf5f0fde722bc2bc12692f77f1612d373f8f0db06ee9bab08` and
-`bb0c76a11b1142b6e5640811381db54846ff003057a4fc351c65298b62ba2824`,
-arm64 iPhoneOS, deployment 18.0, SDK 26.5, install name
-`@rpath/libSceAgcDriver.prx`, 21 dependencies and 7,287 authoritative export
-trie names. The
-summaries and logs confirm each AGC library linked and had NIDs patched with
-zero failed build/dependency steps. The second failure identifies the optional
-`3rdparty/quickjs/test262` submodule. Its `update = none` exception is now
-handled safely. The archive logs still do not establish the Codemagic source
-SHA, and neither includes a manifest; do not set source revision to current
-`main` by assumption.
+The first two targeted Codemagic archives passed ZIP integrity and confirmed
+successful compilation, linking and NID patching, then failed while generating
+their manifests. Their PRX hashes were
+`2483cb8e9ed2cfcaf5f0fde722bc2bc12692f77f1612d373f8f0db06ee9bab08` and
+`bb0c76a11b1142b6e5640811381db54846ff003057a4fc351c65298b62ba2824`. The
+second exposed the intentionally uninitialized `3rdparty/quickjs/test262`
+submodule configured with `update = none`; the manifest checker now validates
+its committed gitlink and permits only that explicit exclusion.
 
-Safe recovery after metadata is supplied: checkout the recorded commit in a
-clean temporary worktree, initialize recursive submodules, and verify every
-submodule commit against the Codemagic build record. Copy the recovered PRX into
-`build-ios-agc-targeted/core/libs/libs/libSceAgcDriver.prx`, then run the
-portable `tools/ios/write-ios-library-manifest.py` with recorded `IOS_SDK_PATH`,
-`IOS_SDK_VERSION=26.5`, `IOS_DEPLOYMENT_TARGET=18.0`, `IOS_TARGET_ARCH=arm64` and
-`IOS_TARGET_TRIPLE=arm64-apple-ios18.0`. This attests those facts only after a
-matching clean checkout; binary metadata alone cannot establish them. The
-existing IPA also needs its producing full-library source revision and matching
-baseline.
+The third archive includes the complete manifest. It passed ZIP integrity,
+manifest hash verification and independent local Mach-O inspection. Its
+17,612,488-byte PRX has SHA-256
+`0b2c473906d281b3518bb309e5c6a8101736060538199e3679aab61cbc3f8a57`, source
+`6a5cb512ce5c9c6ff5042d4c125a688fe92a6132`, 52 recursive submodule records,
+arm64 iPhoneOS, deployment 18.0, SDK 26.5, the expected install name, 21
+dependencies and 7,287 dynamic exports. The third build summary records one
+library built and NID-patched, with zero failed steps. The archive and binary
+remain local and are not committed.
 
-Command template (fill only from the Codemagic build record):
+An additional local end-to-end run fed the third artifact manifest and PRX to
+the legacy baseline and replacement utilities. Both accepted the manifest; ZIP
+integrity passed and `Game.dylib` remained byte-identical. The actual Dreaming
+Sarah IPA is not present in this workspace, so its repackaging remains pending
+the user's local IPA and the full-library source revision that produced it.
+
+## Linux extraction and local IPA replacement commands
+
+The successful third artifact's embedded manifest and PRX can be extracted and
+checked locally. Set `IPA_SOURCE_COMMIT` to the exact full-library source SHA
+from the Codemagic build that produced the existing unsigned Dreaming Sarah IPA.
 
 ```bash
-AGC_SOURCE_COMMIT=<verified-40-character-build-commit>
-git worktree add --detach /tmp/recompilex-agc-recovery "$AGC_SOURCE_COMMIT"
-git -C /tmp/recompilex-agc-recovery submodule update --init --recursive
-git -C /tmp/recompilex-agc-recovery submodule status --recursive
-mkdir -p /tmp/recompilex-agc-recovery/build-ios-agc-targeted/core/libs/libs
-cp /tmp/recovered-libSceAgcDriver.prx /tmp/recompilex-agc-recovery/build-ios-agc-targeted/core/libs/libs/
-cd /tmp/recompilex-agc-recovery
-IOS_SDK_PATH=/Applications/Xcode-26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk \
-IOS_SDK_VERSION=26.5 IOS_DEPLOYMENT_TARGET=18.0 IOS_TARGET_ARCH=arm64 \
-IOS_TARGET_TRIPLE=arm64-apple-ios18.0 \
-python3 tools/ios/write-ios-library-manifest.py --mode libSceAgcDriver \
-  --build build-ios-agc-targeted --output ios-build-manifest.json
+ARTIFACT=RecompileX_3_artifacts.zip
+unzip -t "$ARTIFACT"
+unzip -p "$ARTIFACT" ios-build-manifest.json > ios-build-manifest.json
+unzip -p "$ARTIFACT" build-ios-agc-targeted/core/libs/libs/libSceAgcDriver.prx > libSceAgcDriver.prx
+printf '%s  %s\n' 0b2c473906d281b3518bb309e5c6a8101736060538199e3679aab61cbc3f8a57 libSceAgcDriver.prx | sha256sum --check
+
+IPA=DreamingSarah.ipa
+IPA_SOURCE_COMMIT=<full-library-source-commit-from-producing-Codemagic-build>
+python3 tools/ios/create-ipa-library-baseline.py \
+  --ipa "$IPA" \
+  --source-commit "$IPA_SOURCE_COMMIT" \
+  --target-manifest ios-build-manifest.json \
+  --output DreamingSarah-baseline.json
+
+python3 tools/ios/replace-ios-library-in-ipa.py \
+  --ipa "$IPA" \
+  --base-manifest DreamingSarah-baseline.json \
+  --target-manifest ios-build-manifest.json \
+  --replacement libSceAgcDriver.prx \
+  --output DreamingSarah-updated.ipa
+bash tools/ios/package-unsigned-ipa.sh DreamingSarah-updated.ipa
 ```
 
-The recorded commit, build ID/link, full recursive submodule status from that
-build, and exact SDK path are not in the supplied archive and must be provided
-or retrieved from the Codemagic build details/logs. The SDK version and binary
-attributes above are independently verified from the artifact. The existing
-Dreaming Sarah IPA and its full-library source revision are also not present in
-this workspace, so no replacement can be performed here yet.
-
-The Debian installer was syntax checked but could not be run to completion:
-the available execution identity is unprivileged, and even the authorized
-elevated `apt-get update` was denied access to apt configuration/list paths.
-It contains no Ubuntu apt source. LLVM 18 installation is attempted separately
-and may remain unavailable without blocking general CMake/Ninja setup. The
-installer checks for a Vulkan validation-layer API 1.4.335 or newer. This
-environment therefore cannot run CMake/Vulkan or AGC native regressions yet;
-that does not block the passing Python utilities.
-
+The replacement tool checks provenance, ABI and archive integrity, then verifies
+that `Game.dylib` and every unrelated IPA member remain byte-identical. The
+actual Dreaming Sarah IPA is not in this workspace; its producing full-library
+source SHA is needed to create the correct legacy baseline. No additional build
+is needed for the target artifact.
 
 Reset-readiness audit: the active `/workspace/RecompileX-main` checkout was
 clean at `main`, revision `602ca87330f629735c7dca4c718bcd5866fc2cfb`, matching
@@ -1182,16 +1190,10 @@ still exits 1 with the same ten findings against upstream.
 
 ## Pending user decisions and authorizations
 
-- The user must initiate the targeted **RecompileX AGC iOS library** workflow
-  and physical iPhone retest. Supply the resulting PRX/manifest and the
-  existing Dreaming Sarah IPA with its producing Codemagic commit SHA for
-  local validation. Provide sanitized diagnostics if termination recurs; keep
-  game data local.
-- Dashboard sequence: open Codemagic → RecompileX → Workflows →
-  **RecompileX AGC iOS library** → select `main` at current published HEAD →
-  Start new build. Download `libSceAgcDriver.prx` and
-  `ios-build-manifest.json`. Do not select the full iOS libraries workflow
-  unless the targeted artifact compatibility checks fail.
+- Supply the existing unsigned Dreaming Sarah IPA and the full-library source
+  SHA from its producing Codemagic build to run the local baseline and PRX-only
+  replacement commands above. Physical iPhone retest remains user performed;
+  provide sanitized diagnostics if termination recurs and keep game data local.
 - For a legacy base IPA with no embedded manifest, create a baseline locally
   from the full commit SHA shown in the Codemagic build that produced that
   player's libraries:

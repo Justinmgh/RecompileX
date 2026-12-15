@@ -29,7 +29,7 @@ if subprocess.run(["git", "-C", str(repository), "merge-base", "--is-ancestor", 
 if subprocess.run(["git", "-C", str(repository), "diff", "--quiet", args.source_commit, target["source_commit"], "--", "3rdparty"]).returncode != 0:
     sys.exit("third-party dependency revisions changed since the base IPA; use a full compatible library build")
 changed = subprocess.run(["git", "-C", str(repository), "diff", "--name-only", args.source_commit, target["source_commit"]], check=True, text=True, stdout=subprocess.PIPE).stdout.splitlines()
-allowed = ("core/libs/prx/libSceAgcDriver/", "tools/ios/", "docs/", "AGENTS.md", "codemagic.yaml", "CMakeLists.txt", ".github/workflows/ios-libs.yml")
+allowed = ("core/libs/prx/libSceAgcDriver/", "tools/ios/", "tools/install-debian13-deps.sh", "docs/", "AGENTS.md", "codemagic.yaml", "CMakeLists.txt", ".gitignore", ".github/workflows/ios-libs.yml")
 if any(not any(path == prefix or path.startswith(prefix) for prefix in allowed) for path in changed):
     sys.exit("source changes since the base IPA include files outside the AGC library/build tooling; use a full library and player build")
 if not zipfile.is_zipfile(ipa_path):

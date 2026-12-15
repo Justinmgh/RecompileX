@@ -19,9 +19,32 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     metadata = {"architecture": ["arm64"], "platform": "IOS", "minimum_os": "18.0", "sdk_version": "26.6", "install_name": "@rpath/libSceAgcDriver.prx", "dependencies": ["@rpath/libc.prx"], "exports": ["_sceAgcCreateShader"]}
     baseline_entry = {"name": "libSceAgcDriver.prx", "sha256": hashlib.sha256(baseline_prx).hexdigest(), "size": len(baseline_prx), **metadata}
     target_entry = {"name": "libSceAgcDriver.prx", "sha256": hashlib.sha256(target_prx).hexdigest(), "size": len(target_prx), **metadata}
-    source_commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=True, text=True, stdout=subprocess.PIPE).stdout.strip()
+    provenance_repo = work / "provenance-repo"
+    provenance_repo.mkdir()
+    def git(*args):
+        return subprocess.run(["git", "-C", str(provenance_repo), *args], check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.strip()
+    git("init", "-q")
+    git("config", "user.email", "fixture@example.invalid")
+    git("config", "user.name", "Fixture")
+    native = provenance_repo / "core/libs/prx/libSceAgcDriver"
+    native.mkdir(parents=True)
+    (native / "Driver.cpp").write_text("baseline\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-qm", "baseline")
+    baseline_commit = git("rev-parse", "HEAD")
+    (provenance_repo / ".gitignore").write_text("build/\n", encoding="utf-8")
+    installer = provenance_repo / "tools/install-debian13-deps.sh"
+    installer.parent.mkdir(parents=True)
+    installer.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    tooling = provenance_repo / "tools/ios/build-codemagic-libraries.sh"
+    tooling.parent.mkdir(parents=True)
+    tooling.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    (native / "Driver.cpp").write_text("target\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-qm", "allowed build tooling and AGC change")
+    source_commit = git("rev-parse", "HEAD")
     target_manifest = {"schema": 1, "build_mode": "libSceAgcDriver", "source_commit": source_commit, "submodules": [], "target": {"architecture": "arm64", "triple": "arm64-apple-ios18.0", "platform": "IOS", "deployment_target": "18.0", "sdk_path": "/Applications/Xcode.app/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.6.sdk", "sdk_version": "26.6"}, "libraries": [target_entry]}
-    baseline_manifest = {"schema": 1, "build_mode": "all", "source_commit": source_commit, "submodules": [], "target": target_manifest["target"], "libraries": [baseline_entry]}
+    baseline_manifest = {"schema": 1, "build_mode": "all", "source_commit": baseline_commit, "submodules": [], "target": target_manifest["target"], "libraries": [baseline_entry]}
     manifest_path = "Payload/Dreaming.app/RecompileXBuildManifest.json"
     ipa_path = work / "Dreaming.ipa"
     output_path = work / "Dreaming-retargeted.ipa"
@@ -34,7 +57,7 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
         for name, content in original_members.items():
             archive.writestr(name, content)
     environment = dict(os.environ)
-    result = subprocess.run([sys.executable, str(script), "--ipa", str(ipa_path), "--target-manifest", str(target_manifest_path), "--replacement", str(replacement_path), "--output", str(output_path)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    result = subprocess.run([sys.executable, str(script), "--ipa", str(ipa_path), "--target-manifest", str(target_manifest_path), "--replacement", str(replacement_path), "--output", str(output_path), "--repository", str(provenance_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if result.returncode != 0:
         sys.exit(f"repack fixture failed: {result.stdout}\n{result.stderr}")
     with zipfile.ZipFile(output_path) as archive:
@@ -57,20 +80,48 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     incompatible_manifest["libraries"] = [dict(target_entry, sha256=hashlib.sha256(incompatible).hexdigest(), size=len(incompatible))]
     incompatible_manifest_path = work / "incompatible-manifest.json"
     incompatible_manifest_path.write_text(json.dumps(incompatible_manifest), encoding="utf-8")
-    failed = subprocess.run([sys.executable, str(script), "--ipa", str(ipa_path), "--target-manifest", str(incompatible_manifest_path), "--replacement", str(incompatible_path), "--output", str(failed_output)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    failed = subprocess.run([sys.executable, str(script), "--ipa", str(ipa_path), "--target-manifest", str(incompatible_manifest_path), "--replacement", str(incompatible_path), "--output", str(failed_output), "--repository", str(provenance_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if failed.returncode == 0 or failed_output.exists() or "dependencies" not in failed.stderr:
         sys.exit("incompatible dependency fixture was not rejected")
+    unrelated = provenance_repo / "core/libs/prx/libSceUserService/Service.cpp"
+    unrelated.parent.mkdir(parents=True)
+    unrelated.write_text("native change\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-qm", "unrelated native change")
+    incompatible_source_manifest = dict(target_manifest, source_commit=git("rev-parse", "HEAD"))
+    incompatible_source_path = work / "incompatible-source-manifest.json"
+    incompatible_source_path.write_text(json.dumps(incompatible_source_manifest), encoding="utf-8")
+    provenance_output = work / "Dreaming-incompatible-source.ipa"
+    rejected_source = subprocess.run([sys.executable, str(script), "--ipa", str(ipa_path), "--target-manifest", str(incompatible_source_path), "--replacement", str(replacement_path), "--output", str(provenance_output), "--repository", str(provenance_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if rejected_source.returncode == 0 or provenance_output.exists() or "outside the AGC" not in rejected_source.stderr:
+        sys.exit("unrelated native source change was not rejected")
+    incompatible_baseline = work / "incompatible-baseline.json"
+    rejected_baseline = subprocess.run([sys.executable, str(baseline_script), "--ipa", str(ipa_path), "--source-commit", baseline_commit, "--target-manifest", str(incompatible_source_path), "--output", str(incompatible_baseline), "--repository", str(provenance_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if rejected_baseline.returncode == 0 or incompatible_baseline.exists() or "outside the AGC" not in rejected_baseline.stderr:
+        sys.exit("baseline generator accepted an unrelated native source change")
+    git("checkout", "--orphan", "disconnected-history")
+    git("rm", "-rf", ".")
+    (provenance_repo / "README.md").write_text("unrelated history\n", encoding="utf-8")
+    git("add", "README.md")
+    git("commit", "-qm", "disconnected")
+    disconnected_manifest = dict(target_manifest, source_commit=git("rev-parse", "HEAD"))
+    disconnected_path = work / "disconnected-manifest.json"
+    disconnected_path.write_text(json.dumps(disconnected_manifest), encoding="utf-8")
+    disconnected_output = work / "Dreaming-disconnected.ipa"
+    disconnected = subprocess.run([sys.executable, str(script), "--ipa", str(ipa_path), "--target-manifest", str(disconnected_path), "--replacement", str(replacement_path), "--output", str(disconnected_output), "--repository", str(provenance_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if disconnected.returncode == 0 or disconnected_output.exists() or "not a descendant" not in disconnected.stderr:
+        sys.exit("replacement accepted a target from a disconnected source history")
     legacy_path = work / "legacy.ipa"
     with zipfile.ZipFile(legacy_path, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, content in original_members.items():
             if name != manifest_path:
                 archive.writestr(name, content)
     baseline_path = work / "legacy-baseline.json"
-    baseline_result = subprocess.run([sys.executable, str(baseline_script), "--ipa", str(legacy_path), "--source-commit", source_commit, "--target-manifest", str(target_manifest_path), "--output", str(baseline_path), "--repository", str(root)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    baseline_result = subprocess.run([sys.executable, str(baseline_script), "--ipa", str(legacy_path), "--source-commit", baseline_commit, "--target-manifest", str(target_manifest_path), "--output", str(baseline_path), "--repository", str(provenance_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if baseline_result.returncode != 0:
         sys.exit(f"legacy baseline fixture failed: {baseline_result.stdout}\n{baseline_result.stderr}")
     legacy_output = work / "legacy-repacked.ipa"
-    legacy_repack = subprocess.run([sys.executable, str(script), "--ipa", str(legacy_path), "--base-manifest", str(baseline_path), "--target-manifest", str(target_manifest_path), "--replacement", str(replacement_path), "--output", str(legacy_output), "--repository", str(root)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    legacy_repack = subprocess.run([sys.executable, str(script), "--ipa", str(legacy_path), "--base-manifest", str(baseline_path), "--target-manifest", str(target_manifest_path), "--replacement", str(replacement_path), "--output", str(legacy_output), "--repository", str(provenance_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if legacy_repack.returncode != 0:
         sys.exit(f"legacy IPA fixture failed: {legacy_repack.stdout}\n{legacy_repack.stderr}")
 print("IPA replacement fixtures passed: ZIP integrity, exact PRX bytes, unchanged game/player/runtime/library members, embedded provenance update, ABI mismatch rejection and legacy baseline generation/repack")
