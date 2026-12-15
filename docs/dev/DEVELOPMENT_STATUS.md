@@ -39,16 +39,16 @@ checkpoints and cancellation on the physical iPhone before optimization.
 | Actions security | All 29 workflow files audited. Third-party action refs are pinned to full commit SHAs; checkout token persistence is disabled; both iOS manual build jobs are limited to `main`. Preserve these changes. Bitrise is on hold pending the user's support response. |
 | Selectable GitHub-hosted macOS runners | Both manual workflows retain macos-15, macos-26, macos-15-intel and macos-26-intel; macos-15 remains the default. Actual macOS/Xcode jobs remain unverified. |
 | P0 ARM64 guest va_list formatting crash | Explicit guest formatting and scanning paths read the PS5 SysV argument record. Mixed register/stack tests pass locally. Rebuild the iOS libraries and retest on device. |
-| Dreaming Sarah native gameplay P0 | AGC fixed guest mapping correction is published and approved pending build/device validation. A targeted Codemagic PRX-only workflow and local IPA replacement path are prepared to avoid rebuilding the game or unrelated libraries. |
-| Native iOS player / build path | Codemagic retains the full manual fallback and now offers a separate manual AGC PRX-only workflow. The targeted path uses a fresh CMake build tree, builds declared dependencies, skips FFmpeg only for this AGC-only target, and emits an artifact manifest. No remote build was started. |
-| Codemagic native builds | User reports successful RxProbe ZIP download and standalone installation. The Codemagic iOS libraries workflow is now ready to produce the player artifact without a remote build being started here. |
+| Dreaming Sarah native gameplay P0 | AGC fixed guest mapping correction is published and approved pending build/device validation. Two user-started targeted Codemagic AGC runs compiled, linked and NID-patched the PRX. Both failed only in post-build manifest generation on recursive submodule status validation; no player/Game.dylib rebuild is needed for these retained PRX artifacts. |
+| Native iOS player / build path | Codemagic retains the full manual fallback and separate manual AGC PRX-only workflow. Pre-build provenance validation now checks clean source, recursive pinned submodules (including committed `update = none` exclusions), target and SDK before host tools/compilation. Post-build manifest generation repeats provenance and verifies Mach-O metadata/hashes. |
+| Codemagic native builds | User reports successful RxProbe ZIP download and standalone installation. Two targeted AGC runs were user-started; no additional remote build was initiated in this session. |
 | RxProbe controls and LiveContainer (deprioritized) | User reports scene UI works through LiveContainer, bundled reference returns 42, and generated native dylib/hash diagnostics succeed. Generated dylib `dlopen` still fails with errno 1; unsigned IPA export is now the preferred next experiment. |
 
 ## Environment configuration and limitations
 
 | Component | Verified configuration |
 | --- | --- |
-| Linux x86-64 | `/workspace/RecompileX-main` is the `main` checkout. Git and Python 3.12 are available. CMake, Ninja and Vulkan development packages are not installed; local package metadata has no CMake/Ninja or Vulkan package candidates, and the network proxy blocks dependency retrieval. The existing local build directories do not contain the iOS tree or AGC test dependencies. |
+| Linux x86-64 | Debian 13 amd64; Git and Python 3.12 are available. CMake/Ninja/LLVM/Vulkan packages remain unavailable because elevated apt metadata refresh was denied by environment permissions. Python artifact/manifest tests run independently. |
 | macOS workflow builds | This workspace is Linux and has no Xcode or Apple SDK. Workflow parsing and synthetic setup checks do not verify hosted macOS builds. The first Codemagic RxProbe build success is user-reported; no new remote build was started for the native-player update. |
 | Provider documentation and account | Codemagic YAML, Xcode 26.6 image, M2 machine and pricing facts were checked against current official docs. The user reports that the personal account is connected to RecompileX and Test_Madeira-PATCHED. Bitrise is on hold; its prior security findings remain recorded below. |
 | GitHub security settings | The user reports selecting approval for all external contributors, read-only default workflow permissions, and disabling Actions from creating or approving pull requests. The Actions settings endpoint is unavailable to the connected GitHub API, so these choices were not independently verified. GitHub API metadata shows `main` has no branch protection and no repository ruleset. |
@@ -85,7 +85,7 @@ The previous Ubuntu-only installer and its script are retained in the history
 of this status document, not recommended for Debian. Project submodules remain
 pinned by Git; system copies do not replace them.
 
-### Linux Mach-O and IPA utilities
+### Linux Mach-O, submodule provenance and IPA utilities
 
 `tools/ios/macho_inspect.py` now parses 32/64-bit thin Mach-O and universal
 headers, validates load command and symbol-table bounds, and extracts CPU,
@@ -98,8 +98,17 @@ The iOS build manifest writer also uses this backend and no longer needs
 source commit, clean tracked tree, target configuration and recursive
 initialized-submodule checks. Codemagic now exports its SDK version for the
 manifest writer.
+Recursive status handling allows an uninitialized child only when its own
+committed `.gitmodules` entry says `update = none` and its status SHA exactly
+matches that parent's committed gitlink. All other `-`, `+` and `U` states
+remain fatal. Preflight runs immediately after recursive update and before host
+tool builds; the manifest repeats the check after compilation. Generated build
+summary and manifest outputs are ignored and cleared before each run so they do
+not look like source changes or leave stale artifacts.
 Actual test entry points are `python3 tools/ios/tests/test_macho_inspect.py`
-and `python3 tools/ios/tests/test_replace_ios_library_in_ipa.py`.
+`python3 tools/ios/tests/test_replace_ios_library_in_ipa.py`,
+`python3 tools/ios/tests/test_submodule_status.py`, and
+`python3 tools/ios/tests/test_manifest_generation.py <local-AGC-PRX>`.
 Both IPA utility entry points pass in this checkout. Parser fixtures also pass
 against the real local PRX and a copy with its symbol table stripped, proving
 export-trie inspection returns 7,287 names without the symbol table. Other
@@ -111,19 +120,25 @@ against `origin/main`.
 
 The submodule status fixtures pass for initialized lines with and without
 Git's optional descriptive suffix, and reject uninitialized, mismatched,
-conflicted and malformed records.
+conflicted and malformed records. The end-to-end manifest test uses the
+recovered real PRX in a representative clean Git checkout, runs the preflight,
+generates a manifest, creates a legacy IPA baseline, and replaces the PRX while
+checking the existing `Game.dylib` remains byte-identical.
 
-The supplied Codemagic archive passes ZIP integrity. Its PRX was extracted only
-to `/tmp/recovered-libSceAgcDriver.prx` and locally inspected: 17,612,488 bytes,
-SHA-256 `2483cb8e9ed2cfcaf5f0fde722bc2bc12692f77f1612d373f8f0db06ee9bab08`,
+Both supplied Codemagic archives pass ZIP integrity. Their PRXs were extracted
+only to `/tmp/recovered-libSceAgcDriver.prx` and
+`/tmp/recovered-libSceAgcDriver-2.prx`; each is 17,612,488 bytes, with SHA-256
+values `2483cb8e9ed2cfcaf5f0fde722bc2bc12692f77f1612d373f8f0db06ee9bab08` and
+`bb0c76a11b1142b6e5640811381db54846ff003057a4fc351c65298b62ba2824`,
 arm64 iPhoneOS, deployment 18.0, SDK 26.5, install name
-`@rpath/libSceAgcDriver.prx`, 21 dependencies and 13,183 export names. The
-summary and build log confirm the AGC library linked and had NIDs patched with
-zero failed build/dependency steps. The configure/build logs do not contain the
-Codemagic source SHA or a complete recursive submodule status snapshot, and the
-archive has no manifest. Therefore build provenance cannot yet be reconstructed
-or safely matched to the existing IPA/target build. Do not set the source
-revision to current `main` by assumption.
+`@rpath/libSceAgcDriver.prx`, 21 dependencies and 7,287 authoritative export
+trie names. The
+summaries and logs confirm each AGC library linked and had NIDs patched with
+zero failed build/dependency steps. The second failure identifies the optional
+`3rdparty/quickjs/test262` submodule. Its `update = none` exception is now
+handled safely. The archive logs still do not establish the Codemagic source
+SHA, and neither includes a manifest; do not set source revision to current
+`main` by assumption.
 
 Safe recovery after metadata is supplied: checkout the recorded commit in a
 clean temporary worktree, initialize recursive submodules, and verify every

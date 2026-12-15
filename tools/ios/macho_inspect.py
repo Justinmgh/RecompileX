@@ -168,9 +168,10 @@ def _thin(data):
             if size < 16:
                 raise MachOError("truncated LC_DYLD_EXPORTS_TRIE")
             export_off, export_size = struct.unpack_from(endian + "II", data, cursor + 8)
-            if exports_trie is not None:
-                raise MachOError("multiple Mach-O export trie commands")
-            exports_trie = (export_off, export_size)
+            if export_size:
+                if exports_trie is not None:
+                    raise MachOError("multiple Mach-O export trie commands")
+                exports_trie = (export_off, export_size)
         cursor += size
     if cursor != limit:
         raise MachOError("load command table size does not match its commands")
@@ -191,7 +192,7 @@ def _thin(data):
                     raise MachOError("symbol string index outside Mach-O string table")
                 exports.append(_cstring(data, stroff + strx, stroff + strsize))
     if exports_trie:
-        exports = sorted(set(exports) | _trie_exports(data, *exports_trie))
+        exports = sorted(_trie_exports(data, *exports_trie))
     return {"architecture": _CPU.get(cpu, f"cpu_{cpu}"), "platform": platform, "minimum_os": minos, "sdk_version": sdk, "install_name": install, "dependencies": sorted(set(deps)), "exports": sorted(set(exports))}
 
 

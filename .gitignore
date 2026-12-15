@@ -82,6 +82,8 @@ htmlcov/
 
 *.tmp
 *.log
+ios-build-manifest.json
+ios-build-summary.md
 *.bak
 *.swp
 

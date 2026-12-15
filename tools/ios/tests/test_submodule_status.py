@@ -1,8 +1,14 @@
 import pathlib
+import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from submodule_status import parse_submodule_status
+from submodule_status import parse_submodule_status, validate_checkout
+
+
+def git(path, *args):
+    return subprocess.run(["git", "-C", str(path), *args], check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
 revision = "946e05a9212976626a9f5e52f29c0a7202871f29"
@@ -19,7 +25,7 @@ for state in ("-", "+", "U"):
     except ValueError:
         pass
     else:
-        raise AssertionError(f"submodule state {state!r} was accepted")
+        raise AssertionError(f"submodule state {state!r} was accepted without committed optional config")
 for line in (f"x{revision} path", f" {revision[:39]} path", "unrecognized"):
     try:
         parse_submodule_status([line])
@@ -27,4 +33,56 @@ for line in (f"x{revision} path", f" {revision[:39]} path", "unrecognized"):
         pass
     else:
         raise AssertionError(f"malformed status was accepted: {line}")
-print("submodule status fixtures passed: initialized descriptions and uninitialized, mismatched, conflicted and malformed states")
+
+with tempfile.TemporaryDirectory(prefix="recompilex-submodule-status-") as tmp:
+    root = pathlib.Path(tmp)
+    parent = root / "3rdparty/quickjs"
+    parent.mkdir(parents=True)
+    git(parent, "init", "-q")
+    git(parent, "config", "user.email", "fixture@example.invalid")
+    git(parent, "config", "user.name", "Fixture")
+    (parent / ".gitmodules").write_text('[submodule "test262"]\n\tpath = test262\n\turl = https://example.invalid/test262.git\n\tupdate = none\n')
+    git(parent, "add", ".gitmodules")
+    git(parent, "commit", "-qm", "fixture")
+    git(parent, "update-index", "--add", "--cacheinfo", f"160000,{revision},test262")
+    git(parent, "commit", "-qm", "pin optional submodule")
+    optional = f"-{revision} 3rdparty/quickjs/test262 (heads/master)"
+    assert parse_submodule_status([optional], root) == [{"path": "3rdparty/quickjs/test262", "commit": revision}]
+    wrong_pin = "5ef1e5723b000000000000000000000000000000"
+    try:
+        parse_submodule_status([f"-{wrong_pin} 3rdparty/quickjs/test262"], root)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("optional submodule with a mismatched gitlink was accepted")
+    (parent / ".gitmodules").write_text('[submodule "test262"]\n\tpath = test262\n\turl = https://example.invalid/test262.git\n')
+    git(parent, "add", ".gitmodules")
+    git(parent, "commit", "-qm", "require test262")
+    try:
+        parse_submodule_status([optional], root)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("uninitialized required submodule was accepted")
+
+    (parent / ".gitmodules").write_text('[submodule "test262"]\n\tpath = test262\n\turl = https://example.invalid/test262.git\n\tupdate = none\n')
+    git(parent, "add", ".gitmodules")
+    git(parent, "commit", "-qm", "restore optional exclusion")
+    outer = root / "outer"
+    outer.mkdir()
+    git(outer, "init", "-q")
+    git(outer, "config", "user.email", "fixture@example.invalid")
+    git(outer, "config", "user.name", "Fixture")
+    (outer / ".gitmodules").write_text(f'[submodule "quickjs"]\n\tpath = 3rdparty/quickjs\n\turl = {parent}\n')
+    git(outer, "add", ".gitmodules")
+    git(outer, "commit", "-qm", "root fixture")
+    parent_sha = git(parent, "rev-parse", "HEAD").stdout.decode().strip()
+    (outer / "3rdparty").mkdir()
+    git(outer, "update-index", "--add", "--cacheinfo", f"160000,{parent_sha},3rdparty/quickjs")
+    git(outer, "commit", "-qm", "pin quickjs")
+    run = subprocess.run(["git", "-C", str(outer), "-c", "protocol.file.allow=always", "submodule", "update", "--init", "--", "3rdparty/quickjs"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert run.returncode == 0, run.stderr.decode()
+    _, records = validate_checkout(outer)
+    assert {item["path"] for item in records} == {"3rdparty/quickjs", "3rdparty/quickjs/test262"}
+
+print("submodule status fixtures passed: initialized suffixes, optional update=none gitlink, and required/uninitialized/mismatched/conflicted rejection")

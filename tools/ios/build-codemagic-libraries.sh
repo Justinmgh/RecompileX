@@ -21,7 +21,9 @@ case "${IOS_BUILD_TARGET:-all}" in
     *) echo "IOS_BUILD_TARGET must be all or libSceAgcDriver" >&2; exit 2 ;;
 esac
 
+rm -f ios-build-manifest.json ios-build-summary.md
 git submodule update --init --recursive
+python3 tools/ios/verify-ios-build-provenance.py
 
 cache_root="$HOME/Library/Caches/recompilex/codemagic/ios-libs/arm64-xcode-26.6"
 mkdir -p "$cache_root"

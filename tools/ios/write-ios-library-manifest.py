@@ -7,7 +7,7 @@ import pathlib
 import subprocess
 import sys
 from macho_inspect import MachOError, inspect
-from submodule_status import parse_submodule_status
+from submodule_status import validate_checkout
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--mode", choices=("all", "libSceAgcDriver"), required=True)
@@ -26,16 +26,11 @@ else:
 if not libraries or any(not path.is_file() for path in libraries):
     sys.exit(f"library output missing for build mode {args.mode}: {library_dir}")
 
-commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.strip()
-tracked_changes = subprocess.run(["git", "diff-index", "--quiet", "HEAD", "--"], cwd=root)
-if tracked_changes.returncode != 0:
-    sys.exit("tracked source changes are present; refusing to attest a non-committed build")
 try:
-    submodules = parse_submodule_status(subprocess.run(["git", "submodule", "status", "--recursive"], cwd=root, check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.splitlines())
+    commit, submodules = validate_checkout(root)
 except ValueError as exc:
     sys.exit(str(exc))
 
-sdk_path = os.environ.get("IOS_SDK_PATH", "")
 target_arch = os.environ.get("IOS_TARGET_ARCH", "arm64")
 deployment = os.environ.get("IOS_DEPLOYMENT_TARGET", "18.0")
 target_triple = os.environ.get("IOS_TARGET_TRIPLE", f"arm64-apple-ios{deployment}")

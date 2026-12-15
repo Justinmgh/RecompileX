@@ -62,6 +62,16 @@ if len(sys.argv) > 1:
         cursor += size
     assert found_symtab
     stripped_result = inspect(stripped)[0]
-    assert stripped_result["exports"] and len(stripped_result["exports"]) > 1000
+    assert stripped_result["exports"] and len(stripped_result["exports"]) == len(real[0]["exports"])
     print(f"stripped real Mach-O export trie passed: {len(stripped_result['exports'])} exports")
+    fallback = bytearray(real_bytes)
+    cursor = 32
+    for _ in range(command_count):
+        command, size = struct.unpack_from("<II", fallback, cursor)
+        if command == 0x80000033:
+            struct.pack_into("<I", fallback, cursor + 12, 0)
+        cursor += size
+    fallback_result = inspect(fallback)[0]
+    assert fallback_result["exports"] and fallback_result["exports"] != real[0]["exports"]
+    print(f"symbol-table export fallback passed: {len(fallback_result['exports'])} exports")
 print("Mach-O inspection fixtures passed: metadata, malformed load commands, architecture and platform rejection")
