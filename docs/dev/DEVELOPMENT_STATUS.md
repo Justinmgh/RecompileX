@@ -1,6 +1,6 @@
 # RecompileX development status
 
-**2026-12-15 · First Codemagic RxProbe build succeeded (user-reported); ZIP artifact delivery validated locally · publication pending · no build started for this update**
+**2026-12-15 · First Codemagic RxProbe build succeeded (user-reported); ZIP artifact delivery published in `d0310bdbd4e3d22b3eba56e4b0e1e7f5b2174ea6` with `[skip ci]` · status finalized in this follow-up · no build started for this update**
 
 ## Current development objectives
 
@@ -280,6 +280,13 @@ no-trigger/no-publishing configuration. `bash -n` passed for the shared helper
 and build script, and `git diff --check` passed. The default convention checker
 reports the same ten pre-existing errors; `python3 tools/check_conventions.py
 --base origin/main` passes.
+
+The packaging implementation and shared status/task documentation were
+fast-forward published to `main` in
+`d0310bdbd4e3d22b3eba56e4b0e1e7f5b2174ea6` with `[skip ci]`. The GitHub API
+confirmed that commit as the `main` head and reported no push-triggered Actions
+runs. This status follow-up records the publication result; no remote build was
+started.
 
 ### Selectable macOS build runners
 
