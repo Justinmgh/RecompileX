@@ -54,6 +54,107 @@ checkpoints and cancellation on the physical iPhone before optimization.
 | GitHub security settings | The user reports selecting approval for all external contributors, read-only default workflow permissions, and disabling Actions from creating or approving pull requests. The Actions settings endpoint is unavailable to the connected GitHub API, so these choices were not independently verified. GitHub API metadata shows `main` has no branch protection and no repository ruleset. |
 | Provider scope | Codemagic is the primary alternative and remains manual only. It now has the full iOS libraries/player workflow and the targeted AGC library workflow. Bitrise is on hold; WarpBuild is discontinued. No remote build was started. |
 
+### Codex Linux environment setup and reset readiness
+
+The cloud environment Install script and Start skill were unset. A standalone,
+idempotent install script was prepared for the Codex Install script field and
+checked with `bash -n`; package installation was not run in this workspace.
+It targets Ubuntu 24.04 (noble) x86-64, using the distro's CMake 3.28.x,
+Ninja 1.11.x and LLVM/Clang 18.x packages. LLVM's major version is fixed for
+the existing Linux iOS conversion tools; distro security/package revisions may
+advance. It installs Python 3, Git/submodule tools, the native build toolchain,
+SDL's X11/Wayland and audio development headers, Vulkan loader/development
+packages, Mesa software Vulkan, and the Vulkan 1.4.335 validation layer from
+the signed LunarG apt repository. Project submodules remain pinned by Git;
+they are not replaced by system copies.
+
+The exact script supplied for the Install field is:
+
+```bash
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+if [[ "$(id -u)" -eq 0 ]]; then
+    SUDO=()
+else
+    command -v sudo >/dev/null || { echo 'sudo is required to install system packages' >&2; exit 1; }
+    SUDO=(sudo)
+fi
+
+source /etc/os-release
+if [[ "${ID:-}" != ubuntu || "${VERSION_ID:-}" != 24.04 || "${VERSION_CODENAME:-}" != noble ]]; then
+    echo "This dependency set is for Ubuntu 24.04 (noble); found ${PRETTY_NAME:-unknown}" >&2
+    exit 1
+fi
+if [[ "$(dpkg --print-architecture)" != amd64 ]]; then
+    echo 'This setup expects an amd64/x86-64 Codex Linux environment' >&2
+    exit 1
+fi
+
+export DEBIAN_FRONTEND=noninteractive
+"${SUDO[@]}" apt-get update
+"${SUDO[@]}" apt-get install -y --no-install-recommends \
+    ca-certificates curl gnupg git git-lfs \
+    build-essential binutils cmake ninja-build ccache pkg-config \
+    clang-18 lld-18 llvm-18 llvm-18-dev llvm-18-tools libclang-rt-18-dev \
+    python3 python3-dev python3-pip python3-venv python3-yaml \
+    zip unzip xz-utils file \
+    libx11-dev libxext-dev libxrandr-dev libxfixes-dev libxcursor-dev \
+    libxi-dev libxinerama-dev libxss-dev \
+    libwayland-dev libxkbcommon-dev libegl-dev libdecor-0-dev \
+    libasound2-dev libpulse-dev libpipewire-0.3-dev \
+    libudev-dev libdbus-1-dev libibus-1.0-dev libusb-1.0-0-dev \
+    libvulkan1 libvulkan-dev mesa-vulkan-drivers vulkan-tools
+
+keyring=/usr/share/keyrings/lunarg-vulkan.gpg
+source_file=/etc/apt/sources.list.d/lunarg-vulkan-1.4.335.list
+"${SUDO[@]}" install -d -m 0755 /usr/share/keyrings
+curl --fail --location --silent --show-error --retry 3 \
+    https://packages.lunarg.com/lunarg-signing-key-pub.asc |
+    gpg --dearmor --batch --yes | "${SUDO[@]}" tee "$keyring" >/dev/null
+"${SUDO[@]}" chmod 0644 "$keyring"
+printf '%s\n' \
+    'deb [arch=amd64 signed-by=/usr/share/keyrings/lunarg-vulkan.gpg] https://packages.lunarg.com/vulkan/1.4.335/noble stable main' |
+    "${SUDO[@]}" tee "$source_file" >/dev/null
+"${SUDO[@]}" apt-get update
+"${SUDO[@]}" apt-get install -y --no-install-recommends vulkan-validationlayers
+
+printf '\nInstalled tool versions:\n'
+cmake --version | head -n 1
+ninja --version
+clang-18 --version | head -n 1
+llvm-config-18 --version
+printf '\nVulkan summary, if a Vulkan device is available:\n'
+vulkaninfo --summary 2>/dev/null | sed -n '1,35p' || true
+```
+
+The additional package retrieval domain is `packages.lunarg.com`. Existing
+GitHub access covers source and submodule checkout; GitHub release downloads
+may redirect FFmpeg assets through `release-assets.githubusercontent.com`,
+which must also be allowed if it is not covered by the current GitHub rules.
+The existing development allowlist already includes the Cairo/Pixman and
+libyuv submodule hosts `gitlab.freedesktop.org` and
+`chromium.googlesource.com`. Ubuntu package-manager domains remain enabled.
+No PyPI packages are required by this base setup. The optional pinned run-report
+schema test dependencies can be installed after checkout from
+`tools/requirements-run-report.txt`, if those tests are needed.
+
+Reset-readiness audit: the active `/workspace/RecompileX-main` checkout was
+clean at `main`, revision `602ca87330f629735c7dca4c718bcd5866fc2cfb`, matching
+published `origin/main`. The separate local `work` commit
+`2cc094a7098c74c6b171b136854aa4bb58f5f092` is an ancestor of published main;
+GitHub's compare endpoint reported main 47 commits ahead and zero behind. The
+local-only `backup/local-main-9b895a1b8a` ref contains the targeted AGC
+implementation already published on main; its only remaining tree difference
+is a superseded status-file line. GitHub reports only `main` as a remote branch.
+There were no uncommitted source changes. Resetting is safe for source and the
+next AGC task, but removes local build trees, package caches, the virtual
+environment and generated synthetic probe outputs. Those outputs are not
+published and would need to be regenerated if wanted; they are not required
+for the targeted Codemagic build or device retest. No game files or credentials
+were uploaded, no remote build was started, and no GitHub settings were
+changed.
+
 ### GitHub Actions security audit
 
 The audit covered all 29 `.yml` workflow files. There are no `.yaml` workflows,
