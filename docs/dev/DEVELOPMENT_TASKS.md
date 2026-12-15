@@ -17,23 +17,41 @@ evidence or decision needed to continue in [Development status](DEVELOPMENT_STAT
 ## Current tasks
 
 - **P0 native player and Dreaming Sarah proof of concept.** Temporarily
-  deprioritize RxProbe device controls and on-device signature investigation.
-  Preserve their implementations, diagnostics and findings. Use the existing
-  native C++ reference backend, iOS player and recompilation pipeline to
-  produce the next testable Dreaming Sarah title. The guest-aware Apple
-  `va_list`/`vsnprintf` correction from commit `6790659f15` must be included
-  in the iOS libraries build. Keep game files local, preserve LiveContainer
-  compatibility and do not add game-specific workarounds. The next physical
-  device run is required to confirm the first rendered frame and playable
-  execution.
-- **RxProbe controls and signature investigation (deferred, preserve).** The
-  user reports that Codemagic built RxProbe, the ZIP downloaded and standalone
-  installation worked. LiveContainer showed a black screen. Standalone
-  generated a dylib offline, but `dlopen` returned `code signature invalid
-  (errno=1)` at slice 0, offset `0x8070`, size `0x200`. Keep the signature
-  audit, embedded control, scene lifecycle, persistent diagnostics and
-  two-instruction ARM64 diagnostic. Do not expand the diagnostic interpreter
-  into an execution backend or conventional emulator.
+  Dreaming Sarah reached AGC shader creation on iOS 27.3 through LiveContainer
+  after native ARM64 execution. Guest arena setup, direct mapping at
+  `0x7000000000` (length/alignment `0x10000`), save-data search, SAVEDATA00
+  mount/unmount and the guest-aware `vsnprintf` fix succeeded. The current
+  crash is an uncaught exception in `MapDriverMemory`: “the AGC driver memory
+  was not mapped at its fixed address,” on thread 13. Inspect the 2 MiB fixed
+  mapping at the Apple retargeted address, its flags/protection, arena and host
+  mapping conflicts, guest address translation and downstream CPU/shader/GPU
+  address use. Add diagnostics and focused tests, audit neighboring AGC fixed
+  address assumptions, then implement a general guest-memory correction.
+  Preserve input, audio, UIKit/SDL functionality and prior arena/va_list fixes.
+  Do not suppress the exception, fake a successful mapping or special-case a
+  title. The acceptance criterion is user-confirmed rendering and functional
+  input during native gameplay on the physical iPhone through LiveContainer.
+  Check whether the existing `Game.dylib` and libraries can be reused before
+  another build. Duplicate SDL Objective-C class warnings are a separate
+  outstanding investigation.
+- **Next P0 — fully on-device native recompilation.** Start only after the
+  user confirms Dreaming Sarah is playable. The intended offline flow is:
+  choose a local PS5 game, recompile x86-64 to native ARM64, link against
+  RecompileX libraries, export an unsigned IPA, import/sign through
+  LiveContainer, and play. No PC, remote compilation, game upload, JIT,
+  interpreter backend or conventional emulation. RxProbe phases A–D and the
+  compiler/player architecture below define the staged implementation.
+- **RxProbe and signing evidence (deprioritized, preserve).** Physical testing
+  through LiveContainer confirms the scene-based UI works, the bundled native
+  reference loads and returns 42, and on-device generation produces a native
+  ARM64 Mach-O whose expected random challenge and ad hoc CodeDirectory hashes
+  independently verify. Direct `dlopen` of that generated dylib fails with
+  `code signature invalid`, errno 1. Platform trust/signing enforcement is the
+  leading explanation, but Mach-O/signature defects are not fully excluded.
+  Prioritize unsigned IPA export and LiveContainer signing; do not spend
+  significant effort on runtime signing unless the IPA route fails. Preserve
+  all existing RxProbe diagnostics. The two-instruction interpreter remains
+  only an instruction-data diagnostic.
 - **Codemagic native builds.** Keep the two manual M2 workflows on trusted
   GitHub main. Preserve the original unsigned IPA and verified ZIP across
   providers. The ZIP resolves the reported Safari installation prompt. The
@@ -58,6 +76,25 @@ evidence or decision needed to continue in [Development status](DEVELOPMENT_STAT
   conventional emulation. Keep the two-instruction interpreter only as an
   independent diagnostic for checking generated ARM64 instruction data. Do not
   expand it into a general-purpose interpreter.
+- **On-device compiler roadmap.** Record and follow phases in strict priority
+  after Dreaming Sarah: (A) generate a random native ARM64 challenge, construct
+  a Mach-O and package it into a local unsigned IPA template, export/share it,
+  then verify generation/package/install/execution as distinct stages;
+  (B) import local `Game.dylib` and base RxPlayer IPA, validate them, insert
+  the dylib, and export an unsigned IPA using an in-process ZIP library;
+  (C) port native symbol resolution and linking from `tools/ios/convert_game.py`,
+  initially evaluate in-process LLVM LLD and LLVM APIs, PRX exports, dependency
+  order, runtime, install names/rpaths and SDK compatibility; compare outputs
+  with Linux reference results; (D) progressively port ELF/extraction, C++
+  relinker, Zydis, translator, image generator, Clang/LLVM ARM64 compilation,
+  LLD and IPA packaging into native reusable APIs. Replace Python, shell and
+  subprocess dependencies and evaluate a redistributable portable compilation
+  environment. Retain the Linux pipeline as reference. Keep RxPlayer a
+  lightweight separate game app and keep compiler tooling out of game IPAs.
+  Measure physical-device footprint, peak memory, storage, time, thermal/battery
+  impact, parallelism, incremental cache, checkpoints, cancellation and
+  LiveContainer behavior before optimizing. Clearly mark estimates versus
+  measured results. Do not let these phases distract from the current P0.
 - **GitHub Actions security hardening (preserve).** The audit of all workflow
   files is complete. Preserve full commit-SHA action pins, disabled checkout
   credential persistence, least-privilege permissions, trusted-base handling
