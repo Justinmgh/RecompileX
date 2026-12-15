@@ -36,10 +36,14 @@ evidence or decision needed to continue in [Development status](DEVELOPMENT_STAT
   diagnostics with the previous crash. Keep game files and device logs out of
   GitHub and provider uploads.
 - **Native recompilation architecture.** Retain C++ as the reference backend.
-  Continue comparing LLVM IR and direct ARM64 generation, and verify local
-  Mach-O generation, signing, loading and execution on iPhone when device access
-  is available. Evaluate a bounded interpreter over data as a separate offline
-  path. Keep interpreted results distinct from native execution.
+  Recompile guest code into native machine code. Prioritize LLVM IR
+  recompilation, direct ARM64 generation, and fully offline on-device Mach-O
+  generation, supported signing and loading, and LiveContainer compatibility.
+  Investigate native execution feasibility thoroughly before concluding that
+  platform restrictions prevent it. Do not pursue an interpreter backend or
+  conventional emulation. Keep the two-instruction interpreter only as an
+  independent diagnostic for checking generated ARM64 instruction data. Do not
+  expand it into a general-purpose interpreter.
 - **GitHub Actions security hardening (preserve).** The audit of all workflow
   files is complete. Preserve full commit-SHA action pins, disabled checkout
   credential persistence, least-privilege permissions, trusted-base handling

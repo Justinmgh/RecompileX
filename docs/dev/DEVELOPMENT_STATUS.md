@@ -7,7 +7,7 @@
 - Diagnose the reported offline load rejection and LiveContainer black screen with independent controls. LiveContainer support is required because standalone installs consume sideloading slots.
 
 - Rebuild the iOS libraries with the guest-aware formatting fix, then verify Dreaming Sarah on iPhone. The latest device run stops in guest vsnprintf.
-- Preserve the native C++ backend while investigating LLVM IR and direct ARM64 generation; prove local Mach-O generation, signing, loading and execution on iPhone.
+- Keep RecompileX a native recompilation project. Preserve C++ as the reference backend, compare LLVM IR and direct ARM64 generation, and pursue fully offline on-device Mach-O generation, supported signing and loading, and LiveContainer compatibility. Investigate native execution thoroughly before drawing conclusions about platform limits.
 - Keep GitHub as the source and management platform; preserve manual GitHub-hosted macOS runner choices and security improvements. Codemagic is the primary alternative build provider. Bitrise is on hold pending the user's support response; WarpBuild is discontinued for personal GitHub accounts.
 - Keep this document current for Codex and the Game Troubleshooting and Development ChatGPT project. Keep raw logs and investigation notes out of the repository.
 
@@ -209,15 +209,21 @@ Apple `codesign --verify --strict --verbose=4` checks on a Mac remain pending.
 For a signed reference compare `codesign -d --verbose=4` on both the app and
 its embedded framework, including team, flags and authority.
 
-Keep C++ as the reference backend. LLVM IR and direct ARM64 generation still
-need an authorized path to native execution. For fully offline operation,
-precompiled interpreter code can process locally translated guest instructions
-as data without generating executable pages. The two-instruction control
-only tests that separation. A broader interpreter would need checked guest
-memory, control flow, flags and ABI handling, with differential tests against
-C++ and device performance measurements. A signed ahead-of-time library is
-a useful native baseline but requires preparation before installation.
-No backend switch, extra entitlement or platform bypass was introduced.
+The user directed RecompileX to remain a native recompilation project. C++ is
+the reference backend. Continue evaluating LLVM IR recompilation and direct
+ARM64 machine-code generation, with the goal of fully offline on-device Mach-O
+generation and execution through supported signing and loading mechanisms.
+Investigate LiveContainer compatibility alongside standalone installation.
+The current signature rejection is unresolved, and the available evidence
+does not yet establish a platform restriction. Test native loading under the
+actual install methods and compare installed signature metadata before drawing
+conclusions.
+
+The two-instruction MOVZ/RET interpreter is an independent diagnostic control.
+It checks generated ARM64 instruction data when native loading fails. Keep its
+result labeled as interpreted. Do not expand it into a guest execution engine,
+select it as an offline backend, or pursue conventional emulation. Unicorn
+remains a host-side test tool for the synthetic native code samples.
 
 ### Provider retirement and replacement investigation
 
@@ -583,8 +589,9 @@ Codemagic is the primary third-party build provider and is configured for manual
   The names scan covers PS5 exports only. No guest exports were changed.
 - Release host CMake and CTest `probe_signature` passed. The 42 fixture
   matched the prior image byte for byte. Fourteen mutations were rejected.
-  Interpreter checks covered 0, 1, 42, 32767, 32768, 65535 and three invalid
-  samples. A separate ASan/UBSan harness rejected all 2,000 truncations and
+  The diagnostic MOVZ/RET check covered 0, 1, 42, 32767, 32768, 65535 and three
+  invalid samples. It only interprets two generated instructions as data. A
+  separate ASan/UBSan harness rejected all 2,000 truncations and
   bit flips. LeakSanitizer needed a rerun outside the ptrace sandbox.
   Relinker tests `macos_output` and `macos_code_signature` passed.
 - Reproduce with `cmake -S tools/ios/probe -B build-probe`,
@@ -729,8 +736,10 @@ LLD applied ad hoc signatures. All four images had 16 KiB-aligned segments and
 all nine SHA-256 code slots per image verified. Unicorn executed the ARM64
 function from each image. Each matched the native x86-64 sum and expected
 guest stack advance on 25 boundary pairs and 1,000 deterministic random pairs.
-This exercise used Linux cross-compilation and CPU emulation. Device trust,
-dyld loading, native execution and fully offline conversion remain unverified.
+This exercise used Linux cross-compilation and Unicorn as a host-side validation
+tool for synthetic native code. It did not introduce a product emulation path.
+Device trust, dyld loading, native execution and fully offline conversion remain
+unverified.
 
 ### Synthetic on-device experiment
 
