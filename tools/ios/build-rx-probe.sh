@@ -66,6 +66,10 @@ test -x "$app/RxProbe"
 test ! -e "$app/_CodeSignature"
 test ! -e "$app/embedded.mobileprovision"
 xcrun lipo "$app/RxProbe" -verify_arch arm64
+reference="$app/Frameworks/RxReference.framework/RxReference"
+xcrun lipo "$reference" -verify_arch arm64
+xcrun nm -gUj "$reference" | grep -Fx _rx_probe_reference
+/usr/libexec/PlistBuddy -c 'Print :UIApplicationSceneManifest' "$app/Info.plist"
 /usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist" | grep -Fx RxProbe
 
 package_dir=$(mktemp -d "${TMPDIR:-/tmp}/rxprobe-unsigned.XXXXXX")

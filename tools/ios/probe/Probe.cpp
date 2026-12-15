@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstring>
+#include <stdexcept>
 #include <string_view>
 
 namespace {
@@ -67,6 +68,15 @@ private:
     std::uint32_t count = 0;
 };
 
+}
+
+std::uint32_t InterpretProbe(std::span<const std::uint8_t> image) {
+    if (image.size() < Text + 8) throw std::runtime_error("Truncated probe instructions");
+    std::uint32_t words[2];
+    std::memcpy(words, image.data() + Text, sizeof(words));
+    if ((words[0] & 0xffe0001f) != 0x52800000 || words[1] != 0xd65f03c0)
+        throw std::runtime_error("Unsupported probe instructions");
+    return (words[0] >> 5) & 0xffff;
 }
 
 std::vector<std::uint8_t> BuildProbe(std::uint16_t challenge) {
