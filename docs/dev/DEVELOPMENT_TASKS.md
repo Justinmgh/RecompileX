@@ -14,6 +14,30 @@ Codex records progress by task title at each meaningful milestone and before
 pausing for user input. Include validation results, relevant commits and any
 evidence or decision needed to continue in [Development status](DEVELOPMENT_STATUS.md).
 
+## Persistent autonomous execution policy
+
+- A blocker affecting one task does not block the development session. Continue
+  independent, authorized and technically feasible implementation work.
+- Do not end a session after only diagnosing a problem, recovering repository
+  access, completing an investigation or preparing a plan.
+- Do not request repeated authorization for previously authorized
+  implementation, local testing, documentation or validated publication.
+- When one path is blocked, proceed with applicable work and return to it when
+  possible. Before ending, review outstanding tasks for additional authorized
+  work.
+- Pause only when remaining work genuinely requires user input, explicit tool
+  approval, physical-device testing, unavailable external resources or a
+  consequential architectural decision. Follow sandbox approvals and repository
+  security controls at all times.
+
+## Authorized Git recovery
+
+If standard Git transport fails at the managed proxy, use the sandbox's
+authorized elevated read-only fetch, requesting tool approval when prompted:
+`git fetch origin main`. Inspect HEAD, remotes, status and ancestry first; then
+fast-forward only if local work is an ancestor of fetched `origin/main`. Never
+reset or discard unique commits or edits to recover repository access.
+
 ## Current tasks
 
 - **P0 native player and Dreaming Sarah proof of concept.** Dreaming Sarah

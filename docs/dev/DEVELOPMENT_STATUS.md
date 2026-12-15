@@ -56,88 +56,58 @@ checkpoints and cancellation on the physical iPhone before optimization.
 
 ### Codex Linux environment setup and reset readiness
 
-The cloud environment Install script and Start skill were unset. A standalone,
-idempotent install script was prepared for the Codex Install script field and
-checked with `bash -n`; package installation was not run in this workspace.
-It targets Ubuntu 24.04 (noble) x86-64, using the distro's CMake 3.28.x,
-Ninja 1.11.x and LLVM/Clang 18.x packages. LLVM's major version is fixed for
-the existing Linux iOS conversion tools; distro security/package revisions may
-advance. It installs Python 3, Git/submodule tools, the native build toolchain,
-SDL's X11/Wayland and audio development headers, Vulkan loader/development
-packages, Mesa software Vulkan, and the Vulkan 1.4.335 validation layer from
-the signed LunarG apt repository. Project submodules remain pinned by Git;
-they are not replaced by system copies.
+The active managed environment is Debian GNU/Linux 13 (trixie), amd64, running
+as an unprivileged `agent` user. The previously documented Ubuntu 24.04
+installer was incompatible: its explicit OS guard exits before package
+installation. No Ubuntu repository was added. CMake, Ninja, Clang 18, LLVM 18,
+LLD 18 and Vulkan development tools are not on `PATH`. The environment's apt
+metadata initially had no package candidates; an authorized elevated
+`apt-get update` was attempted and failed with permission errors accessing
+`/etc/apt/apt.conf.d/80-applied-apt-retries` and `/var/lib/apt/lists/partial`.
+Thus native dependencies remain unavailable due to environment package
+privileges/metadata, not an implementation failure.
 
-The exact script supplied for the Install field is:
+`tools/install-debian13-deps.sh` is the corrected idempotent Debian setup.
+It uses only configured Debian repositories, checks Debian 13/amd64, installs
+the native/CMake/Ninja/Vulkan development packages, and requires the exact
+LLVM/Clang 18 package family. It fails clearly rather than silently substituting
+another LLVM major. The iOS conversion utility explicitly invokes `clang-18`,
+`clang++-18`, `llvm-objdump-18`, `llvm-nm-18` and `ld64.lld-18`; no evidence
+currently establishes that a different LLVM major is compatible, so one must
+not be assumed interchangeable. LLVM 18 availability from this machine's
+supported Debian repositories remains unverified because package index refresh
+was denied. Vulkan validation-layer version >=1.4.335 also remains unverified.
+Run the setup script from an authorized environment Install hook with package
+manager privileges after ensuring its configured Debian mirrors are available.
 
-```bash
-#!/usr/bin/env bash
-set -Eeuo pipefail
+The previous Ubuntu-only installer and its script are retained in the history
+of this status document, not recommended for Debian. Project submodules remain
+pinned by Git; system copies do not replace them.
 
-if [[ "$(id -u)" -eq 0 ]]; then
-    SUDO=()
-else
-    command -v sudo >/dev/null || { echo 'sudo is required to install system packages' >&2; exit 1; }
-    SUDO=(sudo)
-fi
+### Linux Mach-O and IPA utilities
 
-source /etc/os-release
-if [[ "${ID:-}" != ubuntu || "${VERSION_ID:-}" != 24.04 || "${VERSION_CODENAME:-}" != noble ]]; then
-    echo "This dependency set is for Ubuntu 24.04 (noble); found ${PRETTY_NAME:-unknown}" >&2
-    exit 1
-fi
-if [[ "$(dpkg --print-architecture)" != amd64 ]]; then
-    echo 'This setup expects an amd64/x86-64 Codex Linux environment' >&2
-    exit 1
-fi
+`tools/ios/macho_inspect.py` now parses 32/64-bit thin Mach-O and universal
+headers, validates load command and symbol-table bounds, and extracts CPU,
+iPhoneOS platform/build versions, install name, dylib dependencies and defined
+global symbols without Apple tools or LLVM. The legacy baseline generator and
+IPA replacement utility use this shared backend; provenance, deployment/SDK,
+ABI, hashes, archive integrity and unchanged-member checks remain in place.
+Actual test entry points are `python3 tools/ios/tests/test_macho_inspect.py`
+and `python3 tools/ios/tests/test_replace_ios_library_in_ipa.py`.
+Both entry points pass in this checkout. The parser fixtures cover valid
+metadata, malformed load-command bounds, wrong architecture and non-iOS
+platforms; integration fixtures cover legacy baseline creation, ZIP integrity,
+hash/provenance update, unchanged members and ABI mismatch rejection. The full
+repository convention checker also passes against `origin/main`.
 
-export DEBIAN_FRONTEND=noninteractive
-"${SUDO[@]}" apt-get update
-"${SUDO[@]}" apt-get install -y --no-install-recommends \
-    ca-certificates curl gnupg git git-lfs \
-    build-essential binutils cmake ninja-build ccache pkg-config \
-    clang-18 lld-18 llvm-18 llvm-18-dev llvm-18-tools libclang-rt-18-dev \
-    python3 python3-dev python3-pip python3-venv python3-yaml \
-    zip unzip xz-utils file \
-    libx11-dev libxext-dev libxrandr-dev libxfixes-dev libxcursor-dev \
-    libxi-dev libxinerama-dev libxss-dev \
-    libwayland-dev libxkbcommon-dev libegl-dev libdecor-0-dev \
-    libasound2-dev libpulse-dev libpipewire-0.3-dev \
-    libudev-dev libdbus-1-dev libibus-1.0-dev libusb-1.0-0-dev \
-    libvulkan1 libvulkan-dev mesa-vulkan-drivers vulkan-tools
+The Debian installer was syntax checked but could not be run to completion:
+the available execution identity is unprivileged, and even the authorized
+elevated `apt-get update` was denied access to apt configuration/list paths.
+It contains no Ubuntu apt source. It requires LLVM 18 packages and Vulkan
+validation-layer API 1.4.335 or newer, failing clearly if configured Debian
+mirrors cannot supply them. This environment therefore cannot run CMake/Vulkan
+or AGC native regressions yet; that does not block the passing Python utilities.
 
-keyring=/usr/share/keyrings/lunarg-vulkan.gpg
-source_file=/etc/apt/sources.list.d/lunarg-vulkan-1.4.335.list
-"${SUDO[@]}" install -d -m 0755 /usr/share/keyrings
-curl --fail --location --silent --show-error --retry 3 \
-    https://packages.lunarg.com/lunarg-signing-key-pub.asc |
-    gpg --dearmor --batch --yes | "${SUDO[@]}" tee "$keyring" >/dev/null
-"${SUDO[@]}" chmod 0644 "$keyring"
-printf '%s\n' \
-    'deb [arch=amd64 signed-by=/usr/share/keyrings/lunarg-vulkan.gpg] https://packages.lunarg.com/vulkan/1.4.335/noble stable main' |
-    "${SUDO[@]}" tee "$source_file" >/dev/null
-"${SUDO[@]}" apt-get update
-"${SUDO[@]}" apt-get install -y --no-install-recommends vulkan-validationlayers
-
-printf '\nInstalled tool versions:\n'
-cmake --version | head -n 1
-ninja --version
-clang-18 --version | head -n 1
-llvm-config-18 --version
-printf '\nVulkan summary, if a Vulkan device is available:\n'
-vulkaninfo --summary 2>/dev/null | sed -n '1,35p' || true
-```
-
-The additional package retrieval domain is `packages.lunarg.com`. Existing
-GitHub access covers source and submodule checkout; GitHub release downloads
-may redirect FFmpeg assets through `release-assets.githubusercontent.com`,
-which must also be allowed if it is not covered by the current GitHub rules.
-The existing development allowlist already includes the Cairo/Pixman and
-libyuv submodule hosts `gitlab.freedesktop.org` and
-`chromium.googlesource.com`. Ubuntu package-manager domains remain enabled.
-No PyPI packages are required by this base setup. The optional pinned run-report
-schema test dependencies can be installed after checkout from
-`tools/requirements-run-report.txt`, if those tests are needed.
 
 Reset-readiness audit: the active `/workspace/RecompileX-main` checkout was
 clean at `main`, revision `602ca87330f629735c7dca4c718bcd5866fc2cfb`, matching

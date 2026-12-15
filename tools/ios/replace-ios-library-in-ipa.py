@@ -7,8 +7,8 @@ import pathlib
 import re
 import subprocess
 import sys
-import tempfile
 import zipfile
+from macho_inspect import MachOError, inspect
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--ipa", type=pathlib.Path, required=True)
@@ -114,28 +114,19 @@ if base_manifest.get("source_commit") != target.get("source_commit"):
 
 metadata = []
 for label, binary in (("baseline", base_bytes), ("target", replacement_bytes)):
-    staged_file = tempfile.NamedTemporaryFile(prefix=f"recompilex-{label}-", suffix=".prx", delete=False)
-    staged = pathlib.Path(staged_file.name)
-    staged_file.write(binary)
-    staged_file.close()
     try:
-        archs = subprocess.run(["xcrun", "lipo", "-archs", str(staged)], check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.strip().split()
-        build_info = subprocess.run(["xcrun", "vtool", "-show-build", str(staged)], check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.strip()
-        minos_match = re.search(r"(?im)^\s*minos\s+([0-9]+(?:\.[0-9]+){1,2})\s*$", build_info)
-        sdk_match = re.search(r"(?im)^\s*sdk\s+([0-9]+(?:\.[0-9]+){1,2})\s*$", build_info)
-        if archs != ["arm64"] or not re.search(r"(?im)^\s*platform\s+IOS\s*$", build_info) or not minos_match or not sdk_match:
-            sys.exit(f"{label} PRX is not a verifiable arm64 iPhoneOS binary")
-        id_lines = subprocess.run(["xcrun", "otool", "-D", str(staged)], check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.strip().splitlines()
-        install_name = id_lines[1].strip() if len(id_lines) > 1 else ""
-        if not install_name:
-            sys.exit(f"{label} PRX has no Mach-O install name")
-        load_lines = subprocess.run(["xcrun", "otool", "-L", str(staged)], check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.strip().splitlines()[1:]
-        deps = sorted({match.group(1) for line in load_lines if (match := re.match(r"\s*(\S+)\s+\(compatibility version", line)) and match.group(1) != install_name})
-        symbol_lines = subprocess.run(["xcrun", "nm", "-gU", str(staged)], check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.strip().splitlines()
-        exports = sorted({line.split()[-1] for line in symbol_lines if line.split()})
-        metadata.append({"architecture": archs, "platform": "IOS", "minimum_os": minos_match.group(1), "sdk_version": sdk_match.group(1), "install_name": install_name, "dependencies": deps, "exports": exports})
-    finally:
-        staged.unlink(missing_ok=True)
+        slices = inspect(binary)
+    except MachOError as exc:
+        sys.exit(f"{label} PRX is not a valid Mach-O binary: {exc}")
+    if len(slices) != 1 or slices[0]["architecture"] != "arm64":
+        sys.exit(f"{label} PRX is not a single-architecture arm64 binary")
+    info = slices[0]
+    if info["platform"] != "IOS" or not info["minimum_os"] or not info["sdk_version"]:
+        sys.exit(f"{label} PRX is not a verifiable arm64 iPhoneOS binary")
+    if not info["install_name"]:
+        sys.exit(f"{label} PRX has no Mach-O install name")
+    info["architecture"] = [info["architecture"]]
+    metadata.append(info)
 for field in ("architecture", "platform", "minimum_os", "sdk_version", "install_name", "dependencies", "exports"):
     if metadata[0][field] != metadata[1][field]:
         sys.exit(f"replacement changes libSceAgcDriver {field}; refusing incompatible IPA replacement")
