@@ -6,6 +6,8 @@
 #include "Optimization/SrtWalker.hpp"
 #include <cstdint>
 #include <memory>
+#include <utility>
+#include <vector>
 
 namespace ShaderRecompiler {
 
@@ -62,6 +64,11 @@ class PreparedShaderInvocation {
 public:
     static std::optional<PreparedShaderInvocation> TryCreate(const RecompileRequest& request, const std::shared_ptr<const SourceHandle>& handle);
     static std::optional<PreparedShaderInvocation> TryCreate(const RecompileRequest& request, const std::shared_ptr<const SourceHandle>& handle, std::span<const std::uint64_t> key);
+    static std::optional<PreparedShaderInvocation> TryCreate(const RecompileRequest& request, const std::shared_ptr<const SourceHandle>& handle, std::span<const std::uint64_t> key, std::shared_ptr<const std::vector<std::uint32_t>> userDataOwner) {
+        auto invocation = TryCreate(request, handle, key);
+        if (invocation.has_value()) invocation->userDataOwner = std::move(userDataOwner);
+        return invocation;
+    }
     const RecompileRequest& Request() const { return request; }
     std::shared_ptr<const ResourceCapture> Capture(const SrtRuntime& runtime) const;
     std::shared_ptr<const RecompileResult> Materialize(const ResourceCapture& capture) const;
@@ -73,6 +80,7 @@ private:
     PreparedShaderInvocation(const RecompileRequest& request, const std::shared_ptr<const SourceHandle>& handle);
     RecompileRequest request;
     std::shared_ptr<const SourceHandle> handle;
+    std::shared_ptr<const std::vector<std::uint32_t>> userDataOwner;
 };
 [[nodiscard]] std::span<const std::uint32_t> GetPreparedCode(const SourceHandle& handle);
 [[nodiscard]] std::shared_ptr<const SourceHandle> PrepareShader(const RecompileRequest& request);

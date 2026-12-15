@@ -32,9 +32,16 @@ alignas(256) constexpr std::array<std::uint32_t, 32> Caller{
     0x34040082u, 0x7e0202ffu, 0x00000055u, 0xbeea03ffu, 0xe0040000u, 0xbeeb038fu, 0xf4080235u, 0xfa000000u, 0xbf8cc07fu, 0xf4240384u,
     0xfa000020u, 0xbf8cc07fu, 0xbf130e80u, 0xbf840006u, 0xf4240404u, 0xfa000028u, 0xbf8cc07fu, 0xbe8e210eu, 0xe0701000u, 0x80010102u,
     0xbf810000u, 0xbf9f0000u};
+alignas(256) constexpr auto UserDataCaller = [] {
+    auto code = Caller;
+    code[3] = 0xbf800000u;
+    code[4] = 0xbf800000u;
+    code[5] = 0xbf800000u;
+    return code;
+}();
 alignas(256) std::array<std::uint32_t, Threads> Output{};
 
-std::vector<std::uint32_t> Commands() {
+std::vector<std::uint32_t> Commands(bool userDataTable) {
     std::vector<std::uint32_t> words;
     const auto registers = [&](std::uint32_t first, std::span<const std::uint32_t> values) {
         words.push_back(0xc0007600u | (static_cast<std::uint32_t>(values.size()) << 16u));
@@ -43,22 +50,23 @@ std::vector<std::uint32_t> Commands() {
     };
     const std::array<std::uint32_t, 3> shape{Threads, 1, 1};
     registers(0x207, shape);
-    const auto address = reinterpret_cast<std::uintptr_t>(Caller.data());
+    const auto address = reinterpret_cast<std::uintptr_t>(userDataTable ? UserDataCaller.data() : Caller.data());
     const std::array<std::uint32_t, 2> program{static_cast<std::uint32_t>(address >> 8u), static_cast<std::uint32_t>(address >> 40u)};
     registers(0x20c, program);
     const std::array<std::uint32_t, 1> resource{8u << 1u};
     registers(0x213, resource);
     const auto output = reinterpret_cast<std::uintptr_t>(Output.data());
-    const std::array<std::uint32_t, 8> data{0u, 0u, 0u, 0u, static_cast<std::uint32_t>(output), static_cast<std::uint32_t>((output >> 32u) & 0xffffu),
+    constexpr std::uint64_t ps5FsTable = 0xfe0040000ull + GuestArena::GuestAddressOffset;
+    const std::array<std::uint32_t, 8> data{userDataTable ? static_cast<std::uint32_t>(ps5FsTable) : 0u, userDataTable ? static_cast<std::uint32_t>(ps5FsTable >> 32u) : 0u, 0u, 0u, static_cast<std::uint32_t>(output), static_cast<std::uint32_t>((output >> 32u) & 0xffffu),
         static_cast<std::uint32_t>(sizeof(Output)), 0x31016facu};
     registers(0x240, data);
     words.insert(words.end(), {0xc0031500u, 1, 1, 1, 0x41u});
     return words;
 }
 
-std::string Dispatch() {
+std::string Dispatch(bool userDataTable = false) {
     Output.fill(Untouched);
-    const auto words = Commands();
+    const auto words = Commands(userDataTable);
     Packet packet{const_cast<std::uint32_t*>(words.data()), static_cast<std::uint32_t>(words.size()), 0, {}};
     std::string failure;
     try {
@@ -159,6 +167,12 @@ int main() {
         Require(failure.empty(), "the dispatch failed: " + failure);
         for (std::uint32_t lane = 0; lane < Threads; ++lane) {
             Require(Output[lane] == Marker, "lane " + std::to_string(lane) + " is " + std::to_string(Output[lane]) + " after the call through the FS table, expected " + std::to_string(Marker));
+        }
+        const auto userDataFailure = Dispatch(true);
+        Require(userDataFailure.find("not statically resolvable") == std::string::npos, "the user-data FS table pointer did not link: " + userDataFailure);
+        Require(userDataFailure.empty(), "the dispatch through the user-data FS table pointer failed: " + userDataFailure);
+        for (std::uint32_t lane = 0; lane < Threads; ++lane) {
+            Require(Output[lane] == Marker, "lane " + std::to_string(lane) + " is " + std::to_string(Output[lane]) + " after the user-data table call, expected " + std::to_string(Marker));
         }
         AgcDriverShutdown_nid_postfix();
         std::puts("compute FS table call tests passed");

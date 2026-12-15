@@ -39,6 +39,12 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     tooling = provenance_repo / "tools/ios/build-codemagic-libraries.sh"
     tooling.parent.mkdir(parents=True)
     tooling.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    ownership_header = provenance_repo / "core/shader/recompiler/Optimization/include/Optimization/ResourceProgram.hpp"
+    ownership_header.parent.mkdir(parents=True)
+    ownership_header.write_text("prepared invocation owns relocated user data\n", encoding="utf-8")
+    static_buffer_test = provenance_repo / "core/libs/prx/libSceAgc/tests/StaticBuffer.cpp"
+    static_buffer_test.parent.mkdir(parents=True)
+    static_buffer_test.write_text("uses the runtime static table accessor\n", encoding="utf-8")
     (native / "Driver.cpp").write_text("target\n", encoding="utf-8")
     git("add", ".")
     git("commit", "-qm", "allowed build tooling and AGC change")
@@ -99,6 +105,26 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     rejected_baseline = subprocess.run([sys.executable, str(baseline_script), "--ipa", str(ipa_path), "--source-commit", baseline_commit, "--target-manifest", str(incompatible_source_path), "--output", str(incompatible_baseline), "--repository", str(provenance_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if rejected_baseline.returncode == 0 or incompatible_baseline.exists() or "outside the AGC" not in rejected_baseline.stderr:
         sys.exit("baseline generator accepted an unrelated native source change")
+    public_compiler_header = provenance_repo / "core/shader/recompiler/Recompiler.hpp"
+    public_compiler_header.parent.mkdir(parents=True, exist_ok=True)
+    public_compiler_header.write_text("incompatible public compiler API change\n", encoding="utf-8")
+    agc_production_source = provenance_repo / "core/libs/prx/libSceAgc/Misc/src/StaticBuffer.cpp"
+    agc_production_source.parent.mkdir(parents=True)
+    agc_production_source.write_text("incompatible libSceAgc production change\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-qm", "incompatible shared and adjacent library changes")
+    incompatible_shared_commit = git("rev-parse", "HEAD")
+    incompatible_shared_manifest = dict(target_manifest, source_commit=incompatible_shared_commit)
+    incompatible_shared_manifest_path = work / "incompatible-shared-manifest.json"
+    incompatible_shared_manifest_path.write_text(json.dumps(incompatible_shared_manifest), encoding="utf-8")
+    shared_output = work / "Dreaming-incompatible-shared.ipa"
+    rejected_shared = subprocess.run([sys.executable, str(script), "--ipa", str(ipa_path), "--target-manifest", str(incompatible_shared_manifest_path), "--replacement", str(replacement_path), "--output", str(shared_output), "--repository", str(provenance_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if rejected_shared.returncode == 0 or shared_output.exists() or "outside the AGC" not in rejected_shared.stderr:
+        sys.exit("replacement accepted a public shader compiler header or adjacent production-library change")
+    shared_baseline = work / "incompatible-shared-baseline.json"
+    rejected_shared_baseline = subprocess.run([sys.executable, str(baseline_script), "--ipa", str(ipa_path), "--source-commit", baseline_commit, "--target-manifest", str(incompatible_shared_manifest_path), "--output", str(shared_baseline), "--repository", str(provenance_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if rejected_shared_baseline.returncode == 0 or shared_baseline.exists() or "outside the AGC" not in rejected_shared_baseline.stderr:
+        sys.exit("baseline generator accepted a public shader compiler header or adjacent production-library change")
     git("checkout", "--orphan", "disconnected-history")
     git("rm", "-rf", ".")
     (provenance_repo / "README.md").write_text("unrelated history\n", encoding="utf-8")
@@ -124,4 +150,4 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     legacy_repack = subprocess.run([sys.executable, str(script), "--ipa", str(legacy_path), "--base-manifest", str(baseline_path), "--target-manifest", str(target_manifest_path), "--replacement", str(replacement_path), "--output", str(legacy_output), "--repository", str(provenance_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if legacy_repack.returncode != 0:
         sys.exit(f"legacy IPA fixture failed: {legacy_repack.stdout}\n{legacy_repack.stderr}")
-print("IPA replacement fixtures passed: ZIP integrity, exact PRX bytes, unchanged game/player/runtime/library members, embedded provenance update, ABI mismatch rejection and legacy baseline generation/repack")
+print("IPA replacement fixtures passed: compatible driver, static-linked invocation ownership and StaticBuffer test changes, ZIP integrity, exact PRX bytes, unchanged game/player/runtime/library members, embedded provenance update, ABI/source mismatch rejection and legacy baseline generation/repack")

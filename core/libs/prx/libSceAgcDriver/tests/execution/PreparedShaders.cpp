@@ -157,6 +157,18 @@ void Run(AgcDriver::VulkanDevice& device) {
     registeredRequest.shader.code = snapshot.code;
     registeredRequest.useCache = true;
     const auto invocation = AgcDriver::DriverDetail::InvocationFor(snapshot, 0, registeredRequest);
+    auto ownedWords = std::make_shared<std::vector<std::uint32_t>>(users.begin(), users.end());
+    auto ownedRequest = registeredRequest;
+    ownedRequest.context.userData = *ownedWords;
+    std::vector<std::uint64_t> ownedKey;
+    ShaderRecompiler::BuildPreparedShaderKey(ownedRequest, ownedKey);
+    std::weak_ptr<const std::vector<std::uint32_t>> retainedWords = ownedWords;
+    auto ownedInvocation = ShaderRecompiler::PreparedShaderInvocation::TryCreate(ownedRequest, handle, ownedKey, ownedWords);
+    Require(ownedInvocation.has_value(), "prepared invocation rejected a request with owned user data");
+    auto asyncInvocation = std::make_shared<const ShaderRecompiler::PreparedShaderInvocation>(*ownedInvocation);
+    ownedInvocation.reset();
+    ownedWords.reset();
+    Require(!retainedWords.expired() && asyncInvocation->Request().context.userData[0] == users[0], "copied asynchronous invocation did not retain its user data");
     ExpectFailure([&] { static_cast<void>(AgcDriver::DriverDetail::InvocationFor(snapshot, 0, request)); }, "does not refer to registered code");
     ExpectFailure([&] { static_cast<void>(AgcDriver::DriverDetail::InvocationFor(snapshot, 1, registeredRequest)); }, "outside the snapshot");
     registeredRequest.context.compute->numThreads[0] = 2;

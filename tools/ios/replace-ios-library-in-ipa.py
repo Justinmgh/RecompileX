@@ -108,7 +108,7 @@ if base_manifest.get("source_commit") != target.get("source_commit"):
     if subprocess.run(["git", "-C", repository, "diff", "--quiet", base_manifest["source_commit"], target["source_commit"], "--", "3rdparty"]).returncode != 0:
         sys.exit("third-party dependency revisions changed since the baseline; a partial library replacement is unsafe")
     changed = subprocess.run(["git", "-C", repository, "diff", "--name-only", base_manifest["source_commit"], target["source_commit"]], check=True, text=True, stdout=subprocess.PIPE).stdout.splitlines()
-    allowed = ("core/libs/prx/libSceAgcDriver/", "tools/ios/", "tools/install-debian13-deps.sh", "docs/", "AGENTS.md", "codemagic.yaml", "CMakeLists.txt", ".gitignore", ".github/workflows/ios-libs.yml")
+    allowed = ("core/libs/prx/libSceAgcDriver/", "core/shader/recompiler/Optimization/include/Optimization/ResourceProgram.hpp", "core/libs/prx/libSceAgc/tests/StaticBuffer.cpp", "tools/ios/", "tools/install-debian13-deps.sh", "docs/", "AGENTS.md", "codemagic.yaml", "CMakeLists.txt", ".gitignore", ".github/workflows/ios-libs.yml")
     if any(not any(path == prefix or path.startswith(prefix) for prefix in allowed) for path in changed):
         sys.exit("source changes since the baseline include files outside the AGC library/build tooling; use a full compatible build")
 

@@ -10,7 +10,7 @@
 - Once the user confirms playability, shift P0 to the staged fully offline on-device native recompilation roadmap recorded below. Preserve the C++ reference backend, Linux conversion pipeline and separate RxPlayer.
 - Preserve LiveContainer compatibility and the shared IPA/ZIP artifact path. No game files or device logs enter GitHub or provider artifacts.
 - Keep RecompileX a native recompilation project. Preserve C++ as the reference backend, compare LLVM IR and direct ARM64 generation, and pursue fully offline on-device Mach-O generation, supported signing and loading, and LiveContainer compatibility. Investigate native execution thoroughly before drawing conclusions about platform limits.
-- Keep GitHub as the source and management platform; preserve manual GitHub-hosted macOS runner choices and security improvements. Codemagic is the primary alternative build provider. Bitrise is on hold pending the user's support response; WarpBuild is discontinued for personal GitHub accounts.
+- Keep GitHub as the source and management platform; preserve manual GitHub-hosted macOS runner choices and security improvements. Codemagic remains the active manual provider. Bitrise is a promising long-term option after support confirmed ephemeral single-job VMs, repository scope and Xcode 26.6; its shared cache has no GitHub branch scoping. Do not integrate or activate it without separate instructions. WarpBuild is discontinued for personal GitHub accounts.
 - Keep this document current for Codex and the Game Troubleshooting and Development ChatGPT project. Keep raw logs and investigation notes out of the repository.
 
 ### Progress against the shared task list
@@ -36,12 +36,12 @@ checkpoints and cancellation on the physical iPhone before optimization.
 | Task | Progress |
 | --- | --- |
 | Retire hosted custom-build integration | Provider configuration, submission workflow, metadata-only root package manifest, ignore rules and provider-specific docs have been removed. Shared native build scripts and existing GitHub build workflows are preserved. |
-| Actions security | All 29 workflow files audited. Third-party action refs are pinned to full commit SHAs; checkout token persistence is disabled; both iOS manual build jobs are limited to `main`. Preserve these changes. Bitrise is on hold pending the user's support response. |
+| Actions security | All 29 workflow files audited. Third-party action refs are pinned to full commit SHAs; checkout token persistence is disabled; both iOS manual build jobs are limited to `main`. Preserve these changes. Bitrise support has confirmed ephemeral single-job VMs, repository scoping, Xcode 26.6 and a shared cache without branch scoping; no integration is authorized. |
 | Selectable GitHub-hosted macOS runners | Both manual workflows retain macos-15, macos-26, macos-15-intel and macos-26-intel; macos-15 remains the default. Actual macOS/Xcode jobs remain unverified. |
 | P0 ARM64 guest va_list formatting crash | Explicit guest formatting and scanning paths read the PS5 SysV argument record. Mixed register/stack tests pass locally. Rebuild the iOS libraries and retest on device. |
-| Dreaming Sarah native gameplay P0 | Device logs confirm savedata discovery/mount/unmount and entry into `sceAgcCreateShader`; the prior fixed-base map still conflicts with the arena's system-reserved interval. A runtime-relocated 2 MiB guest-arena allocation and shader/FS-table pointer rebasing are implemented locally. Rebuild only `libSceAgcDriver.prx`, then validate mapping, shader creation, rendering and input on the iPhone through LiveContainer. Reuse `Game.dylib` and other compatible IPA members. Duplicate SDL Objective-C class warnings are tracked separately. |
+| Dreaming Sarah native gameplay P0 | The previous targeted AGC artifact was installed and physically tested; the run confirmed save-data operations and entered `sceAgcCreateShader`, where the fixed-address conflict aborted. The runtime-relocated 2 MiB guest-arena implementation is a separate pending artifact. Rebuild only `libSceAgcDriver.prx`, then validate mapping, shader creation, rendering and input on the iPhone through LiveContainer. Reuse `Game.dylib` and other compatible IPA members. Duplicate SDL Objective-C class warnings are tracked separately. |
 | Native iOS player / build path | Codemagic retains the full manual fallback and separate manual AGC PRX-only workflow. Pre-build provenance validation now checks clean source, recursive pinned submodules (including committed `update = none` exclusions), target and SDK before host tools/compilation. Post-build manifest generation repeats provenance and verifies Mach-O metadata/hashes. |
-| Codemagic native builds | User reports successful RxProbe ZIP download and standalone installation. Two targeted AGC runs were user-started; no additional remote build was initiated in this session. |
+| Codemagic native builds | User reports successful RxProbe ZIP download and standalone installation. Three targeted AGC runs were user-started; the third produced the fully manifested PRX that was installed and physically tested. Its fixed-address failure is addressed by the separate pending relocation revision. No remote build was initiated in this session. |
 | RxProbe controls and LiveContainer (deprioritized) | User reports scene UI works through LiveContainer, bundled reference returns 42, and generated native dylib/hash diagnostics succeed. Generated dylib `dlopen` still fails with errno 1; unsigned IPA export is now the preferred next experiment. |
 
 ## Environment configuration and limitations
@@ -50,9 +50,9 @@ checkpoints and cancellation on the physical iPhone before optimization.
 | --- | --- |
 | Linux x86-64 | Debian 13 amd64; Git and Python 3.12 are available. CMake/Ninja/LLVM/Vulkan packages remain unavailable because elevated apt metadata refresh was denied by environment permissions. Python artifact/manifest tests run independently. |
 | macOS workflow builds | This workspace is Linux and has no Xcode or Apple SDK. Workflow parsing and synthetic setup checks do not verify hosted macOS builds. The first Codemagic RxProbe build success is user-reported; no new remote build was started for the native-player update. |
-| Provider documentation and account | Codemagic YAML, Xcode 26.6 image, M2 machine and pricing facts were checked against current official docs. The user reports that the personal account is connected to RecompileX and Test_Madeira-PATCHED. Bitrise is on hold; its prior security findings remain recorded below. |
+| Provider documentation and account | Codemagic YAML, Xcode 26.6 image, M2 machine and pricing facts were checked against current official docs. The user reports that the personal account is connected to RecompileX and Test_Madeira-PATCHED. Bitrise support confirmed single-job ephemeral VMs, destruction after each job, repository-scoped runners and Xcode 26.6; shared cache branch scoping is absent. It is promising but remains inactive. |
 | GitHub security settings | The user reports selecting approval for all external contributors, read-only default workflow permissions, and disabling Actions from creating or approving pull requests. The Actions settings endpoint is unavailable to the connected GitHub API, so these choices were not independently verified. GitHub API metadata shows `main` has no branch protection and no repository ruleset. |
-| Provider scope | Codemagic is the primary alternative and remains manual only. It now has the full iOS libraries/player workflow and the targeted AGC library workflow. Bitrise is on hold; WarpBuild is discontinued. No remote build was started. |
+| Provider scope | Codemagic is the current manual build provider with full iOS libraries/player and targeted AGC workflows. Bitrise is a promising future option but has no integration or active runner; its cache branch-scope limitation needs review. WarpBuild is discontinued. No remote build was started. |
 
 ### Codex Linux environment setup and reset readiness
 
@@ -228,7 +228,7 @@ and `release`. No `repository_dispatch` trigger was found.
 | Existing self-hosted runner | `build.yml` has a separate Linux `anyps5` runner job. It only runs for push or manual dispatch, never `pull_request`, and the `!github.event.repository.fork` condition disables it in this public fork. It is not the planned Bitrise macOS pool. |
 | iOS manual workflows | RxProbe and iOS libraries remain `workflow_dispatch` only, retain their GitHub-hosted runner options/defaults, artifacts and packaging. Both jobs now require `github.ref == 'refs/heads/main'`; an alternate selected ref cannot reach the runner. No Bitrise label is exposed. |
 | Permissions and concurrency | Default token permissions are read-only per the user report, but several maintenance jobs explicitly grant narrowly scoped write permissions for labeling/comments, Pages deployment, workflow dispatch or release publishing. Existing concurrency cancellation remains on PR validation/maintenance jobs; the two iOS build workflows have no cancellation group, so a later manual dispatch cannot supersede an active build. |
-| Bitrise eligibility and isolation | Official docs say personal-account pools register directly to one selected repository; personal accounts have no runner groups. The pool name supplies a label and custom labels can be added, but labels only route jobs. Documentation does not describe a personal-account workflow allowlist. App-auth jobs are provisioned on demand and shut down afterward, but the docs do not guarantee per-job isolation, disk sanitization, tenant separation or credential destruction. Treat those as unresolved. |
+| Bitrise eligibility and isolation | Earlier public documentation did not specify isolation/cleanup details. Bitrise support subsequently confirmed single-job ephemeral VMs, full VM destruction after each job, repository-scoped runners and Xcode 26.6. Support also confirmed its shared cache does not enforce GitHub branch scoping. Keep it inactive and account for the cache limitation in any future security review. |
 
 The repository is public and a personal fork. A repo-specific pool scopes the
 runner to this repository but does not let GitHub enforce a workflow allowlist.
@@ -858,7 +858,7 @@ mapping exception and does not establish a connection to those warnings.
 
 Available local checks: the relocation and user-data helper compiled with
 `g++ -std=c++20 -Wall -Wextra -Werror` and passed compile-time and runtime
-boundary assertions; the modified `GuestContext` declaration passed a
+boundary assertions; the `PreparedShaderInvocation` owner overload passed a
 standalone syntax check; `StaticBuffer.cpp` passed `g++ -fsyntax-only` for its
 Apple conditional path; `git diff --check`, `tools/debt_fold.py --check` and
 `tools/check_conventions.py` passed. A syntax-only check of
@@ -872,6 +872,112 @@ proxy denied its connection (`socket: operation not permitted`). No remote
 build was started. A Codemagic targeted PRX build and physical LiveContainer
 retest must confirm that the new allocation reaches shader creation,
 rendering and functional input.
+
+### Targeted replacement ABI and ownership review
+
+The earlier targeted AGC artifact was installed and physically tested. That
+completed run confirmed save-data discovery/mount/unmount and entry into
+`sceAgcCreateShader`, then exposed the fixed `0xee0000000` mapping failure on
+thread 13. The relocation implementation in `a66e62380b4ba66709e53cb3f2030d9b77757b44`
+is a distinct pending build; it has not been installed or physically validated.
+
+`shader_recompiler_agc_driver` is a CMake `STATIC` target. CMake links it
+`PRIVATE` into `libSceAgcDriver`, which is the target PRX. `GuestContext` is
+consumed by the statically linked recompiler and AGC driver implementation; it
+does not cross the `libSceAgcDriver` shared-library boundary. To keep its
+layout unchanged anyway, the `userDataOwner` field was removed from
+`Recompiler.hpp`. Ownership now lives in the private state of
+`PreparedShaderInvocation`, declared in
+`Optimization/include/Optimization/ResourceProgram.hpp`. The invocation keeps
+the relocated vector alive with its request span through cached artifact reuse
+and copies used for asynchronous work. The draw-prebuild path also retains its
+`OwnedRecompileRequest` for the full worker lifetime. The relocated register
+words are a private snapshot; guest-owned register storage is not modified.
+
+The source allowlist in both IPA utilities admits exactly two additional
+paths: the static shader-recompiler header that participates in building the
+target PRX, and `core/libs/prx/libSceAgc/tests/StaticBuffer.cpp`, which is a
+test-only executable source and does not enter `libSceAgc.prx`. No general
+shader-recompiler or `libSceAgc` production path was added. The end-to-end
+fixture accepts those exact source changes and rejects changes to the public
+`Recompiler.hpp` or `libSceAgc` production implementation. Existing Mach-O
+architecture/platform, exports, dependencies, install-name, hash and archive
+checks remain in force. Comparing the current tree with the supplied IPA
+revision `abb1ee929055b745966af8a4d634b5a0ea01b092` finds 26 changed paths, no
+third-party submodule changes, and zero paths outside the targeted allowlist.
+
+The AGC table-call fixture now exercises both a literal FS-table address and a
+PS5 FS-table address supplied through user data, which exercises CPU-side
+callee linking and invocation-side pointer ownership after relocation. The
+prepared-shader regression verifies that a copied invocation retains the
+user-data owner after the caller releases it. The replacement, Mach-O and
+submodule Python regression entry points, `tools/check_conventions.py`,
+`tools/debt_fold.py --check` and `git diff --check` pass. The added C++ GPU
+tests could not be compiled or run here: CMake, Ninja, Clang and Vulkan headers
+are absent. The manifest-generation end-to-end test also requires a real AGC
+PRX; no PRX or artifact archive is mounted in this workspace. The required
+GitHub overlap lookup remains blocked by the sandbox proxy at port 8080.
+
+### WSL Dreaming Sarah replacement commands
+
+The user supplied the WSL paths and the original IPA's full-library source
+revision `abb1ee929055b745966af8a4d634b5a0ea01b092`. That commit exists in the
+repository history. This workspace does not mount `/mnt/c/Games/converted`, so
+the following commands are recorded for the user's WSL checkout. They preserve
+the original IPA and verify the PRX against the *new artifact's own manifest*;
+they do not use a hash from the previous build.
+
+```bash
+cd "$HOME/RecompileX"
+CONVERTED=/mnt/c/Games/converted
+IPA="$CONVERTED/PPSA02929.ipa"
+ARTIFACT="$CONVERTED/RecompileX_AGC_relocation_artifacts.zip"
+MANIFEST="$CONVERTED/agc-relocation-manifest.json"
+PRX="$CONVERTED/libSceAgcDriver-relocation.prx"
+
+unzip -t "$ARTIFACT"
+unzip -p "$ARTIFACT" ios-build-manifest.json > "$MANIFEST"
+unzip -p "$ARTIFACT" build-ios-agc-targeted/core/libs/libs/libSceAgcDriver.prx > "$PRX"
+python3 - "$MANIFEST" "$PRX" <<'PY'
+import hashlib
+import json
+import pathlib
+import sys
+
+manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+entry = [item for item in manifest["libraries"] if item["name"] == "libSceAgcDriver.prx"]
+if len(entry) != 1:
+    raise SystemExit("target manifest must contain exactly one libSceAgcDriver.prx")
+actual = hashlib.sha256(pathlib.Path(sys.argv[2]).read_bytes()).hexdigest()
+if actual != entry[0]["sha256"]:
+    raise SystemExit("extracted PRX hash does not match this artifact's manifest")
+print(f"Verified {entry[0]['name']}: sha256={actual}")
+PY
+
+TARGET_SHORT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_commit"][:12])' "$MANIFEST")
+BASELINE="$CONVERTED/PPSA02929-agc-baseline-${TARGET_SHORT}.json"
+OUTPUT="$CONVERTED/PPSA02929-agc-relocated-${TARGET_SHORT}.ipa"
+test -f "$IPA"
+test ! -e "$OUTPUT"
+python3 tools/ios/create-ipa-library-baseline.py \
+  --ipa "$IPA" \
+  --source-commit abb1ee929055b745966af8a4d634b5a0ea01b092 \
+  --target-manifest "$MANIFEST" \
+  --output "$BASELINE"
+python3 tools/ios/replace-ios-library-in-ipa.py \
+  --ipa "$IPA" \
+  --base-manifest "$BASELINE" \
+  --target-manifest "$MANIFEST" \
+  --replacement "$PRX" \
+  --output "$OUTPUT"
+bash tools/ios/package-unsigned-ipa.sh "$OUTPUT"
+```
+
+The source revision comes from the user's supplied build record; the baseline
+utility still verifies ancestry and unchanged recursive submodules. The
+replacement is a new path, leaving `PPSA02929.ipa` untouched. Verify the
+packaged output in LiveContainer and retain only the updated PRX plus its
+manifest record; `Game.dylib` and every unrelated IPA member remain unchanged.
 
 ### Targeted AGC library build and IPA replacement
 
@@ -1022,7 +1128,7 @@ Keep GitHub as the source of truth and preserve existing GitHub-hosted workflows
 
 Keep the existing unsigned IPA package and artifact upload steps. Build tools run natively for the selected host architecture, while CMake and Xcode target iOS ARM64 at deployment target 18.0. Do not assume a provider image includes Homebrew, CMake, Ninja or the other tools expected by the build scripts.
 
-Codemagic is the primary third-party build provider and is configured for manual M2 builds. Bitrise Build Hub remains on hold pending the user's support response; do not continue its implementation. WarpBuild does not support personal accounts and is discontinued.
+Codemagic is the current third-party build provider and is configured for manual M2 builds. Bitrise support findings make it a promising future option, but no pool or workflow integration is authorized. WarpBuild does not support personal accounts and is discontinued.
 
 ## Local validation and test results
 
@@ -1051,7 +1157,7 @@ Codemagic is the primary third-party build provider and is configured for manual
 
 ### GitHub Actions security audit and provider priority
 
-- The previously completed Bitrise audit found that personal GitHub accounts use a repository-specific pool without runner groups, so labels do not restrict eligible workflows. Documentation did not verify per-job isolation, disk cleanup or credential destruction. The implementation investigation is now on hold while the user awaits Bitrise support; do not activate a pool.
+- The earlier Bitrise documentation audit left per-job isolation and teardown unresolved. Support has since confirmed single-job ephemeral VMs, full VM destruction, repository-scoped runners and Xcode 26.6. Its shared cache does not enforce GitHub branch scoping. The user considers Bitrise promising, but it remains inactive pending separate instructions; do not activate a pool.
 - WarpBuild is discontinued because the user reports it does not support personal GitHub accounts. Codemagic is now the primary alternative build provider. The user reports that the personal account is connected to RecompileX and Test_Madeira-PATCHED.
 - The workflow audit found four privileged `pull_request_target` maintenance workflows, two `workflow_run` workflows, eight `pull_request` workflows, and no `issue_comment`, reusable workflow or repository-dispatch trigger. The privileged workflows operate on trusted base code/API data; the progress commenter publishes an identity-checked untrusted Markdown artifact without executing it. See the audit findings above for the full inventory and residual risks.
 - All workflow action refs are pinned to full commit SHAs; all `actions/checkout` steps disable credential persistence. iOS library and RxProbe jobs remain manual, retain existing GitHub-hosted runner inputs/defaults and artifacts, and now require the selected ref to be `main`. No Bitrise label is exposed. No app source code changed.
@@ -1238,10 +1344,10 @@ still exits 1 with the same ten findings against upstream.
    checks C, C++, Objective-C, Objective-C++ target triples plus UIKit before
    compilation. A macOS/Xcode run must still verify the real SDK and compile
    commands end to end.
-2. The user must initiate the targeted Codemagic AGC library workflow and
-   provide its PRX/manifest plus the existing Dreaming Sarah IPA and its
-   producing Codemagic revision for actual artifact compatibility/repackaging.
-   The workspace contains no title IPA, Game.dylib or prior PRX to compare.
+2. The relocation PRX and its own manifest remain pending a user-started
+   targeted Codemagic build. The workspace contains no title IPA, Game.dylib or
+   PRX artifact; the supplied WSL workflow records the original IPA and its
+   producing revision for local PRX-only replacement.
 3. The latest physical-device run reached the old fixed-address mapping and
    aborted before shader creation completed. Rebuild the locally implemented
    runtime-relocated `libSceAgcDriver.prx`, then verify mapping, shader creation,
@@ -1261,11 +1367,15 @@ still exits 1 with the same ten findings against upstream.
 8. The hosted macOS runner choices have not been exercised by actual Xcode
    builds. The runner dropdown still defaults to macos-15; user-started
    workflow_dispatch runs are required for end-to-end verification.
-9. The user confirmed the RxProbe ZIP worked on iPhone. Both Codemagic full
-    and targeted iOS workflows remain unverified until a user-started run; no
-    build was dispatched here.
-10. Bitrise Build Hub remains on hold pending the provider support response.
-   Preserve the previous security audit and do not implement or activate a pool.
+9. The user confirmed the RxProbe ZIP worked on iPhone. Three targeted AGC
+    builds were user-started; the third produced a complete manifest and was
+    physically tested, exposing the fixed-address conflict. The relocation
+    artifact remains pending. The full Codemagic iOS libraries/player workflow
+    has not been tested from this workspace. No build was dispatched here.
+10. Bitrise support confirmed single-job ephemeral VMs, full VM destruction,
+    repository-scoped runners, Xcode 26.6 and a shared cache without GitHub
+    branch scoping. It is promising but inactive; do not implement or activate
+    a pool without separate instructions.
    WarpBuild remains discontinued for personal GitHub accounts.
 
 ## Pending user decisions and authorizations
@@ -1288,10 +1398,10 @@ still exits 1 with the same ten findings against upstream.
 - Only the user may initiate remote builds. For this P0, test the repacked
   Dreaming Sarah IPA through LiveContainer; compare standalone only after
   native player evidence is collected. Keep raw logs and private paths local.
-- Bitrise remains on hold until the user supplies its support response and
-  further instructions. The earlier audit still records the GitHub settings,
-  workflow protection and isolation questions that would need review before a
-  future Bitrise implementation; do not resume that work now.
+- Bitrise support findings are recorded above. A future proposal still needs
+  review of GitHub workflow protection, app scope and the cache branch-scoping
+  limitation. Do not resume integration or activate a pool without separate
+  instructions.
 - No `CODEOWNERS` file currently exists. Add required review ownership for
   workflow changes along with the `main` protection/ruleset in GitHub settings;
   the Actions settings API was unavailable for independent confirmation.

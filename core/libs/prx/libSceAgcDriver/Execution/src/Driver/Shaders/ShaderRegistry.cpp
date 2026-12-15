@@ -1860,6 +1860,7 @@ ShaderRecompiler::PreparedShaderInvocation InvocationFor(const ShaderSnapshot& s
     if (shared == nullptr || shared->code.empty()) tail.code = LinkGraphicsUserDataTail(request, snapshot);
     const auto& linked = shared != nullptr && tail.code.empty() ? *shared : tail;
     auto source = request;
+    std::shared_ptr<const std::vector<std::uint32_t>> userDataOwner;
 #ifdef __APPLE__
     if (link != nullptr && link->sites != nullptr) {
         std::vector<std::uint32_t> pointerRegisters;
@@ -1874,7 +1875,7 @@ ShaderRecompiler::PreparedShaderInvocation InvocationFor(const ShaderSnapshot& s
             auto userData = std::make_shared<std::vector<std::uint32_t>>(DriverDetail::RetargetPs5DriverUserData(source.context.userData,
                 source.context.userDataBaseRegister, pointerRegisters, descriptorRegisters, driverMemoryBase));
             if (!std::ranges::equal(*userData, source.context.userData)) {
-                source.context.userDataOwner = userData;
+                userDataOwner = userData;
                 source.context.userData = *userData;
             }
         }
@@ -1912,7 +1913,7 @@ ShaderRecompiler::PreparedShaderInvocation InvocationFor(const ShaderSnapshot& s
         if (entry.codeOffset != codeOffset) continue;
         invocationRequest.shader.code = ShaderRecompiler::GetPreparedCode(*entry.handle);
         if (!linked.code.empty() && !std::ranges::equal(invocationRequest.shader.code, linked.code)) continue;
-        if (auto invocation = ShaderRecompiler::PreparedShaderInvocation::TryCreate(invocationRequest, entry.handle, key)) {
+        if (auto invocation = ShaderRecompiler::PreparedShaderInvocation::TryCreate(invocationRequest, entry.handle, key, userDataOwner)) {
             NoteMatchedEntry(entry, preparedAtUse);
             return std::move(*invocation);
         }
@@ -1923,11 +1924,11 @@ ShaderRecompiler::PreparedShaderInvocation InvocationFor(const ShaderSnapshot& s
     std::shared_ptr<const ShaderRecompiler::SourceHandle> handle = PrepareAtUse(snapshot, codeOffset, source, key, deferPreparation);
     invocationRequest = source;
     invocationRequest.shader.code = ShaderRecompiler::GetPreparedCode(*handle);
-    auto invocation = ShaderRecompiler::PreparedShaderInvocation::TryCreate(invocationRequest, handle, key);
+    auto invocation = ShaderRecompiler::PreparedShaderInvocation::TryCreate(invocationRequest, handle, key, userDataOwner);
     if (!invocation.has_value()) {
         handle = PrepareShaderWithDiagnostics(source);
         invocationRequest.shader.code = ShaderRecompiler::GetPreparedCode(*handle);
-        invocation = ShaderRecompiler::PreparedShaderInvocation::TryCreate(invocationRequest, handle, key);
+        invocation = ShaderRecompiler::PreparedShaderInvocation::TryCreate(invocationRequest, handle, key, userDataOwner);
     }
     if (!invocation.has_value()) throw std::runtime_error("AGC driver: an artifact prepared at use does not match its invocation");
     lock.lock();

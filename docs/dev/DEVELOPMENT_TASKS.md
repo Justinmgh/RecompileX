@@ -58,25 +58,30 @@ reset or discard unique commits or edits to recover repository access.
   instructions and copied user-data registers to the runtime allocation. The
   prepared invocation owns copied user data, so guest register storage is not
   modified and relocated spans remain valid. This preserves guest/host pointer
-  identity and avoids replacing any occupied mapping. Regression assertions
-  cover the previously reserved base, alignment, full-range accessibility,
-  runtime and boundary translation, user-data pointer bounds and consistency,
-  FS-table consistency and shader table execution. Production changes are
-  confined to `libSceAgcDriver`; the
-  targeted workflow can rebuild only `libSceAgcDriver.prx`. Reuse the existing
+  identity and avoids replacing any occupied mapping. The earlier targeted
+  artifact was installed and physically tested; its diagnostics exposed the
+  fixed-address conflict before shader creation completed. The relocation
+  implementation is a separate pending artifact. Regression assertions cover
+  the reserved base, alignment, full-range accessibility, runtime and boundary
+  translation, user-data pointer bounds and consistency, FS-table consistency,
+  and literal plus user-data-sourced shader table dispatch. Production changes
+  are confined to `libSceAgcDriver`; the targeted workflow can rebuild only
+  `libSceAgcDriver.prx`. Reuse the existing
   `Game.dylib` and other compatible IPA members. Local CMake/Vulkan execution
   and physical validation are pending; user-started Codemagic output and a
   LiveContainer retest are required before marking the fix complete. Preserve
   input, audio, UIKit/SDL functionality and earlier memory fixes. Duplicate
   SDL Objective-C class warnings remain a separate investigation.
-- **Targeted AGC artifact (complete).** The third user-started Codemagic build
+- **Previous targeted AGC artifact (complete; physical test recorded).** The
+  third user-started Codemagic build
   compiled, linked and NID-patched one library with zero failed steps. Its
   archive manifest records source `6a5cb512ce5c9c6ff5042d4c125a688fe92a6132`,
   all 52 recursive submodule revisions and the arm64 iPhoneOS 18.0 / SDK 26.5
-  target. The PRX hash and manifest were independently verified. No further
-  build or historical artifact recovery is needed. Continue with local legacy
-  IPA baseline creation and PRX-only replacement after verifying the source
-  revision that produced the existing IPA.
+  target. The PRX hash and manifest were independently verified. This artifact
+  was installed and physically tested; it confirmed the driver reached shader
+  creation before the fixed-address conflict. The relocation implementation
+  at `a66e62380b4ba66709e53cb3f2030d9b77757b44` is a separate pending build.
+  Do not repeat historical artifact recovery or start a provider build here.
 - **Linux Mach-O inspector hardening (complete).** Validate platform identifiers, load
   command conflicts, export trie and symbol handling, CPU/file types, universal
   bounds and version normalization against malformed fixtures and the local
@@ -106,9 +111,11 @@ reset or discard unique commits or edits to recover repository access.
   libraries workflow now builds the player as well, publishes both player
   artifacts and uses the shared MoltenVK/package helpers. Actual Codemagic
   execution remains user initiated.
-- **iOS libraries and Dreaming Sarah.** First manually run Codemagic's
-  **RecompileX AGC iOS library** workflow at current `main`. It configures a
-  fresh iOS build tree and builds only `libSceAgcDriver.prx` plus CMake-declared
+- **iOS libraries and Dreaming Sarah.** The next artifact must be built from
+  the reviewed relocation implementation. The user starts Codemagic's
+  **RecompileX AGC iOS library** workflow manually; do not dispatch it from
+  this session. It configures a fresh iOS build tree and builds only
+  `libSceAgcDriver.prx` plus CMake-declared
   dependencies. It skips the unrelated FFmpeg build only in this explicitly
   guarded AGC-only mode; it still rebuilds host tools and the generated AGC
   shader compiler. It does not build/package the player or the other 413 PRXs.
@@ -125,6 +132,14 @@ reset or discard unique commits or edits to recover repository access.
   iPhoneOS SDK and reject Mac Catalyst/simulator targets. Install through the
   chosen LiveContainer path and record first-frame, guest-start and playability
   results. Keep game files and device logs out of GitHub and provider uploads.
+- **WSL local IPA replacement.** The user's WSL checkout is `$HOME/RecompileX`;
+  the original unsigned IPA is `/mnt/c/Games/converted/PPSA02929.ipa`. Preserve
+  that IPA and write the replacement to a separate filename. Its supplied
+  full-library source revision is
+  `abb1ee929055b745966af8a4d634b5a0ea01b092`. Extract the next relocation
+  artifact's own manifest and PRX, verify their hash from that manifest, create
+  the baseline from the supplied source revision, and use the same target
+  manifest for replacement. Do not reuse the earlier PRX hash or manifest.
 - **Native recompilation architecture.** Retain C++ as the reference backend.
   Recompile guest code into native machine code. Prioritize LLVM IR
   recompilation, direct ARM64 generation, and fully offline on-device Mach-O
@@ -161,10 +176,13 @@ reset or discard unique commits or edits to recover repository access.
 - **Selectable GitHub-hosted macOS runners (complete).** Keep the existing
   GitHub-hosted runner options and defaults. Their actual Xcode builds remain
   unverified until the user initiates a GitHub Actions workflow.
-- **Bitrise Build Hub (on hold).** Wait for the user's pending Bitrise support
-  response. Do not continue integration, configure a machine pool or add
-  workflow options until the user provides new instructions. Preserve the
-  completed GitHub Actions security improvements.
+- **Bitrise Build Hub (promising, inactive).** Bitrise support confirmed
+  single-job ephemeral VMs, full VM destruction after each job,
+  repository-scoped runners and Xcode 26.6. Its shared cache does not enforce
+  GitHub branch scoping. The user considers Bitrise a promising long-term
+  provider. Record the risk for future review, but do not activate a pool,
+  integrate workflows or change runner settings without separate instructions.
+  Preserve the completed GitHub Actions security improvements.
 - **WarpBuild (discontinued).** The user confirmed it does not support personal
   GitHub accounts. Do not resume this integration investigation unless asked.
 - **Unrelated outstanding device work.** The initial guest arena allocation
