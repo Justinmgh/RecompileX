@@ -858,35 +858,43 @@ still exits 1 with the same ten findings against upstream.
 
 ## Known issues and outstanding tasks
 
-1. Start a user-authorized Codemagic **RecompileX iOS libraries** build from
+1. The prior build failed because Clang targeted `arm64-apple-ios18.0-macabi`
+   while CMake used `CMAKE_SYSTEM_NAME=iOS` without explicitly setting
+   `CMAKE_OSX_SYSROOT`. The main CMake build now receives the absolute
+   `xcrun --sdk iphoneos --show-sdk-path` result. FFmpeg's vcpkg triplet also
+   receives this path. A new preflight rejects non-iPhoneOS SDK paths and
+   checks C, C++, Objective-C, Objective-C++ target triples plus UIKit before
+   compilation. A macOS/Xcode run must still verify the real SDK and compile
+   commands end to end.
+2. Start a user-authorized Codemagic **RecompileX iOS libraries** build from
    the published `main` revision. Confirm its artifact includes the guest-aware
    formatting correction, all required PRX libraries, `librx_runtime.dylib`,
    `RxPlayer-unsigned.ipa` and `RxPlayer-unsigned.zip`.
-2. Convert Dreaming Sarah locally with `tools/ios/convert_game.py`, install the
+3. Convert Dreaming Sarah locally with `tools/ios/convert_game.py`, install the
    resulting title IPA through the supported signing/LiveContainer path, and
    record guest startup, first rendered frame and playable execution. This
    physical-device test is the immediate blocker.
-3. During the retest, capture the guest arena startup lines, first direct
+4. During the retest, capture the guest arena startup lines, first direct
    mapping result and any exhaustion line from the device console. Compare host
    limits, reservations, returned bytes, retained bounds, effective alignment,
    hint, free bytes and largest aligned gap; check how far guest execution
    proceeds.
-4. RxProbe bundled/generated controls, signature metadata and scene
+5. RxProbe bundled/generated controls, signature metadata and scene
    presentation remain deferred. Retest them in LiveContainer and standalone
    only after the native player milestone, recording the last stage before any
    failure.
-5. The three earlier tooling failures and ten convention errors remain
+6. The three earlier tooling failures and ten convention errors remain
    separate. No unrelated cleanup or GPU changes were made.
-6. The Release bridge test crashes were investigated independently. All ten
+7. The Release bridge test crashes were investigated independently. All ten
    Release recompiler tests now pass; the two bridge tests passed three
    consecutive reruns. They are not implicated by the player crash.
-7. The hosted macOS runner choices have not been exercised by actual Xcode
+8. The hosted macOS runner choices have not been exercised by actual Xcode
    builds. The runner dropdown still defaults to macos-15; user-started
    workflow_dispatch runs are required for end-to-end verification.
-8. The user confirmed the RxProbe ZIP worked on iPhone. The updated Codemagic
+9. The user confirmed the RxProbe ZIP worked on iPhone. The updated Codemagic
    libraries/player workflow remains unverified until the next user-started
    run; no build was dispatched here.
-9. Bitrise Build Hub remains on hold pending the provider support response.
+10. Bitrise Build Hub remains on hold pending the provider support response.
    Preserve the previous security audit and do not implement or activate a pool.
    WarpBuild remains discontinued for personal GitHub accounts.
 

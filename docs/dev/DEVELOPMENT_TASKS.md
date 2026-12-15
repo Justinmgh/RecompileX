@@ -42,11 +42,13 @@ evidence or decision needed to continue in [Development status](DEVELOPMENT_STAT
   execution remains user initiated.
 - **iOS libraries and Dreaming Sarah.** Build the full libraries, runtime and
   player from the trusted main revision. Confirm the `6790659f15` formatting
-  fix is in the checkout, then use `tools/ios/convert_game.py` locally to
-  produce the Dreaming Sarah title IPA. Install through the user's chosen
-  signing/LiveContainer path and record first-frame, guest-start and
-  playability results. Keep game files and device logs out of GitHub and
-  provider uploads.
+  fix is in the checkout. Force the native iPhoneOS SDK and reject Mac
+  Catalyst/simulator targets for the main CMake build and FFmpeg/vcpkg. Run
+  fail-fast SDK, target-triple and UIKit checks before compilation. Then use
+  `tools/ios/convert_game.py` locally to produce the Dreaming Sarah title IPA.
+  Install through the user's chosen signing/LiveContainer path and record
+  first-frame, guest-start and playability results. Keep game files and device
+  logs out of GitHub and provider uploads.
 - **Native recompilation architecture.** Retain C++ as the reference backend.
   Recompile guest code into native machine code. Prioritize LLVM IR
   recompilation, direct ARM64 generation, and fully offline on-device Mach-O

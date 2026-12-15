@@ -4,6 +4,9 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 bash tools/ios/verify-codemagic-build-context.sh
+bash tools/ios/verify-ios-sdk.sh
+export IOS_SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+export IOS_TARGET_TRIPLE="arm64-apple-ios${IOS_DEPLOYMENT_TARGET:-18.0}"
 
 jobs=${IOS_BUILD_JOBS:-3}
 if ! [[ "$jobs" =~ ^[1-9][0-9]*$ ]]; then
@@ -33,7 +36,7 @@ xcode_info=$(xcodebuild -version)
 ios_sdk=$(xcrun --sdk iphoneos --show-sdk-version)
 cmake_version=$(cmake --version | sed -n '1p')
 ffmpeg_inputs=$(shasum -a 256 3rdparty/ffmpeg-core/ffmpeg.patch tools/ios/build-ffmpeg.sh tools/ios/triplets/arm64-ios-release.cmake 3rdparty/ffmpeg-core/scripts/package.py | shasum -a 256 | awk '{ print $1 }')
-ffmpeg_key=$(printf '%s\n' "$ffmpeg_commit" "$ffmpeg_inputs" "$xcode_info" "$ios_sdk" "$clang_version" "$cmake_version" arm64 | shasum -a 256 | awk '{ print $1 }')
+ffmpeg_key=$(printf '%s\n' "$ffmpeg_commit" "$ffmpeg_inputs" "$xcode_info" "$ios_sdk" "$IOS_SDK_PATH" "$IOS_TARGET_TRIPLE" "$clang_version" "$cmake_version" arm64 | shasum -a 256 | awk '{ print $1 }')
 ffmpeg_marker="$ffmpeg_dir/.codemagic-cache-key"
 
 if [ ! -f "$ffmpeg_marker" ] || [ "$(cat "$ffmpeg_marker")" != "$ffmpeg_key" ] || [ ! -f "$ffmpeg_dir/include/libavcodec/avcodec.h" ] || [ ! -f "$ffmpeg_dir/lib/libavcodec.a" ]; then
@@ -44,6 +47,7 @@ fi
 
 cmake -S . -B build-ios -G Ninja \
     -DCMAKE_SYSTEM_NAME=iOS \
+    -DCMAKE_OSX_SYSROOT="$IOS_SDK_PATH" \
     -DCMAKE_OSX_ARCHITECTURES="$IOS_TARGET_ARCH" \
     -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
     -DCMAKE_BUILD_TYPE=Release \

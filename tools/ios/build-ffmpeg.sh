@@ -7,6 +7,14 @@ if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
 fi
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
+if [ -z "${IOS_SDK_PATH:-}" ]; then
+    IOS_SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+fi
+export IOS_SDK_PATH
+case "$IOS_SDK_PATH" in
+    */iPhoneOS*.sdk) ;;
+    *) echo "FFmpeg requires an iPhoneOS SDK, got: $IOS_SDK_PATH" >&2; exit 1 ;;
+esac
 out=$(mkdir -p "$1" && cd "$1" && pwd)
 work=$(mkdir -p "${2:-$out-work}" && cd "${2:-$out-work}" && pwd)
 core="$root/3rdparty/ffmpeg-core"

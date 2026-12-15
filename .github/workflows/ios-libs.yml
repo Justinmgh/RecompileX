@@ -59,12 +59,21 @@ jobs:
           RUNNER_LABEL: ${{ inputs.runner }}
         run: bash tools/ios/prepare-hosted-runner.sh "$RUNNER_LABEL"
 
+      - name: Verify native iPhoneOS SDK and compiler targets
+        run: |
+          set -euo pipefail
+          bash tools/ios/verify-ios-sdk.sh
+          IOS_SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+          IOS_TARGET_TRIPLE="arm64-apple-ios${IOS_DEPLOYMENT_TARGET}"
+          printf 'IOS_SDK_PATH=%s\n' "$IOS_SDK_PATH" >> "$GITHUB_ENV"
+          printf 'IOS_TARGET_TRIPLE=%s\n' "$IOS_TARGET_TRIPLE" >> "$GITHUB_ENV"
+
       - id: keys
         name: Key the caches on the toolchain and dependencies
         run: |
           set -euo pipefail
           dependencies=$(git submodule status --recursive | shasum -a 256 | awk '{ print $1 }')
-          ffmpeg_inputs=$(shasum -a 256 3rdparty/ffmpeg-core/ffmpeg.patch tools/ios/build-ffmpeg.sh tools/ios/triplets/arm64-ios-release.cmake 3rdparty/ffmpeg-core/scripts/package.py | shasum -a 256 | awk '{ print $1 }')
+          ffmpeg_inputs=$(shasum -a 256 3rdparty/ffmpeg-core/ffmpeg.patch tools/ios/build-ffmpeg.sh tools/ios/triplets/arm64-ios-release.cmake 3rdparty/ffmpeg-core/scripts/package.py tools/ios/verify-ios-sdk.sh | shasum -a 256 | awk '{ print $1 }')
           printf 'dependencies=%s\n' "$dependencies" >> "$GITHUB_OUTPUT"
           printf 'ffmpeg=%s-%s\n' "$(git -C 3rdparty/ffmpeg-core rev-parse HEAD)" "$ffmpeg_inputs" >> "$GITHUB_OUTPUT"
 
@@ -92,6 +101,7 @@ jobs:
           set -o pipefail
           cmake -S . -B build-ios -G Ninja \
             -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_SYSROOT="$IOS_SDK_PATH" \
             -DCMAKE_OSX_ARCHITECTURES="$IOS_TARGET_ARCH" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
             -DCMAKE_BUILD_TYPE=Release \
