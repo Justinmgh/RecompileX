@@ -695,7 +695,7 @@ Synthetic local replacement tests passed for ZIP integrity, exact replacement
 bytes, unchanged game/player/runtime/library entries, embedded provenance
 updates, and rejection of dependency changes. These tests use fixture Mach-O
 tool output; they do not validate actual Xcode-produced PRXs. Python syntax
-checks passed. A macOS target build and real IPA comparison remain pending.
+checks passed. A macOS target build and real IPA comparison remain pending. The targeted workflow, manifest tools and IPA replacement utilities were fast-forward published as `1fa8ab6f115490467d95480d54724271ef57e594` (`feat(ios): add targeted AGC rebuild workflow [skip ci]`). GitHub reported no Actions runs for the push; no remote build was started.
 
 ### P0 ARM64 va_list formatting crash
 
