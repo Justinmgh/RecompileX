@@ -594,6 +594,54 @@ player-side AGC code and does not invalidate generated game code or PRX ABI,
 reuse the existing game dylib and library artifact to reduce device cycles and
 Codemagic minutes. Record the exact revisions and compatibility evidence.
 
+### AGC fixed guest mapping correction
+
+The first failure was caused by bypassing the guest arena. On Apple,
+`MapDriverMemory()` passed `0xee0000000` to plain `mmap` as a nonbinding hint.
+The guest arena has already reserved its available address range with
+inaccessible placeholders. If the hint lands on one of those reservations,
+Darwin can return a different address; the code then unmapped that result and
+threw. The AGC guest contract still requires its 2 MiB PS5 driver range at the
+retargeted exact address, so accepting the alternate result would corrupt
+address semantics.
+
+The Apple path now claims the exact fixed guest range through
+`GuestArenaAllocateFromHint_nid_postfix` and commits it using the existing
+`GuestArenaCommit_nid_postfix` path. That path checks arena ownership and maps
+over the reserved placeholder with the existing fixed guest mapping semantics.
+If the exact address is occupied, the code releases the candidate and reports
+the requested and candidate addresses instead of claiming success. Diagnostics
+include requested address, byte count, alignment, read/write protection, arena
+bounds, host-region overlap, actual address and system error where available.
+The Linux and Windows paths are unchanged.
+
+The existing `ComputeFsTableCalls` regression now checks that the full 2 MiB
+driver range is accessible at the required guest address before examining the
+FS table and executing its shader call. This tests the fixed-address memory
+contract in the existing AGC integration test. Local execution is unavailable
+in this workspace: the existing build directory is only a standalone recompiler
+build, and CMake/Ninja plus Vulkan test dependencies are absent. The source and
+test changes pass `git diff --check`; an Apple build/device run remains required
+to validate the Darwin placeholder replacement path.
+
+The remaining address consumers were audited: `RetargetPs5DriverMemory` is
+used by shader table-call pointer rewriting and refusal of unsupported
+table-call splitting; both preserve the same fixed retargeted range. No other
+AGC constants in the checked source independently assume this range. The FS
+table pointer returned by the entry point and its shader-visible table, routine
+table and routine all remain offsets within the 2 MiB allocation. This supports
+using the guest arena's exact address and protection machinery without changing
+shader or GPU address translation.
+
+The correction changes only `libSceAgcDriver` memory mapping and diagnostics;
+it does not change the generated game image, guest ABI, bridge layout or other
+PRX interfaces. The existing Dreaming Sarah `Game.dylib` can therefore be
+reused with updated `libSceAgcDriver.prx`; the unchanged library/runtime/player
+artifacts can be retained if packaging is done from the original bundle with
+only the updated PRX replaced. No game recompilation is needed. The next device
+test must capture the new mapping diagnostics and verify shader creation,
+rendering and input before the current P0 is complete.
+
 ### P0 ARM64 va_list formatting crash
 
 The crash stack reaches the explicit guest `vsnprintf_nid_postfix` API. The

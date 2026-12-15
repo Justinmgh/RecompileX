@@ -90,9 +90,34 @@ void MapDriverMemory() {
     mapped = reinterpret_cast<void*>(DriverMemoryAddress);
     GuestArena::GuestArenaCommit_nid_postfix(mapped, DriverMemoryBytes, PAGE_READWRITE, DriverMemoryBytes);
 #elif defined(__APPLE__)
-    mapped = mmap(reinterpret_cast<void*>(DriverMemoryAddress), DriverMemoryBytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (mapped == MAP_FAILED) throw std::system_error(errno, std::generic_category(), "map the AGC driver memory");
-    if (reinterpret_cast<std::uint64_t>(mapped) != DriverMemoryAddress) munmap(mapped, DriverMemoryBytes);
+    std::uintptr_t arenaBase = 0;
+    std::size_t arenaBytes = 0;
+    GuestArena::GuestArenaRange_nid_postfix(&arenaBase, &arenaBytes);
+    std::fprintf(stderr, "[gpu] AGC driver mapping request=0x%llx bytes=0x%zx alignment=0x%zx protection=rw flags=guest-arena-fixed arena=0x%llx+0x%zx overlapHost=%d\n",
+        static_cast<unsigned long long>(DriverMemoryAddress), DriverMemoryBytes,
+        DriverMemoryBytes,
+        static_cast<unsigned long long>(arenaBase), arenaBytes,
+        GuestArena::GuestArenaOverlapsHostRegion_nid_no_patch(DriverMemoryAddress, DriverMemoryBytes) ? 1 : 0);
+    mapped = GuestArena::GuestArenaAllocateFromHint_nid_postfix(DriverMemoryAddress, DriverMemoryBytes, DriverMemoryBytes);
+    if (reinterpret_cast<std::uintptr_t>(mapped) != DriverMemoryAddress) {
+        GuestArena::GuestArenaRelease_nid_postfix(mapped, DriverMemoryBytes);
+        std::fprintf(stderr, "[gpu] AGC driver mapping unavailable: requested=0x%llx candidate=0x%llx bytes=0x%zx arena=0x%llx+0x%zx\n",
+            static_cast<unsigned long long>(DriverMemoryAddress), reinterpret_cast<unsigned long long>(mapped), DriverMemoryBytes,
+            static_cast<unsigned long long>(arenaBase), arenaBytes);
+        throw std::runtime_error("the AGC driver memory fixed guest address is occupied");
+    }
+    try {
+        GuestArena::GuestArenaCommit_nid_postfix(mapped, DriverMemoryBytes, 0x04, DriverMemoryBytes);
+    } catch (const std::system_error& error) {
+        std::fprintf(stderr, "[gpu] AGC driver mapping failed: requested=0x%llx actual=0x%llx bytes=0x%zx errno=%d message=%s\n",
+            static_cast<unsigned long long>(DriverMemoryAddress), reinterpret_cast<unsigned long long>(mapped), DriverMemoryBytes,
+            error.code().value(), error.what());
+        GuestArena::GuestArenaRelease_nid_postfix(mapped, DriverMemoryBytes);
+        throw;
+    } catch (...) {
+        GuestArena::GuestArenaRelease_nid_postfix(mapped, DriverMemoryBytes);
+        throw;
+    }
 #else
     mapped = mmap(reinterpret_cast<void*>(DriverMemoryAddress), DriverMemoryBytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if (mapped == MAP_FAILED) throw std::system_error(errno, std::generic_category(), "map the AGC driver memory");

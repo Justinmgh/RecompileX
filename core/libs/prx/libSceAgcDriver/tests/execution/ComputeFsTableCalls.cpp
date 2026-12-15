@@ -78,6 +78,7 @@ std::string Dispatch() {
 
 void CheckTable() {
     AgcDriverWaitIdle_nid_postfix();
+    Require(AgcDriver::GuestMemory::Accessible(reinterpret_cast<const void*>(DriverMemory), DriverMemoryBytes), "the full AGC driver memory is not mapped at its required guest address");
     Require(AgcDriver::GuestMemory::Accessible(reinterpret_cast<const void*>(FsTable), 0x60u), "the FS table at 0xfe0040000 is not mapped");
     std::array<std::uint64_t, 12> slots{};
     std::memcpy(slots.data(), reinterpret_cast<const void*>(FsTable), sizeof(slots));

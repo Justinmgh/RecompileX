@@ -16,8 +16,8 @@ evidence or decision needed to continue in [Development status](DEVELOPMENT_STAT
 
 ## Current tasks
 
-- **P0 native player and Dreaming Sarah proof of concept.** Temporarily
-  Dreaming Sarah reached AGC shader creation on iOS 27.3 through LiveContainer
+- **P0 native player and Dreaming Sarah proof of concept.** Dreaming Sarah
+  reached AGC shader creation on iOS 27.3 through LiveContainer
   after native ARM64 execution. Guest arena setup, direct mapping at
   `0x7000000000` (length/alignment `0x10000`), save-data search, SAVEDATA00
   mount/unmount and the guest-aware `vsnprintf` fix succeeded. The current
@@ -25,8 +25,12 @@ evidence or decision needed to continue in [Development status](DEVELOPMENT_STAT
   was not mapped at its fixed address,” on thread 13. Inspect the 2 MiB fixed
   mapping at the Apple retargeted address, its flags/protection, arena and host
   mapping conflicts, guest address translation and downstream CPU/shader/GPU
-  address use. Add diagnostics and focused tests, audit neighboring AGC fixed
-  address assumptions, then implement a general guest-memory correction.
+  address use. The Apple mapping now claims the exact location through
+  `GuestArena` and commits it over the arena's inaccessible reservation, with
+  requested/candidate address, range, protection, alignment and error
+  diagnostics. The AGC FS-table regression now verifies the full fixed region
+  is accessible. Continue auditing neighboring fixed-address assumptions and
+  validate the Apple mapping on device before calling the correction complete.
   Preserve input, audio, UIKit/SDL functionality and prior arena/va_list fixes.
   Do not suppress the exception, fake a successful mapping or special-case a
   title. The acceptance criterion is user-confirmed rendering and functional
