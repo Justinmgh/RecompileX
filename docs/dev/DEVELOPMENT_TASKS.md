@@ -58,30 +58,47 @@ reset or discard unique commits or edits to recover repository access.
   instructions and copied user-data registers to the runtime allocation. The
   prepared invocation owns copied user data, so guest register storage is not
   modified and relocated spans remain valid. This preserves guest/host pointer
-  identity and avoids replacing any occupied mapping. The earlier targeted
+  identity and avoids replacing any occupied mapping. The third targeted
   artifact was installed and physically tested; its diagnostics exposed the
-  fixed-address conflict before shader creation completed. The relocation
-  implementation is a separate pending artifact. Regression assertions cover
+  fixed-address conflict before shader creation completed. The fourth targeted
+  build from `1665abf6010f38176fbd21bbae5ad5d65d267c79` completed and its
+  archive, manifest and PRX hash were independently verified. Local replacement
+  tooling now accepts only its two additive relocation-helper NIDs while
+  requiring every baseline export to remain present. Physical validation of
+  this fourth artifact is pending. Regression assertions cover
   the reserved base, alignment, full-range accessibility, runtime and boundary
   translation, user-data pointer bounds and consistency, FS-table consistency,
   and literal plus user-data-sourced shader table dispatch. Production changes
   are confined to `libSceAgcDriver`; the targeted workflow can rebuild only
   `libSceAgcDriver.prx`. Reuse the existing
   `Game.dylib` and other compatible IPA members. Local CMake/Vulkan execution
-  and physical validation are pending; user-started Codemagic output and a
-  LiveContainer retest are required before marking the fix complete. Preserve
+  and physical validation are pending. The fourth user-started Codemagic build
+  has completed; install its repackaged PRX through LiveContainer before
+  marking the fix complete. Preserve
   input, audio, UIKit/SDL functionality and earlier memory fixes. Duplicate
   SDL Objective-C class warnings remain a separate investigation.
-- **Previous targeted AGC artifact (complete; physical test recorded).** The
+- **Third targeted AGC artifact (complete; physical test recorded).** The
   third user-started Codemagic build
   compiled, linked and NID-patched one library with zero failed steps. Its
   archive manifest records source `6a5cb512ce5c9c6ff5042d4c125a688fe92a6132`,
   all 52 recursive submodule revisions and the arm64 iPhoneOS 18.0 / SDK 26.5
   target. The PRX hash and manifest were independently verified. This artifact
   was installed and physically tested; it confirmed the driver reached shader
-  creation before the fixed-address conflict. The relocation implementation
-  at `a66e62380b4ba66709e53cb3f2030d9b77757b44` is a separate pending build.
-  Do not repeat historical artifact recovery or start a provider build here.
+  creation before the fixed-address conflict. Do not repeat historical
+  artifact recovery or start a provider build here.
+- **Fourth targeted AGC artifact (built; replacement tooling updated).** The
+  user-started Codemagic build at
+  `1665abf6010f38176fbd21bbae5ad5d65d267c79` completed successfully. Its
+  verified PRX has 7,289 exports and 21 dependencies. Against the third PRX,
+  it adds `_9M1E1rWbprA`
+  (`AgcDriver::DriverDetail::RetargetPs5DriverMemory(unsigned long long)`) and
+  `_B5UaduP2azc` (`AgcDriver::DriverDetail::DriverMemoryBase()`), removes no
+  exports, and retains the same architecture, platform, deployment target,
+  SDK, install name and dependency list. Replacement allows only these two
+  additional NIDs and rejects any removed, renamed or other added export. The
+  original IPA is not mounted in this workspace; the WSL diagnostic below
+  compares its actual exports before replacement. Preserve the completed
+  artifact and do not initiate another provider build.
 - **Linux Mach-O inspector hardening (complete).** Validate platform identifiers, load
   command conflicts, export trie and symbol handling, CPU/file types, universal
   bounds and version normalization against malformed fixtures and the local
@@ -111,10 +128,10 @@ reset or discard unique commits or edits to recover repository access.
   libraries workflow now builds the player as well, publishes both player
   artifacts and uses the shared MoltenVK/package helpers. Actual Codemagic
   execution remains user initiated.
-- **iOS libraries and Dreaming Sarah.** The next artifact must be built from
-  the reviewed relocation implementation. The user starts Codemagic's
-  **RecompileX AGC iOS library** workflow manually; do not dispatch it from
-  this session. It configures a fresh iOS build tree and builds only
+- **iOS libraries and Dreaming Sarah.** The fourth targeted artifact is
+  already built from the reviewed relocation implementation. Do not dispatch
+  another build from this session. It configures a fresh iOS build tree and
+  builds only
   `libSceAgcDriver.prx` plus CMake-declared
   dependencies. It skips the unrelated FFmpeg build only in this explicitly
   guarded AGC-only mode; it still rebuilds host tools and the generated AGC
@@ -123,7 +140,8 @@ reset or discard unique commits or edits to recover repository access.
   existing Dreaming Sarah IPA, then use
   `tools/ios/replace-ios-library-in-ipa.py` to replace the AGC PRX. The tool
   requires matching source/submodule provenance, arm64 iPhoneOS/deployment,
-  exports, dependencies and install name; it checks ZIP integrity and preserves
+  dependencies and install name; every baseline export must remain and only
+  the two relocation-helper NIDs above are allowed as additions. It checks ZIP integrity and preserves
   `Game.dylib`, player, runtime and all other IPA members byte-for-byte. A
   historical IPA with no embedded build manifest needs its source revision
   from the producing Codemagic build record. If this provenance or ABI check
@@ -136,10 +154,11 @@ reset or discard unique commits or edits to recover repository access.
   the original unsigned IPA is `/mnt/c/Games/converted/PPSA02929.ipa`. Preserve
   that IPA and write the replacement to a separate filename. Its supplied
   full-library source revision is
-  `abb1ee929055b745966af8a4d634b5a0ea01b092`. Extract the next relocation
-  artifact's own manifest and PRX, verify their hash from that manifest, create
-  the baseline from the supplied source revision, and use the same target
-  manifest for replacement. Do not reuse the earlier PRX hash or manifest.
+  `abb1ee929055b745966af8a4d634b5a0ea01b092`. Extract the fourth artifact's own
+  manifest and PRX, verify their hash from that manifest, compare actual IPA
+  and artifact exports, create the baseline from the supplied source revision,
+  and use the same target manifest for replacement. Do not reuse an earlier
+  PRX hash or manifest.
 - **Native recompilation architecture.** Retain C++ as the reference backend.
   Recompile guest code into native machine code. Prioritize LLVM IR
   recompilation, direct ARM64 generation, and fully offline on-device Mach-O

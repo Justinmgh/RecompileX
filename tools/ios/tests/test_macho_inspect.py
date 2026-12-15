@@ -6,21 +6,23 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from macho_inspect import MachOError, _PLATFORMS, _trie_exports, inspect
 
 
-def fixture(platform=2, cpu=0x0100000c, corrupt=False, duplicate_platform=False, dependency="@rpath/libc.prx", install="@rpath/test.dylib", symbol="_test"):
-    strings = b"\0" + install.encode() + b"\0@rpath/libc.prx\0" + symbol.encode() + b"\0"
-    sym = strings.index(symbol.encode())
+def fixture(platform=2, cpu=0x0100000c, corrupt=False, duplicate_platform=False, dependency="@rpath/libc.prx", install="@rpath/test.dylib", symbol="_test", symbols=None, minimum=(18 << 16), sdk=((26 << 16) | (6 << 8))):
+    names = [symbol] if symbols is None else list(symbols)
+    strings = b"\0" + install.encode() + b"\0@rpath/libc.prx\0" + b"\0".join(name.encode() for name in names) + b"\0"
+    symbol_offsets = [strings.index(name.encode()) for name in names]
     def dylib(cmd, value):
         encoded = value.encode() + b"\0"
         size = (24 + len(encoded) + 3) & ~3
         return struct.pack("<IIIIII", cmd, size, 24, 0, 0, 0) + encoded + b"\0" * (size - 24 - len(encoded))
-    commands = [struct.pack("<IIIIII", 0x32, 24, platform, 18 << 16, (26 << 16) | 6 << 8, 0), dylib(0xd, install), dylib(0xc, dependency)]
+    commands = [struct.pack("<IIIIII", 0x32, 24, platform, minimum, sdk, 0), dylib(0xd, install), dylib(0xc, dependency)]
     if duplicate_platform:
-        commands.append(struct.pack("<IIIIII", 0x32, 24, platform, 18 << 16, (26 << 16) | 6 << 8, 0))
+        commands.append(struct.pack("<IIIIII", 0x32, 24, platform, minimum, sdk, 0))
     symoff = 32 + sum(map(len, commands)) + 24
-    stroff = symoff + 16
-    commands.append(struct.pack("<IIIIII", 2, 24, symoff, 1, stroff, len(strings)))
+    stroff = symoff + 16 * len(names)
+    commands.append(struct.pack("<IIIIII", 2, 24, symoff, len(names), stroff, len(strings)))
     header = struct.pack("<IiiIIIII", 0xfeedfacf, cpu, 0, 6, len(commands), sum(map(len, commands)) + (1 if corrupt else 0), 0, 0)
-    return header + b"".join(commands) + struct.pack("<IBBHQ", sym, 0x0f, 1, 0, 1) + strings
+    symbols_table = b"".join(struct.pack("<IBBHQ", offset, 0x0f, 1, 0, index + 1) for index, offset in enumerate(symbol_offsets))
+    return header + b"".join(commands) + symbols_table + strings
 
 
 valid = inspect(fixture())[0]

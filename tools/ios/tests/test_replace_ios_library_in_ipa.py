@@ -13,12 +13,16 @@ baseline_script = root / "tools/ios/create-ipa-library-baseline.py"
 with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     work = pathlib.Path(temporary)
     sys.path.insert(0, str(root / "tools/ios/tests"))
+    sys.path.insert(0, str(root / "tools/ios"))
     from test_macho_inspect import fixture
+    from macho_inspect import inspect
     baseline_prx = fixture(install="@rpath/libSceAgcDriver.prx", symbol="_sceAgcCreateShader")
-    target_prx = fixture(install="@rpath/libSceAgcDriver.prx", symbol="_sceAgcCreateShader")
-    metadata = {"architecture": ["arm64"], "platform": "IOS", "minimum_os": "18.0", "sdk_version": "26.6", "install_name": "@rpath/libSceAgcDriver.prx", "dependencies": ["@rpath/libc.prx"], "exports": ["_sceAgcCreateShader"]}
-    baseline_entry = {"name": "libSceAgcDriver.prx", "sha256": hashlib.sha256(baseline_prx).hexdigest(), "size": len(baseline_prx), **metadata}
-    target_entry = {"name": "libSceAgcDriver.prx", "sha256": hashlib.sha256(target_prx).hexdigest(), "size": len(target_prx), **metadata}
+    relocation_exports = ("_9M1E1rWbprA", "_B5UaduP2azc")
+    target_exports = ("_sceAgcCreateShader", *relocation_exports)
+    target_prx = fixture(install="@rpath/libSceAgcDriver.prx", symbols=target_exports)
+    metadata = {"architecture": ["arm64"], "platform": "IOS", "minimum_os": "18.0", "sdk_version": "26.6", "install_name": "@rpath/libSceAgcDriver.prx", "dependencies": ["@rpath/libc.prx"]}
+    baseline_entry = {"name": "libSceAgcDriver.prx", "sha256": hashlib.sha256(baseline_prx).hexdigest(), "size": len(baseline_prx), **metadata, "exports": ["_sceAgcCreateShader"]}
+    target_entry = {"name": "libSceAgcDriver.prx", "sha256": hashlib.sha256(target_prx).hexdigest(), "size": len(target_prx), **metadata, "exports": sorted(target_exports)}
     provenance_repo = work / "provenance-repo"
     provenance_repo.mkdir()
     def git(*args):
@@ -79,7 +83,7 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
         if updated_manifest["build_mode"] != "repacked" or updated_manifest["libraries"][0]["sha256"] != hashlib.sha256(target_prx).hexdigest():
             sys.exit("embedded manifest was not updated for the replacement PRX")
     failed_output = work / "Dreaming-incompatible.ipa"
-    incompatible = fixture(dependency="@rpath/extra.prx", install="@rpath/libSceAgcDriver.prx", symbol="_sceAgcCreateShader")
+    incompatible = fixture(dependency="@rpath/extra.prx", install="@rpath/libSceAgcDriver.prx", symbols=target_exports)
     incompatible_path = work / "incompatible.prx"
     incompatible_path.write_bytes(incompatible)
     incompatible_manifest = dict(target_manifest)
@@ -89,6 +93,44 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     failed = subprocess.run([sys.executable, str(script), "--ipa", str(ipa_path), "--target-manifest", str(incompatible_manifest_path), "--replacement", str(incompatible_path), "--output", str(failed_output), "--repository", str(provenance_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if failed.returncode == 0 or failed_output.exists() or "dependencies" not in failed.stderr:
         sys.exit("incompatible dependency fixture was not rejected")
+    incompatible_exports = (
+        ("removed", fixture(install="@rpath/libSceAgcDriver.prx", symbols=relocation_exports), "removes or renames"),
+        ("renamed", fixture(install="@rpath/libSceAgcDriver.prx", symbols=("_sceAgcCreateShaderRenamed", *relocation_exports)), "removes or renames"),
+        ("unapproved-added", fixture(install="@rpath/libSceAgcDriver.prx", symbols=(*target_exports, "_unapproved")), "unapproved"),
+    )
+    for label, binary, message in incompatible_exports:
+        variant_path = work / f"{label}.prx"
+        variant_path.write_bytes(binary)
+        observed = inspect(binary)[0]
+        observed["architecture"] = [observed["architecture"]]
+        entry = {"name": "libSceAgcDriver.prx", "sha256": hashlib.sha256(binary).hexdigest(), "size": len(binary), **observed}
+        manifest = dict(target_manifest, libraries=[entry])
+        manifest_path_variant = work / f"{label}-manifest.json"
+        manifest_path_variant.write_text(json.dumps(manifest), encoding="utf-8")
+        output_variant = work / f"{label}.ipa"
+        result_variant = subprocess.run([sys.executable, str(script), "--ipa", str(ipa_path), "--target-manifest", str(manifest_path_variant), "--replacement", str(variant_path), "--output", str(output_variant), "--repository", str(provenance_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if result_variant.returncode == 0 or output_variant.exists() or message not in result_variant.stderr:
+            sys.exit(f"{label} export change was not rejected: {result_variant.stdout}\n{result_variant.stderr}")
+    incompatible_metadata = (
+        ("architecture", fixture(cpu=0x01000007, install="@rpath/libSceAgcDriver.prx", symbols=target_exports), "single-architecture arm64"),
+        ("platform", fixture(platform=1, install="@rpath/libSceAgcDriver.prx", symbols=target_exports), "iPhoneOS"),
+        ("minimum_os", fixture(minimum=17 << 16, install="@rpath/libSceAgcDriver.prx", symbols=target_exports), "minimum_os"),
+        ("sdk_version", fixture(sdk=(26 << 16) | (7 << 8), install="@rpath/libSceAgcDriver.prx", symbols=target_exports), "sdk_version"),
+        ("install_name", fixture(install="@rpath/incompatible.prx", symbols=target_exports), "install_name"),
+    )
+    for label, binary, message in incompatible_metadata:
+        variant_path = work / f"metadata-{label}.prx"
+        variant_path.write_bytes(binary)
+        observed = inspect(binary)[0]
+        observed["architecture"] = [observed["architecture"]]
+        entry = {"name": "libSceAgcDriver.prx", "sha256": hashlib.sha256(binary).hexdigest(), "size": len(binary), **observed}
+        manifest = dict(target_manifest, libraries=[entry])
+        manifest_path_variant = work / f"metadata-{label}-manifest.json"
+        manifest_path_variant.write_text(json.dumps(manifest), encoding="utf-8")
+        output_variant = work / f"metadata-{label}.ipa"
+        result_variant = subprocess.run([sys.executable, str(script), "--ipa", str(ipa_path), "--target-manifest", str(manifest_path_variant), "--replacement", str(variant_path), "--output", str(output_variant), "--repository", str(provenance_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if result_variant.returncode == 0 or output_variant.exists() or message not in result_variant.stderr:
+            sys.exit(f"incompatible {label} metadata was not rejected: {result_variant.stdout}\n{result_variant.stderr}")
     unrelated = provenance_repo / "core/libs/prx/libSceUserService/Service.cpp"
     unrelated.parent.mkdir(parents=True)
     unrelated.write_text("native change\n", encoding="utf-8")
@@ -150,4 +192,4 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     legacy_repack = subprocess.run([sys.executable, str(script), "--ipa", str(legacy_path), "--base-manifest", str(baseline_path), "--target-manifest", str(target_manifest_path), "--replacement", str(replacement_path), "--output", str(legacy_output), "--repository", str(provenance_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if legacy_repack.returncode != 0:
         sys.exit(f"legacy IPA fixture failed: {legacy_repack.stdout}\n{legacy_repack.stderr}")
-print("IPA replacement fixtures passed: compatible driver, static-linked invocation ownership and StaticBuffer test changes, ZIP integrity, exact PRX bytes, unchanged game/player/runtime/library members, embedded provenance update, ABI/source mismatch rejection and legacy baseline generation/repack")
+print("IPA replacement fixtures passed: two approved additive exports, removal/rename/unapproved export rejection, incompatible metadata rejection, ZIP integrity, exact PRX bytes, unchanged game/player/runtime/library members, embedded provenance update and legacy baseline generation/repack")

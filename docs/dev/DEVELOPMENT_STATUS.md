@@ -1,12 +1,12 @@
 # RecompileX development status
 
-**2026-12-15 · AGC fixed-address conflict traced · relocation-safe mapping implemented and locally checked · native build and device validation pending**
+**2026-12-15 · fourth targeted AGC artifact verified · additive-export replacement compatibility implemented · original IPA comparison and device validation pending**
 
 ## Current development objectives
 
 - Current P0 is playable native Dreaming Sarah gameplay through LiveContainer. The user-reported iOS 27.3 run reached AGC shader creation after successful guest arena setup, direct mapping, save-data search/mount/unmount and guest formatting.
 
-- The latest physical run confirms the earlier fixed-address implementation reached `MapDriverMemory()` and then aborted on thread 13. The requested `0xee0000000` lies inside the guest arena's intentionally excluded system interval `[0x7ffffc000, 0x1000000000)`, and the allocator's `overlapHost` diagnostic combines host mappings with that interval. The AGC driver now allocates its 2 MiB block from the guest arena and rebases shader literal pointers and copied user-data pointers to the selected aligned guest address. The relocation helper and Apple static-buffer source checks pass; CMake/Vulkan integration tests, a targeted PRX build and physical gameplay validation remain pending.
+- The latest physical run confirms the earlier fixed-address implementation reached `MapDriverMemory()` and then aborted on thread 13. The requested `0xee0000000` lies inside the guest arena's intentionally excluded system interval `[0x7ffffc000, 0x1000000000)`, and the allocator's `overlapHost` diagnostic combines host mappings with that interval. The fourth targeted Codemagic build now contains the runtime-relocated AGC driver. Its PRX and manifest hashes, iPhoneOS metadata, ABI exports and dependencies were independently verified. The replacement utility permits only the two added relocation-helper exports while rejecting removals and unknown additions. The original IPA is not mounted in this workspace, so actual IPA comparison/replacement and physical gameplay validation remain pending.
 - Once the user confirms playability, shift P0 to the staged fully offline on-device native recompilation roadmap recorded below. Preserve the C++ reference backend, Linux conversion pipeline and separate RxPlayer.
 - Preserve LiveContainer compatibility and the shared IPA/ZIP artifact path. No game files or device logs enter GitHub or provider artifacts.
 - Keep RecompileX a native recompilation project. Preserve C++ as the reference backend, compare LLVM IR and direct ARM64 generation, and pursue fully offline on-device Mach-O generation, supported signing and loading, and LiveContainer compatibility. Investigate native execution thoroughly before drawing conclusions about platform limits.
@@ -39,9 +39,9 @@ checkpoints and cancellation on the physical iPhone before optimization.
 | Actions security | All 29 workflow files audited. Third-party action refs are pinned to full commit SHAs; checkout token persistence is disabled; both iOS manual build jobs are limited to `main`. Preserve these changes. Bitrise support has confirmed ephemeral single-job VMs, repository scoping, Xcode 26.6 and a shared cache without branch scoping; no integration is authorized. |
 | Selectable GitHub-hosted macOS runners | Both manual workflows retain macos-15, macos-26, macos-15-intel and macos-26-intel; macos-15 remains the default. Actual macOS/Xcode jobs remain unverified. |
 | P0 ARM64 guest va_list formatting crash | Explicit guest formatting and scanning paths read the PS5 SysV argument record. Mixed register/stack tests pass locally. Rebuild the iOS libraries and retest on device. |
-| Dreaming Sarah native gameplay P0 | The previous targeted AGC artifact was installed and physically tested; the run confirmed save-data operations and entered `sceAgcCreateShader`, where the fixed-address conflict aborted. The runtime-relocated 2 MiB guest-arena implementation is a separate pending artifact. Rebuild only `libSceAgcDriver.prx`, then validate mapping, shader creation, rendering and input on the iPhone through LiveContainer. Reuse `Game.dylib` and other compatible IPA members. Duplicate SDL Objective-C class warnings are tracked separately. |
+| Dreaming Sarah native gameplay P0 | The third targeted AGC artifact was installed and physically tested; the run confirmed save-data operations and entered `sceAgcCreateShader`, where the fixed-address conflict aborted. The fourth artifact contains the relocation fix and has a verified manifest. Its two additional NIDs are accepted narrowly by the local replacement tool; the original IPA comparison and LiveContainer retest remain pending. Preserve `Game.dylib` and all unrelated IPA members. Duplicate SDL Objective-C class warnings are tracked separately. |
 | Native iOS player / build path | Codemagic retains the full manual fallback and separate manual AGC PRX-only workflow. Pre-build provenance validation now checks clean source, recursive pinned submodules (including committed `update = none` exclusions), target and SDK before host tools/compilation. Post-build manifest generation repeats provenance and verifies Mach-O metadata/hashes. |
-| Codemagic native builds | User reports successful RxProbe ZIP download and standalone installation. Three targeted AGC runs were user-started; the third produced the fully manifested PRX that was installed and physically tested. Its fixed-address failure is addressed by the separate pending relocation revision. No remote build was initiated in this session. |
+| Codemagic native builds | User reports successful RxProbe ZIP download and standalone installation. Four targeted AGC runs were user-started. The third produced the physically tested fixed-address PRX; the fourth produced the runtime-relocated PRX and complete manifest, independently verified from the attached archive. No remote build was initiated in this session. |
 | RxProbe controls and LiveContainer (deprioritized) | User reports scene UI works through LiveContainer, bundled reference returns 42, and generated native dylib/hash diagnostics succeed. Generated dylib `dlopen` still fails with errno 1; unsigned IPA export is now the preferred next experiment. |
 
 ## Environment configuration and limitations
@@ -868,18 +868,19 @@ is unavailable because CMake and Ninja are absent. The documented Debian
 installer was attempted with elevated tool access but exited with `sudo is
 required`; this container remains the unprivileged `agent` user with no sudo.
 The required-function overlap check could not query GitHub GraphQL because the
-proxy denied its connection (`socket: operation not permitted`). No remote
-build was started. A Codemagic targeted PRX build and physical LiveContainer
-retest must confirm that the new allocation reaches shader creation,
+proxy denied its connection (`socket: operation not permitted`). The fourth
+Codemagic targeted PRX is now available and verified. Physical LiveContainer
+retesting must confirm that the new allocation reaches shader creation,
 rendering and functional input.
 
 ### Targeted replacement ABI and ownership review
 
-The earlier targeted AGC artifact was installed and physically tested. That
+The third targeted AGC artifact was installed and physically tested. That
 completed run confirmed save-data discovery/mount/unmount and entry into
 `sceAgcCreateShader`, then exposed the fixed `0xee0000000` mapping failure on
-thread 13. The relocation implementation in `a66e62380b4ba66709e53cb3f2030d9b77757b44`
-is a distinct pending build; it has not been installed or physically validated.
+thread 13. The fourth artifact from `1665abf6010f38176fbd21bbae5ad5d65d267c79`
+contains the relocation implementation and has been independently verified;
+physical testing of this artifact remains pending.
 
 `shader_recompiler_agc_driver` is a CMake `STATIC` target. CMake links it
 `PRIVATE` into `libSceAgcDriver`, which is the target PRX. `GuestContext` is
@@ -900,10 +901,9 @@ target PRX, and `core/libs/prx/libSceAgc/tests/StaticBuffer.cpp`, which is a
 test-only executable source and does not enter `libSceAgc.prx`. No general
 shader-recompiler or `libSceAgc` production path was added. The end-to-end
 fixture accepts those exact source changes and rejects changes to the public
-`Recompiler.hpp` or `libSceAgc` production implementation. Existing Mach-O
-architecture/platform, exports, dependencies, install-name, hash and archive
-checks remain in force. Comparing the current tree with the supplied IPA
-revision `abb1ee929055b745966af8a4d634b5a0ea01b092` finds 26 changed paths, no
+`Recompiler.hpp` or `libSceAgc` production implementation. Comparing the
+current tree with the supplied IPA revision
+`abb1ee929055b745966af8a4d634b5a0ea01b092` finds 26 changed paths, no
 third-party submodule changes, and zero paths outside the targeted allowlist.
 
 The AGC table-call fixture now exercises both a literal FS-table address and a
@@ -914,12 +914,66 @@ user-data owner after the caller releases it. The replacement, Mach-O and
 submodule Python regression entry points, `tools/check_conventions.py`,
 `tools/debt_fold.py --check` and `git diff --check` pass. The added C++ GPU
 tests could not be compiled or run here: CMake, Ninja, Clang and Vulkan headers
-are absent. The manifest-generation end-to-end test also requires a real AGC
-PRX; no PRX or artifact archive is mounted in this workspace. The ordinary
-sandboxed overlap lookup was blocked by proxy port 8080. Its authorized
+are absent. The fourth artifact was validated against its manifest and then
+used in a real-PRX end-to-end IPA replacement fixture with the third artifact
+as its baseline. The ordinary sandboxed overlap lookup was blocked by proxy
+port 8080. Its authorized
 elevated read-only retry completed across 1,029 open PRs; it found no matching
 PS5 export changes for these internal names and warns that it does not inspect
 internal functions or instruction opcodes.
+
+### Fourth targeted artifact and export compatibility
+
+The attached `RecompileX_4_artifacts.zip` passed ZIP integrity validation. Its
+`ios-build-manifest.json` source revision is
+`1665abf6010f38176fbd21bbae5ad5d65d267c79`. The extracted PRX is 17,629,784
+bytes with SHA-256
+`24d11faed292fe8e72ce299972f1e0ce9be946fa7e887958ad5081b7392f55ba`. The
+manifest hash, size, exports, dependencies and Mach-O metadata match direct
+inspection: arm64 iPhoneOS, minimum OS 18.0, SDK 26.5,
+`@rpath/libSceAgcDriver.prx`, 7,289 dynamic exports and 21 dependencies.
+
+Direct export-trie comparison with the third artifact found zero removals and
+exactly two additions: `_9M1E1rWbprA` maps through the repository NID algorithm
+and the retained Mach-O symbol string to
+`AgcDriver::DriverDetail::RetargetPs5DriverMemory(unsigned long long)`;
+`_B5UaduP2azc` maps to
+`AgcDriver::DriverDetail::DriverMemoryBase()`. The source signatures and
+demangled names agree. The other 7,287 exports remain unchanged. Architecture,
+platform, deployment target, SDK, install name and all 21 dependencies also
+match. These are helper APIs introduced by the relocation implementation; no
+existing exported function signature changed in this revision.
+
+The user's full-library source revision
+`abb1ee929055b745966af8a4d634b5a0ea01b092` is an ancestor of the fourth
+artifact. Its source delta contains 26 paths, all inside the existing targeted
+allowlist, with no third-party submodule changes. A real-PRX replacement
+integration using the third and fourth artifacts and their manifests passed;
+it retained every baseline export and kept `Game.dylib`, RxPlayer, runtime,
+MoltenVK and the unrelated PRX byte-identical.
+
+The original unsigned IPA is not mounted in this development environment, so
+its export set has not been directly compared here. The WSL diagnostic below
+extracts its actual AGC binary and compares authoritative export-trie results
+with the fourth artifact before the normal baseline and replacement checks.
+The replacement utility now permits only these two added NIDs. It continues to
+reject removals/renames, any other added export, metadata/dependency changes,
+manifest/hash mismatch, invalid provenance and archive integrity failures. The
+synthetic end-to-end fixture proves acceptance of both allowed additions and
+rejection of removed, renamed and unrelated added symbols plus incompatible
+architecture, platform, minimum OS, SDK, install name and dependency data.
+The replacement preserves `Game.dylib` and all unrelated IPA members byte for
+byte. No artifact binary or ZIP is committed.
+
+Validation passed with `python3 tools/ios/tests/test_macho_inspect.py
+/tmp/recompilex4-libSceAgcDriver.prx`,
+`python3 tools/ios/tests/test_replace_ios_library_in_ipa.py`,
+`python3 tools/ios/tests/test_manifest_generation.py
+/tmp/recompilex4-libSceAgcDriver.prx`,
+`python3 tools/ios/tests/test_submodule_status.py`,
+`python3 tools/check_conventions.py`, `python3 tools/debt_fold.py --check` and
+`git diff --check`. The actual IPA file remains on the user's WSL filesystem;
+only comparison and physical validation of that file remain.
 
 ### WSL Dreaming Sarah replacement commands
 
@@ -927,16 +981,16 @@ The user supplied the WSL paths and the original IPA's full-library source
 revision `abb1ee929055b745966af8a4d634b5a0ea01b092`. That commit exists in the
 repository history. This workspace does not mount `/mnt/c/Games/converted`, so
 the following commands are recorded for the user's WSL checkout. They preserve
-the original IPA and verify the PRX against the *new artifact's own manifest*;
-they do not use a hash from the previous build.
+the original IPA and verify the PRX against the fourth artifact's own
+manifest; they do not use a hash from an earlier build.
 
 ```bash
 cd "$HOME/RecompileX"
 CONVERTED=/mnt/c/Games/converted
 IPA="$CONVERTED/PPSA02929.ipa"
-ARTIFACT="$CONVERTED/RecompileX_AGC_relocation_artifacts.zip"
-MANIFEST="$CONVERTED/agc-relocation-manifest.json"
-PRX="$CONVERTED/libSceAgcDriver-relocation.prx"
+ARTIFACT="$CONVERTED/RecompileX_4_artifacts.zip"
+MANIFEST="$CONVERTED/agc-relocation-1665abf6010f.json"
+PRX="$CONVERTED/libSceAgcDriver-1665abf6010f.prx"
 
 unzip -t "$ARTIFACT"
 unzip -p "$ARTIFACT" ios-build-manifest.json > "$MANIFEST"
@@ -951,10 +1005,45 @@ manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
 entry = [item for item in manifest["libraries"] if item["name"] == "libSceAgcDriver.prx"]
 if len(entry) != 1:
     raise SystemExit("target manifest must contain exactly one libSceAgcDriver.prx")
-actual = hashlib.sha256(pathlib.Path(sys.argv[2]).read_bytes()).hexdigest()
-if actual != entry[0]["sha256"]:
+replacement = pathlib.Path(sys.argv[2]).read_bytes()
+actual = hashlib.sha256(replacement).hexdigest()
+if actual != entry[0]["sha256"] or len(replacement) != entry[0]["size"]:
     raise SystemExit("extracted PRX hash does not match this artifact's manifest")
 print(f"Verified {entry[0]['name']}: sha256={actual}")
+PY
+
+python3 - "$IPA" "$PRX" <<'PY'
+import re
+import sys
+import zipfile
+from pathlib import Path
+from tools.ios.macho_inspect import inspect
+
+with zipfile.ZipFile(sys.argv[1]) as archive:
+    paths = [item.filename for item in archive.infolist() if re.fullmatch(r"Payload/[^/]+\.app/Frameworks/libSceAgcDriver\.prx", item.filename)]
+    if len(paths) != 1:
+        raise SystemExit("the original IPA must contain exactly one libSceAgcDriver.prx")
+    baseline_bytes = archive.read(paths[0])
+target_bytes = Path(sys.argv[2]).read_bytes()
+baseline_slices = inspect(baseline_bytes)
+target_slices = inspect(target_bytes)
+if len(baseline_slices) != 1 or len(target_slices) != 1:
+    raise SystemExit("both AGC binaries must be thin Mach-O slices")
+baseline, target = baseline_slices[0], target_slices[0]
+for field in ("architecture", "platform", "minimum_os", "sdk_version", "install_name", "dependencies"):
+    if baseline[field] != target[field]:
+        raise SystemExit(f"AGC metadata mismatch in {field}: {baseline[field]} vs {target[field]}")
+removed = sorted(set(baseline["exports"]) - set(target["exports"]))
+added = sorted(set(target["exports"]) - set(baseline["exports"]))
+known = {
+    "_9M1E1rWbprA": "AgcDriver::DriverDetail::RetargetPs5DriverMemory(unsigned long long)",
+    "_B5UaduP2azc": "AgcDriver::DriverDetail::DriverMemoryBase()",
+}
+print("added exports:", [(name, known.get(name, "unrecognized")) for name in added])
+print("removed exports:", removed)
+if removed or set(added) - set(known):
+    raise SystemExit("the IPA export delta is not compatible with the approved AGC relocation additions")
+print(f"verified {len(baseline['exports'])} baseline exports retained; target has {len(target['exports'])} exports")
 PY
 
 TARGET_SHORT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_commit"][:12])' "$MANIFEST")
@@ -1013,7 +1102,9 @@ inside a generated title IPA. `tools/ios/replace-ios-library-in-ipa.py`
 requires a baseline manifest tied to the original IPA and targeted manifest. It
 checks source ancestry, matching recursive submodule revisions, IPA PRX hash,
 arm64/iPhoneOS platform, deployment target, exports, dependencies and install
-name before replacing only `Frameworks/libSceAgcDriver.prx`. It updates the
+name. It requires all baseline exports to remain and allows only
+`_9M1E1rWbprA` and `_B5UaduP2azc` as additional exports before replacing only
+`Frameworks/libSceAgcDriver.prx`. It updates the
 embedded manifest to record the replacement, validates ZIP integrity and
 confirms every other member—including `Game.dylib`, RxPlayer, runtime and
 unchanged PRXs—remains byte-identical. The resulting unsigned IPA can be
@@ -1033,11 +1124,21 @@ this limitation. If the build record or exact IPA baseline cannot be matched,
 do not use the targeted package; run the full workflow and regenerate the
 title IPA instead.
 
-Synthetic local replacement tests passed for ZIP integrity, exact replacement
-bytes, unchanged game/player/runtime/library entries, embedded provenance
-updates, and rejection of dependency changes. These tests use fixture Mach-O
-tool output; they do not validate actual Xcode-produced PRXs. Python syntax
-checks passed. A macOS target build and real IPA comparison remain pending. The targeted workflow, manifest tools and IPA replacement utilities were fast-forward published as `1fa8ab6f115490467d95480d54724271ef57e594` (`feat(ios): add targeted AGC rebuild workflow [skip ci]`). GitHub reported no Actions runs for the push; no remote build was started.
+Synthetic end-to-end replacement tests pass for the two approved added
+exports, rejection of removals, renames and unrelated additions, incompatible
+binary metadata, exact replacement bytes, unchanged game/player/runtime/library
+members, embedded provenance updates, and ZIP integrity. Both Python test entry
+points pass. The actual fourth PRX also passed export-trie, stripped-binary,
+manifest-hash and Mach-O metadata checks. Direct comparison with the third
+artifact confirms 7,287 unchanged exports, the two known additions, 21
+unchanged dependencies and identical platform/SDK/install-name metadata. The
+original Dreaming Sarah IPA is not mounted in this workspace, so its actual
+export comparison and replacement remain pending in WSL. The fourth artifact
+was user-built through Codemagic; no remote build was started in this session.
+The targeted workflow, manifest tools and IPA replacement utilities were
+fast-forward published as `1fa8ab6f115490467d95480d54724271ef57e594`
+(`feat(ios): add targeted AGC rebuild workflow [skip ci]`). GitHub reported no
+Actions runs for that push.
 
 ### P0 ARM64 va_list formatting crash
 
@@ -1347,15 +1448,15 @@ still exits 1 with the same ten findings against upstream.
    checks C, C++, Objective-C, Objective-C++ target triples plus UIKit before
    compilation. A macOS/Xcode run must still verify the real SDK and compile
    commands end to end.
-2. The relocation PRX and its own manifest remain pending a user-started
-   targeted Codemagic build. The workspace contains no title IPA, Game.dylib or
-   PRX artifact; the supplied WSL workflow records the original IPA and its
-   producing revision for local PRX-only replacement.
-3. The latest physical-device run reached the old fixed-address mapping and
-   aborted before shader creation completed. Rebuild the locally implemented
-   runtime-relocated `libSceAgcDriver.prx`, then verify mapping, shader creation,
-   rendering and functional input through LiveContainer. Only user-confirmed
-   playable gameplay completes this P0.
+2. The fourth relocation PRX and complete manifest are available and validated.
+   The original IPA is outside this workspace. Run the documented WSL export
+   comparison and PRX-only replacement using the fourth artifact's own hash
+   and manifest; this keeps the original IPA unchanged.
+3. The latest physical-device run tested the previous fixed-address artifact
+   and aborted before shader creation completed. Install the repackaged fourth
+   artifact and verify mapping, shader creation, rendering and functional input
+   through LiveContainer. Only user-confirmed playable gameplay completes this
+   P0.
 4. Investigate duplicate SDL Objective-C class warnings separately, including
    class ownership/linkage and possible effects; they were not implicated by
    the prior MapDriverMemory exception.
@@ -1370,11 +1471,13 @@ still exits 1 with the same ten findings against upstream.
 8. The hosted macOS runner choices have not been exercised by actual Xcode
    builds. The runner dropdown still defaults to macos-15; user-started
    workflow_dispatch runs are required for end-to-end verification.
-9. The user confirmed the RxProbe ZIP worked on iPhone. Three targeted AGC
-    builds were user-started; the third produced a complete manifest and was
-    physically tested, exposing the fixed-address conflict. The relocation
-    artifact remains pending. The full Codemagic iOS libraries/player workflow
-    has not been tested from this workspace. No build was dispatched here.
+9. The user confirmed the RxProbe ZIP worked on iPhone. Four targeted AGC
+    builds were user-started; the third was physically tested and exposed the
+    fixed-address conflict, and the fourth successfully built the relocation
+    implementation with a complete manifest. The fourth artifact's IPA
+    replacement and physical test remain pending. The full Codemagic iOS
+    libraries/player workflow has not been tested from this workspace. No
+    build was dispatched here.
 10. Bitrise support confirmed single-job ephemeral VMs, full VM destruction,
     repository-scoped runners, Xcode 26.6 and a shared cache without GitHub
     branch scoping. It is promising but inactive; do not implement or activate
@@ -1383,10 +1486,11 @@ still exits 1 with the same ten findings against upstream.
 
 ## Pending user decisions and authorizations
 
-- Supply the existing unsigned Dreaming Sarah IPA and the full-library source
-  SHA from its producing Codemagic build to run the local baseline and PRX-only
-  replacement commands above. Physical iPhone retest remains user performed;
-  provide sanitized diagnostics if termination recurs and keep game data local.
+- The existing unsigned Dreaming Sarah IPA remains at the user's WSL path
+  `/mnt/c/Games/converted/PPSA02929.ipa`, with full-library source revision
+  `abb1ee929055b745966af8a4d634b5a0ea01b092`. It is not mounted in this
+  workspace; run the documented WSL comparison and replacement there. Physical
+  iPhone retest remains user performed; keep game data and raw diagnostics local.
 - For a legacy base IPA with no embedded manifest, create a baseline locally
   from the full commit SHA shown in the Codemagic build that produced that
   player's libraries:

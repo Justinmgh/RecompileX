@@ -10,6 +10,8 @@ import sys
 import zipfile
 from macho_inspect import MachOError, inspect
 
+ADDITIVE_EXPORTS = frozenset(("_9M1E1rWbprA", "_B5UaduP2azc"))
+
 parser = argparse.ArgumentParser()
 parser.add_argument("--ipa", type=pathlib.Path, required=True)
 parser.add_argument("--base-manifest", type=pathlib.Path)
@@ -127,9 +129,18 @@ for label, binary in (("baseline", base_bytes), ("target", replacement_bytes)):
         sys.exit(f"{label} PRX has no Mach-O install name")
     info["architecture"] = [info["architecture"]]
     metadata.append(info)
-for field in ("architecture", "platform", "minimum_os", "sdk_version", "install_name", "dependencies", "exports"):
+for field in ("architecture", "platform", "minimum_os", "sdk_version", "install_name", "dependencies"):
     if metadata[0][field] != metadata[1][field]:
         sys.exit(f"replacement changes libSceAgcDriver {field}; refusing incompatible IPA replacement")
+baseline_exports = set(metadata[0]["exports"])
+target_exports = set(metadata[1]["exports"])
+removed_exports = baseline_exports - target_exports
+added_exports = target_exports - baseline_exports
+if removed_exports:
+    sys.exit("replacement removes or renames libSceAgcDriver exports; refusing incompatible IPA replacement")
+if not added_exports.issubset(ADDITIVE_EXPORTS):
+    unexpected_exports = ", ".join(sorted(added_exports - ADDITIVE_EXPORTS))
+    sys.exit(f"replacement adds unapproved libSceAgcDriver exports; refusing incompatible IPA replacement: {unexpected_exports}")
 for manifest_entry, observed, label in ((base_entry, metadata[0], "baseline"), (target_entry, metadata[1], "target")):
     for field in ("architecture", "platform", "minimum_os", "sdk_version", "install_name", "dependencies", "exports"):
         if manifest_entry.get(field) != observed[field]:
