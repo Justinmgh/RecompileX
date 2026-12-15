@@ -3,10 +3,10 @@ import struct
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from macho_inspect import MachOError, inspect
+from macho_inspect import MachOError, _PLATFORMS, _trie_exports, inspect
 
 
-def fixture(platform=2, cpu=0x0100000c, corrupt=False, dependency="@rpath/libc.prx", install="@rpath/test.dylib", symbol="_test"):
+def fixture(platform=2, cpu=0x0100000c, corrupt=False, duplicate_platform=False, dependency="@rpath/libc.prx", install="@rpath/test.dylib", symbol="_test"):
     strings = b"\0" + install.encode() + b"\0@rpath/libc.prx\0" + symbol.encode() + b"\0"
     sym = strings.index(symbol.encode())
     def dylib(cmd, value):
@@ -14,6 +14,8 @@ def fixture(platform=2, cpu=0x0100000c, corrupt=False, dependency="@rpath/libc.p
         size = (24 + len(encoded) + 3) & ~3
         return struct.pack("<IIIIII", cmd, size, 24, 0, 0, 0) + encoded + b"\0" * (size - 24 - len(encoded))
     commands = [struct.pack("<IIIIII", 0x32, 24, platform, 18 << 16, (26 << 16) | 6 << 8, 0), dylib(0xd, install), dylib(0xc, dependency)]
+    if duplicate_platform:
+        commands.append(struct.pack("<IIIIII", 0x32, 24, platform, 18 << 16, (26 << 16) | 6 << 8, 0))
     symoff = 32 + sum(map(len, commands)) + 24
     stroff = symoff + 16
     commands.append(struct.pack("<IIIIII", 2, 24, symoff, 1, stroff, len(strings)))
@@ -23,7 +25,7 @@ def fixture(platform=2, cpu=0x0100000c, corrupt=False, dependency="@rpath/libc.p
 
 valid = inspect(fixture())[0]
 assert valid == {"architecture": "arm64", "platform": "IOS", "minimum_os": "18.0", "sdk_version": "26.6", "install_name": "@rpath/test.dylib", "dependencies": ["@rpath/libc.prx"], "exports": ["_test"]}
-for bad in (b"", b"not Mach-O", fixture(platform=14), fixture(cpu=0x01000007), fixture(corrupt=True)):
+for bad in (b"", b"not Mach-O", fixture(platform=3), fixture(platform=14), fixture(cpu=0x01000007), fixture(corrupt=True), fixture(duplicate_platform=True)):
     try:
         value = inspect(bad)
         if value[0]["platform"] != "IOS" or value[0]["architecture"] != "arm64":
@@ -31,4 +33,35 @@ for bad in (b"", b"not Mach-O", fixture(platform=14), fixture(cpu=0x01000007), f
     except MachOError:
         continue
     raise AssertionError("malformed or incompatible Mach-O accepted")
+assert _PLATFORMS[3] == "TVOS" and _PLATFORMS[4] == "WATCHOS" and _PLATFORMS[11] == "VISIONOS"
+trie = b"\0\1_trie\0\x09\x02\0\0\0"
+assert _trie_exports(trie, 0, len(trie)) == {"_trie"}
+try:
+    _trie_exports(b"\0\1x\0\0", 0, 5)
+except MachOError:
+    pass
+else:
+    raise AssertionError("cyclic export trie was accepted")
+if len(sys.argv) > 1:
+    real_bytes = pathlib.Path(sys.argv[1]).read_bytes()
+    real = inspect(real_bytes)
+    assert len(real) == 1 and real[0]["architecture"] == "arm64" and real[0]["platform"] == "IOS"
+    assert real[0]["minimum_os"] == "18.0" and real[0]["sdk_version"] == "26.5"
+    assert real[0]["install_name"] == "@rpath/libSceAgcDriver.prx" and len(real[0]["exports"]) > 1000
+    print(f"real Mach-O fixture passed: {len(real[0]['dependencies'])} dependencies, {len(real[0]['exports'])} exports")
+    stripped = bytearray(real_bytes)
+    header = struct.unpack_from("<IiiIIIII", stripped)
+    command_count = header[4]
+    cursor = 32
+    found_symtab = False
+    for _ in range(command_count):
+        command, size = struct.unpack_from("<II", stripped, cursor)
+        if command == 2:
+            struct.pack_into("<I", stripped, cursor + 12, 0)
+            found_symtab = True
+        cursor += size
+    assert found_symtab
+    stripped_result = inspect(stripped)[0]
+    assert stripped_result["exports"] and len(stripped_result["exports"]) > 1000
+    print(f"stripped real Mach-O export trie passed: {len(stripped_result['exports'])} exports")
 print("Mach-O inspection fixtures passed: metadata, malformed load commands, architecture and platform rejection")

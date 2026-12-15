@@ -67,6 +67,23 @@ reset or discard unique commits or edits to recover repository access.
   Check whether the existing `Game.dylib` and libraries can be reused before
   another build. Duplicate SDL Objective-C class warnings are a separate
   outstanding investigation.
+- **Recover the first targeted AGC artifact.** The downloaded Codemagic archive
+  passed ZIP integrity and contains the 17,612,488-byte
+  `libSceAgcDriver.prx` (SHA-256
+  `2483cb8e9ed2cfcaf5f0fde722bc2bc12692f77f1612d373f8f0db06ee9bab08`), logs
+  and a summary recording one successful build/NID patch and zero failed
+  build steps. Its manifest is missing because the manifest parser stripped
+  Git's initialized-submodule marker. Recover a manifest only after obtaining
+  the exact Codemagic source revision, recursive submodule commits and
+  initialization evidence, SDK path/version and deployment settings. Never
+  infer these from current `main`; distinguish binary-inspected facts from
+  build-record provenance. If the provenance cannot be verified, a targeted
+  rebuild remains necessary before IPA replacement.
+- **Linux Mach-O inspector hardening.** Validate platform identifiers, load
+  command conflicts, export trie and symbol handling, CPU/file types, universal
+  bounds and version normalization against malformed fixtures and the local
+  recovered AGC PRX. Preserve IPA compatibility/integrity checks and never
+  commit the PRX or downloaded archive.
 - **Next P0 — fully on-device native recompilation.** Start only after the
   user confirms Dreaming Sarah is playable. The intended offline flow is:
   choose a local PS5 game, recompile x86-64 to native ARM64, link against

@@ -6,6 +6,7 @@ cd "$root"
 bash tools/ios/verify-codemagic-build-context.sh
 bash tools/ios/verify-ios-sdk.sh
 export IOS_SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+export IOS_SDK_VERSION=$(xcrun --sdk iphoneos --show-sdk-version)
 export IOS_TARGET_TRIPLE="arm64-apple-ios${IOS_DEPLOYMENT_TARGET:-18.0}"
 
 jobs=${IOS_BUILD_JOBS:-3}

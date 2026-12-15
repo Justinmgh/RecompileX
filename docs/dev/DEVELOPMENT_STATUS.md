@@ -68,10 +68,11 @@ Thus native dependencies remain unavailable due to environment package
 privileges/metadata, not an implementation failure.
 
 `tools/install-debian13-deps.sh` is the corrected idempotent Debian setup.
-It uses only configured Debian repositories, checks Debian 13/amd64, installs
-the native/CMake/Ninja/Vulkan development packages, and requires the exact
-LLVM/Clang 18 package family. It fails clearly rather than silently substituting
-another LLVM major. The iOS conversion utility explicitly invokes `clang-18`,
+It uses only configured Debian repositories, checks Debian 13/amd64, and
+installs general CMake/Ninja/native dependencies before separately attempting
+Vulkan and LLVM 18 packages. LLVM availability no longer blocks the general
+tool install. It fails clearly rather than silently substituting another LLVM
+major. The iOS conversion utility explicitly invokes `clang-18`,
 `clang++-18`, `llvm-objdump-18`, `llvm-nm-18` and `ld64.lld-18`; no evidence
 currently establishes that a different LLVM major is compatible, so one must
 not be assumed interchangeable. LLVM 18 availability from this machine's
@@ -92,21 +93,81 @@ iPhoneOS platform/build versions, install name, dylib dependencies and defined
 global symbols without Apple tools or LLVM. The legacy baseline generator and
 IPA replacement utility use this shared backend; provenance, deployment/SDK,
 ABI, hashes, archive integrity and unchanged-member checks remain in place.
+The iOS build manifest writer also uses this backend and no longer needs
+`xcrun` for binary inspection. It retains the build-time SDK version/path,
+source commit, clean tracked tree, target configuration and recursive
+initialized-submodule checks. Codemagic now exports its SDK version for the
+manifest writer.
 Actual test entry points are `python3 tools/ios/tests/test_macho_inspect.py`
 and `python3 tools/ios/tests/test_replace_ios_library_in_ipa.py`.
-Both entry points pass in this checkout. The parser fixtures cover valid
-metadata, malformed load-command bounds, wrong architecture and non-iOS
-platforms; integration fixtures cover legacy baseline creation, ZIP integrity,
-hash/provenance update, unchanged members and ABI mismatch rejection. The full
-repository convention checker also passes against `origin/main`.
+Both IPA utility entry points pass in this checkout. Parser fixtures also pass
+against the real local PRX and a copy with its symbol table stripped, proving
+export-trie inspection returns 7,287 names without the symbol table. Other
+fixtures cover malformed command bounds, duplicate platform commands, wrong
+architecture and non-iOS platform IDs. Integration fixtures cover legacy
+baseline creation, ZIP integrity, hash/provenance update, unchanged members and
+ABI mismatch rejection. The full repository convention checker also passes
+against `origin/main`.
+
+The submodule status fixtures pass for initialized lines with and without
+Git's optional descriptive suffix, and reject uninitialized, mismatched,
+conflicted and malformed records.
+
+The supplied Codemagic archive passes ZIP integrity. Its PRX was extracted only
+to `/tmp/recovered-libSceAgcDriver.prx` and locally inspected: 17,612,488 bytes,
+SHA-256 `2483cb8e9ed2cfcaf5f0fde722bc2bc12692f77f1612d373f8f0db06ee9bab08`,
+arm64 iPhoneOS, deployment 18.0, SDK 26.5, install name
+`@rpath/libSceAgcDriver.prx`, 21 dependencies and 13,183 export names. The
+summary and build log confirm the AGC library linked and had NIDs patched with
+zero failed build/dependency steps. The configure/build logs do not contain the
+Codemagic source SHA or a complete recursive submodule status snapshot, and the
+archive has no manifest. Therefore build provenance cannot yet be reconstructed
+or safely matched to the existing IPA/target build. Do not set the source
+revision to current `main` by assumption.
+
+Safe recovery after metadata is supplied: checkout the recorded commit in a
+clean temporary worktree, initialize recursive submodules, and verify every
+submodule commit against the Codemagic build record. Copy the recovered PRX into
+`build-ios-agc-targeted/core/libs/libs/libSceAgcDriver.prx`, then run the
+portable `tools/ios/write-ios-library-manifest.py` with recorded `IOS_SDK_PATH`,
+`IOS_SDK_VERSION=26.5`, `IOS_DEPLOYMENT_TARGET=18.0`, `IOS_TARGET_ARCH=arm64` and
+`IOS_TARGET_TRIPLE=arm64-apple-ios18.0`. This attests those facts only after a
+matching clean checkout; binary metadata alone cannot establish them. The
+existing IPA also needs its producing full-library source revision and matching
+baseline.
+
+Command template (fill only from the Codemagic build record):
+
+```bash
+AGC_SOURCE_COMMIT=<verified-40-character-build-commit>
+git worktree add --detach /tmp/recompilex-agc-recovery "$AGC_SOURCE_COMMIT"
+git -C /tmp/recompilex-agc-recovery submodule update --init --recursive
+git -C /tmp/recompilex-agc-recovery submodule status --recursive
+mkdir -p /tmp/recompilex-agc-recovery/build-ios-agc-targeted/core/libs/libs
+cp /tmp/recovered-libSceAgcDriver.prx /tmp/recompilex-agc-recovery/build-ios-agc-targeted/core/libs/libs/
+cd /tmp/recompilex-agc-recovery
+IOS_SDK_PATH=/Applications/Xcode-26.6.app/Contents/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk \
+IOS_SDK_VERSION=26.5 IOS_DEPLOYMENT_TARGET=18.0 IOS_TARGET_ARCH=arm64 \
+IOS_TARGET_TRIPLE=arm64-apple-ios18.0 \
+python3 tools/ios/write-ios-library-manifest.py --mode libSceAgcDriver \
+  --build build-ios-agc-targeted --output ios-build-manifest.json
+```
+
+The recorded commit, build ID/link, full recursive submodule status from that
+build, and exact SDK path are not in the supplied archive and must be provided
+or retrieved from the Codemagic build details/logs. The SDK version and binary
+attributes above are independently verified from the artifact. The existing
+Dreaming Sarah IPA and its full-library source revision are also not present in
+this workspace, so no replacement can be performed here yet.
 
 The Debian installer was syntax checked but could not be run to completion:
 the available execution identity is unprivileged, and even the authorized
 elevated `apt-get update` was denied access to apt configuration/list paths.
-It contains no Ubuntu apt source. It requires LLVM 18 packages and Vulkan
-validation-layer API 1.4.335 or newer, failing clearly if configured Debian
-mirrors cannot supply them. This environment therefore cannot run CMake/Vulkan
-or AGC native regressions yet; that does not block the passing Python utilities.
+It contains no Ubuntu apt source. LLVM 18 installation is attempted separately
+and may remain unavailable without blocking general CMake/Ninja setup. The
+installer checks for a Vulkan validation-layer API 1.4.335 or newer. This
+environment therefore cannot run CMake/Vulkan or AGC native regressions yet;
+that does not block the passing Python utilities.
 
 
 Reset-readiness audit: the active `/workspace/RecompileX-main` checkout was
