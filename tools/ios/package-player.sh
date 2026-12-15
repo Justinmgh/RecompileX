@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 
+script_dir=$(cd "$(dirname "$0")" && pwd)
 build="$1"
 moltenvk="$2"
 mkdir -p "$(dirname "$3")"
@@ -23,6 +24,10 @@ cp "$build"/core/libs/libs/*.prx "$frameworks/"
 cp "$build/core/recompiler/librx_runtime.dylib" "$frameworks/"
 cp "$moltenvk" "$frameworks/libMoltenVK.dylib"
 install_name_tool -id @rpath/libMoltenVK.dylib "$frameworks/libMoltenVK.dylib"
+manifest="$script_dir/../../ios-build-manifest.json"
+if [ -f "$manifest" ]; then
+    cp "$manifest" "$work/Payload/$(basename "$app")/RecompileXBuildManifest.json"
+fi
 
 rm -f "$output"
 (cd "$work" && zip -qry "$output" Payload)

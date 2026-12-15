@@ -1,12 +1,12 @@
 # RecompileX development status
 
-**2026-12-15 · Dreaming Sarah reached AGC shader creation on iOS 27.3 · AGC fixed mapping blocks gameplay · on-device compiler roadmap recorded**
+**2026-12-15 · AGC mapping correction published · targeted Codemagic PRX rebuild and IPA replacement prepared · device validation pending**
 
 ## Current development objectives
 
-- Current P0 is playable native Dreaming Sarah gameplay through LiveContainer. The latest user device test on iOS 27.3 reached AGC shader creation after successful guest arena setup, direct mapping, save-data search/mount/unmount and guest formatting.
+- Current P0 is playable native Dreaming Sarah gameplay through LiveContainer. The user-reported iOS 27.3 run reached AGC shader creation after successful guest arena setup, direct mapping, save-data search/mount/unmount and guest formatting.
 
-- Current crash: uncaught `std::runtime_error` “the AGC driver memory was not mapped at its fixed address,” thread 13, in `MapDriverMemory()` during `sceAgcCreateShader`. Investigate address, length, reservation conflicts and guest/host/GPU address use. The acceptance criterion remains user-confirmed rendering and functional input during native gameplay.
+- The reported `MapDriverMemory()` exception is addressed by a correction that claims and commits the fixed 2 MiB guest range through `GuestArena`, with diagnostics and an AGC regression assertion. It is reviewed and architecturally approved, published in `5c11eb208e16c34c95effa365b7fb1c037d6f491`, but has not yet been built or physically validated. The next acceptance evidence is successful shader creation, rendering and functional input during native gameplay.
 - Once the user confirms playability, shift P0 to the staged fully offline on-device native recompilation roadmap recorded below. Preserve the C++ reference backend, Linux conversion pipeline and separate RxPlayer.
 - Preserve LiveContainer compatibility and the shared IPA/ZIP artifact path. No game files or device logs enter GitHub or provider artifacts.
 - Keep RecompileX a native recompilation project. Preserve C++ as the reference backend, compare LLVM IR and direct ARM64 generation, and pursue fully offline on-device Mach-O generation, supported signing and loading, and LiveContainer compatibility. Investigate native execution thoroughly before drawing conclusions about platform limits.
@@ -39,8 +39,8 @@ checkpoints and cancellation on the physical iPhone before optimization.
 | Actions security | All 29 workflow files audited. Third-party action refs are pinned to full commit SHAs; checkout token persistence is disabled; both iOS manual build jobs are limited to `main`. Preserve these changes. Bitrise is on hold pending the user's support response. |
 | Selectable GitHub-hosted macOS runners | Both manual workflows retain macos-15, macos-26, macos-15-intel and macos-26-intel; macos-15 remains the default. Actual macOS/Xcode jobs remain unverified. |
 | P0 ARM64 guest va_list formatting crash | Explicit guest formatting and scanning paths read the PS5 SysV argument record. Mixed register/stack tests pass locally. Rebuild the iOS libraries and retest on device. |
-| Dreaming Sarah native gameplay P0 | User reports iOS 27.3 LiveContainer execution reached AGC shader creation. Arena and vsnprintf failures are past; `MapDriverMemory` fixed-address assertion is now the blocker. Device crash evidence is user-reported. |
-| Native iOS player / build path | Codemagic's manual libraries workflow builds libraries, runtime and RxPlayer, packaging both player artifacts. The previous user-started artifact/library build is usable as a candidate for reuse; actual reuse must be verified against the local `Game.dylib` and deployed library revisions. |
+| Dreaming Sarah native gameplay P0 | AGC fixed guest mapping correction is published and approved pending build/device validation. A targeted Codemagic PRX-only workflow and local IPA replacement path are prepared to avoid rebuilding the game or unrelated libraries. |
+| Native iOS player / build path | Codemagic retains the full manual fallback and now offers a separate manual AGC PRX-only workflow. The targeted path uses a fresh CMake build tree, builds declared dependencies, skips FFmpeg only for this AGC-only target, and emits an artifact manifest. No remote build was started. |
 | Codemagic native builds | User reports successful RxProbe ZIP download and standalone installation. The Codemagic iOS libraries workflow is now ready to produce the player artifact without a remote build being started here. |
 | RxProbe controls and LiveContainer (deprioritized) | User reports scene UI works through LiveContainer, bundled reference returns 42, and generated native dylib/hash diagnostics succeed. Generated dylib `dlopen` still fails with errno 1; unsigned IPA export is now the preferred next experiment. |
 
@@ -48,11 +48,11 @@ checkpoints and cancellation on the physical iPhone before optimization.
 
 | Component | Verified configuration |
 | --- | --- |
-| Linux x86-64 | `/workspace/RecompileX-main` is the `main` checkout. Codemagic implementation commit `b5466fa82c140da69aa618d2c637d1584eae09b4` was fast-forward published; GitHub API confirmed it as the main head immediately after publication. Direct Git fetch still fails through proxy port 8080. Git, Python, CMake, Ninja and local LLVM toolchains are available as recorded below. |
+| Linux x86-64 | `/workspace/RecompileX-main` is the `main` checkout. Git and Python 3.12 are available. CMake, Ninja and Vulkan development packages are not installed; local package metadata has no CMake/Ninja or Vulkan package candidates, and the network proxy blocks dependency retrieval. The existing local build directories do not contain the iOS tree or AGC test dependencies. |
 | macOS workflow builds | This workspace is Linux and has no Xcode or Apple SDK. Workflow parsing and synthetic setup checks do not verify hosted macOS builds. The first Codemagic RxProbe build success is user-reported; no new remote build was started for the native-player update. |
 | Provider documentation and account | Codemagic YAML, Xcode 26.6 image, M2 machine and pricing facts were checked against current official docs. The user reports that the personal account is connected to RecompileX and Test_Madeira-PATCHED. Bitrise is on hold; its prior security findings remain recorded below. |
 | GitHub security settings | The user reports selecting approval for all external contributors, read-only default workflow permissions, and disabling Actions from creating or approving pull requests. The Actions settings endpoint is unavailable to the connected GitHub API, so these choices were not independently verified. GitHub API metadata shows `main` has no branch protection and no repository ruleset. |
-| Provider scope | Codemagic is the primary alternative and is configured for manual use only. Its iOS libraries workflow now includes the player build and both player artifacts. Bitrise implementation work is paused pending provider support; WarpBuild is discontinued. No remote build was started for this native-player update. |
+| Provider scope | Codemagic is the primary alternative and remains manual only. It now has the full iOS libraries/player workflow and the targeted AGC library workflow. Bitrise is on hold; WarpBuild is discontinued. No remote build was started. |
 
 ### GitHub Actions security audit
 
@@ -550,7 +550,7 @@ The explicit guest formatting and scanning changes and synthetic SysV argument
 fixture are validated locally and published in `6790659f1571bd0b8f0eb859b79eb5dccfd6511e`
 with `[skip ci]`. Physical iPhone verification remains pending.
 
-### Dreaming Sarah native gameplay investigation
+### Dreaming Sarah AGC crash evidence before correction
 
 The user reports the latest locally recompiled Dreaming Sarah IPA installs and
 executes native ARM64 through LiveContainer on iOS 27.3. Guest arena setup and
@@ -561,7 +561,7 @@ observed. Native execution reaches AGC shader creation. These are user-reported
 physical-device findings; they do not yet meet the playable-game acceptance
 criterion.
 
-The current crash is `EXC_CRASH/SIGABRT`, thread 13, from uncaught
+At the time of the device report, the crash was `EXC_CRASH/SIGABRT`, thread 13, from uncaught
 `std::runtime_error`: “the AGC driver memory was not mapped at its fixed
 address.” The call chain is native guest code → `rx::Bridge<&sceAgcCreateShader>`
 → `sceAgcCreateShader` → `AgcDriverRegisterShader_nid_postfix` →
@@ -578,21 +578,11 @@ write-watch state. `FsTableAddress` retargets PS5 address `0xfe0040000` into
 this Apple range. No runtime evidence yet distinguishes an occupied address,
 reservation conflict, host address-space limit, or another `mmap` behavior.
 
-Next inspect how `GuestArena` reserves/maps the region, whether this address is
-inside the arena or an independently reserved range, and the actual returned
-pointer/errno before changing allocation semantics. Trace consumers of this
-region through CPU pointers, shader constant pointers and GPU-visible addresses;
-do not convert an address without auditing all consumers. Add a general
-cross-platform correction and focused tests only after the guest address
-invariants are understood. Audit nearby fixed-address assumptions in AGC and
-related graphics initialization. Keep duplicate SDL Objective-C class warnings
-as a separate issue; they are not evidence for this mapping failure.
-
-Before another build, compare the existing `Game.dylib` and iOS library
-revisions with the required source changes. If the correction only changes
-player-side AGC code and does not invalidate generated game code or PRX ABI,
-reuse the existing game dylib and library artifact to reduce device cycles and
-Codemagic minutes. Record the exact revisions and compatibility evidence.
+The subsequent arena/address audit and correction are recorded in the section
+below. The correction preserves exact guest addressing, records mapping errors,
+and leaves neighboring SDL class warnings as an independent issue. ABI/source
+review concluded that the existing `Game.dylib` can be reused with the updated
+AGC PRX; the targeted build and replacement tool below implement that path.
 
 ### AGC fixed guest mapping correction
 
@@ -649,6 +639,63 @@ and Vulkan integration test could not run because this workspace lacks
 CMake/Ninja and the AGC test dependencies. No Codemagic or GitHub Actions build
 was started; an iPhone test remains necessary before the correction is
 considered verified.
+
+### Targeted AGC library build and IPA replacement
+
+Codemagic now exposes **RecompileX AGC iOS library** as a separate dashboard
+workflow. It uses the existing manual trusted-main preflight, M2 and Xcode
+26.6. `tools/ios/build-codemagic-libraries.sh` accepts only `all` or
+`libSceAgcDriver`; the targeted selection uses a dedicated fresh
+`build-ios-agc-targeted` tree, configures a clean iPhoneOS arm64 build, then asks CMake for
+`libs_libSceAgcDriver`. CMake resolves that PRX's declared dependencies,
+including AGC shader generation, SDL2, PNG/JPEG/Zstd, runtime and NID patching.
+The targeted path still rebuilds host tools on each worker because Codemagic
+does not cache the CMake tree or host-tool directory. It skips the unrelated
+FFmpeg download/build only when both the iOS target and
+`ANYPS5_TARGETED_LIBRARY=libSceAgcDriver` are selected. The full workflow
+continues to build FFmpeg, all libraries, the runtime and player as fallback.
+The targeted workflow publishes only the changed PRX, manifest and build
+diagnostics; it does not package or upload a player or game IPA.
+
+The targeted worker does not rely on a cached `build-ios` tree. It receives
+the existing architecture/Xcode-specific ccache path; host tools are rebuilt,
+and FFmpeg is unnecessary for the AGC library's dependency graph. On a cold
+cache it still has to install CMake/Ninja, clone submodules, build host tools
+and the AGC PRX dependency graph. No build-duration guarantee is claimed.
+
+`tools/ios/write-ios-library-manifest.py` writes commit and recursive
+submodule provenance, SDK/deployment configuration, hashes, architectures,
+install names, dependencies and exported symbols. Full Codemagic builds now
+publish that manifest and include it in `RxPlayer.app`; conversion retains it
+inside a generated title IPA. `tools/ios/replace-ios-library-in-ipa.py`
+requires a baseline manifest tied to the original IPA and targeted manifest. It
+checks source ancestry, matching recursive submodule revisions, IPA PRX hash,
+arm64/iPhoneOS platform, deployment target, exports, dependencies and install
+name before replacing only `Frameworks/libSceAgcDriver.prx`. It updates the
+embedded manifest to record the replacement, validates ZIP integrity and
+confirms every other member—including `Game.dylib`, RxPlayer, runtime and
+unchanged PRXs—remains byte-identical. The resulting unsigned IPA can be
+wrapped with `tools/ios/package-unsigned-ipa.sh` for iPhone downloads.
+The replacement utility rejects an IPA that already contains a provisioning
+profile or app code-signature directory; LiveContainer should sign the
+resulting unsigned package after import.
+
+The old Dreaming Sarah IPA and its producing Codemagic artifact are not in this
+workspace. If that legacy IPA lacks the embedded manifest,
+`tools/ios/create-ipa-library-baseline.py` inspects its PRX binaries and makes a
+baseline using the source SHA recorded in the Codemagic build record. It also
+requires no third-party submodule changes and only AGC/build/docs changes
+between base and target. The SHA is operator-supplied because the historical
+IPA has no cryptographic source-revision record; the generated manifest states
+this limitation. If the build record or exact IPA baseline cannot be matched,
+do not use the targeted package; run the full workflow and regenerate the
+title IPA instead.
+
+Synthetic local replacement tests passed for ZIP integrity, exact replacement
+bytes, unchanged game/player/runtime/library entries, embedded provenance
+updates, and rejection of dependency changes. These tests use fixture Mach-O
+tool output; they do not validate actual Xcode-produced PRXs. Python syntax
+checks passed. A macOS target build and real IPA comparison remain pending.
 
 ### P0 ARM64 va_list formatting crash
 
@@ -958,49 +1005,60 @@ still exits 1 with the same ten findings against upstream.
    checks C, C++, Objective-C, Objective-C++ target triples plus UIKit before
    compilation. A macOS/Xcode run must still verify the real SDK and compile
    commands end to end.
-2. Add a narrowly scoped AGC mapping diagnostic/test after inspecting guest
-   arena ranges and downstream CPU/shader/GPU address consumers. Identify the
-   exact device-side `mmap` return and errno before choosing a correction.
-3. Check reuse of the existing Dreaming Sarah `Game.dylib` and library artifact
-   against the source revisions. Do not recompile/rebuild unnecessarily.
-4. After a validated correction, the user must initiate any required Codemagic
-   build and retest on the iPhone. Capture requested/actual mapping address,
-   length, alignment, protection, flags and errno. Acceptance requires actual
-   rendering and functional input in native gameplay through LiveContainer.
-5. Investigate duplicate SDL Objective-C class warnings separately, including
-   class ownership/linkage and possible effects; they are not implicated by
-   the observed MapDriverMemory exception.
-6. Only after user-confirmed gameplay, begin the staged unsigned IPA export,
+2. The user must initiate the targeted Codemagic AGC library workflow and
+   provide its PRX/manifest plus the existing Dreaming Sarah IPA and its
+   producing Codemagic revision for actual artifact compatibility/repackaging.
+   The workspace contains no title IPA, Game.dylib or prior PRX to compare.
+3. Physical-device validation remains outstanding. Capture mapping success,
+   shader creation, rendering and functional input through LiveContainer. Only
+   user-confirmed playable gameplay completes this P0.
+4. Investigate duplicate SDL Objective-C class warnings separately, including
+   class ownership/linkage and possible effects; they were not implicated by
+   the prior MapDriverMemory exception.
+5. Only after user-confirmed gameplay, begin the staged unsigned IPA export,
    local IPA packaging, native Mach-O linking and full on-device recompilation
    phases recorded above and in DEVELOPMENT_TASKS.md.
-7. The three earlier tooling failures and ten convention errors remain
+6. The three earlier tooling failures and ten convention errors remain
    separate. No unrelated cleanup or GPU changes were made.
-8. The Release bridge test crashes were investigated independently. All ten
+7. The Release bridge test crashes were investigated independently. All ten
    Release recompiler tests now pass; the two bridge tests passed three
    consecutive reruns. They are not implicated by the player crash.
-9. The hosted macOS runner choices have not been exercised by actual Xcode
+8. The hosted macOS runner choices have not been exercised by actual Xcode
    builds. The runner dropdown still defaults to macos-15; user-started
    workflow_dispatch runs are required for end-to-end verification.
-10. The user confirmed the RxProbe ZIP worked on iPhone. The updated Codemagic
-   libraries/player workflow remains unverified until the next user-started
-   run; no build was dispatched here.
-11. Bitrise Build Hub remains on hold pending the provider support response.
+9. The user confirmed the RxProbe ZIP worked on iPhone. Both Codemagic full
+    and targeted iOS workflows remain unverified until a user-started run; no
+    build was dispatched here.
+10. Bitrise Build Hub remains on hold pending the provider support response.
    Preserve the previous security audit and do not implement or activate a pool.
    WarpBuild remains discontinued for personal GitHub accounts.
 
 ## Pending user decisions and authorizations
 
-- The user must initiate the next Codemagic iOS libraries build and the
-  physical iPhone test. Provide sanitized player diagnostics and progress,
-  plus a redacted crash stack if termination recurs. Keep game data local.
+- The user must initiate the targeted **RecompileX AGC iOS library** workflow
+  and physical iPhone retest. Supply the resulting PRX/manifest and the
+  existing Dreaming Sarah IPA with its producing Codemagic commit SHA for
+  local validation. Provide sanitized diagnostics if termination recurs; keep
+  game data local.
+- Dashboard sequence: open Codemagic → RecompileX → Workflows →
+  **RecompileX AGC iOS library** → select `main` at current published HEAD →
+  Start new build. Download `libSceAgcDriver.prx` and
+  `ios-build-manifest.json`. Do not select the full iOS libraries workflow
+  unless the targeted artifact compatibility checks fail.
+- For a legacy base IPA with no embedded manifest, create a baseline locally
+  from the full commit SHA shown in the Codemagic build that produced that
+  player's libraries:
+  `python3 tools/ios/create-ipa-library-baseline.py --ipa DreamingSarah.ipa --source-commit <full-sha> --target-manifest ios-build-manifest.json --output DreamingSarah-baseline.json`.
+  Replace the PRX only after the baseline tool succeeds:
+  `python3 tools/ios/replace-ios-library-in-ipa.py --ipa DreamingSarah.ipa --base-manifest DreamingSarah-baseline.json --target-manifest ios-build-manifest.json --replacement libSceAgcDriver.prx --output DreamingSarah-updated.ipa`.
+  Wrap the output with `bash tools/ios/package-unsigned-ipa.sh DreamingSarah-updated.ipa`, then import the ZIP into LiveContainer. Keep the IPA, game library, PRX and diagnostics local.
 - Routine validated fast-forward pushes to icbto09/RecompileX main are
   authorized. Include [skip ci] and review triggers before each push.
   Preserve published history. CI builds require separate explicit
   authorization.
-- Only the user may initiate the next build. For this P0, first exercise the
-  converted Dreaming Sarah title; compare LiveContainer and standalone only
-  after native player evidence is collected. Keep raw logs and private paths
-  local.
+- Only the user may initiate remote builds. For this P0, test the repacked
+  Dreaming Sarah IPA through LiveContainer; compare standalone only after
+  native player evidence is collected. Keep raw logs and private paths local.
 - Bitrise remains on hold until the user supplies its support response and
   further instructions. The earlier audit still records the GitHub settings,
   workflow protection and isolation questions that would need review before a

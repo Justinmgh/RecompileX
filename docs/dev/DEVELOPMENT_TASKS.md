@@ -29,7 +29,12 @@ evidence or decision needed to continue in [Development status](DEVELOPMENT_STAT
   `GuestArena` and commits it over the arena's inaccessible reservation, with
   requested/candidate address, range, protection, alignment and error
   diagnostics. The AGC FS-table regression now verifies the full fixed region
-  is accessible. Continue auditing neighboring fixed-address assumptions and
+  is accessible. This correction was reviewed and approved, then published in
+  `5c11eb208e16c34c95effa365b7fb1c037d6f491`; its local build/test and iPhone
+  validation remain pending. Use the targeted Codemagic library workflow and
+  replace only `libSceAgcDriver.prx` in the existing Dreaming Sarah IPA when its
+  baseline revision and artifact metadata validate. Keep the full build as a
+  fallback. Continue auditing neighboring fixed-address assumptions and
   validate the Apple mapping on device before calling the correction complete.
   Preserve input, audio, UIKit/SDL functionality and prior arena/va_list fixes.
   Do not suppress the exception, fake a successful mapping or special-case a
@@ -56,21 +61,31 @@ evidence or decision needed to continue in [Development status](DEVELOPMENT_STAT
   significant effort on runtime signing unless the IPA route fails. Preserve
   all existing RxProbe diagnostics. The two-instruction interpreter remains
   only an instruction-data diagnostic.
-- **Codemagic native builds.** Keep the two manual M2 workflows on trusted
+- **Codemagic native builds.** Keep the manual M2 workflows on trusted
   GitHub main. Preserve the original unsigned IPA and verified ZIP across
   providers. The ZIP resolves the reported Safari installation prompt. The
   libraries workflow now builds the player as well, publishes both player
   artifacts and uses the shared MoltenVK/package helpers. Actual Codemagic
   execution remains user initiated.
-- **iOS libraries and Dreaming Sarah.** Build the full libraries, runtime and
-  player from the trusted main revision. Confirm the `6790659f15` formatting
-  fix is in the checkout. Force the native iPhoneOS SDK and reject Mac
-  Catalyst/simulator targets for the main CMake build and FFmpeg/vcpkg. Run
-  fail-fast SDK, target-triple and UIKit checks before compilation. Then use
-  `tools/ios/convert_game.py` locally to produce the Dreaming Sarah title IPA.
-  Install through the user's chosen signing/LiveContainer path and record
-  first-frame, guest-start and playability results. Keep game files and device
-  logs out of GitHub and provider uploads.
+- **iOS libraries and Dreaming Sarah.** First manually run Codemagic's
+  **RecompileX AGC iOS library** workflow at current `main`. It configures a
+  fresh iOS build tree and builds only `libSceAgcDriver.prx` plus CMake-declared
+  dependencies. It skips the unrelated FFmpeg build only in this explicitly
+  guarded AGC-only mode; it still rebuilds host tools and the generated AGC
+  shader compiler. It does not build/package the player or the other 413 PRXs.
+  Generate a baseline manifest from the full build revision that produced the
+  existing Dreaming Sarah IPA, then use
+  `tools/ios/replace-ios-library-in-ipa.py` to replace the AGC PRX. The tool
+  requires matching source/submodule provenance, arm64 iPhoneOS/deployment,
+  exports, dependencies and install name; it checks ZIP integrity and preserves
+  `Game.dylib`, player, runtime and all other IPA members byte-for-byte. A
+  historical IPA with no embedded build manifest needs its source revision
+  from the producing Codemagic build record. If this provenance or ABI check
+  fails, use the full **RecompileX iOS libraries** workflow as fallback and
+  regenerate the title IPA with `tools/ios/convert_game.py`. Force the native
+  iPhoneOS SDK and reject Mac Catalyst/simulator targets. Install through the
+  chosen LiveContainer path and record first-frame, guest-start and playability
+  results. Keep game files and device logs out of GitHub and provider uploads.
 - **Native recompilation architecture.** Retain C++ as the reference backend.
   Recompile guest code into native machine code. Prioritize LLVM IR
   recompilation, direct ARM64 generation, and fully offline on-device Mach-O

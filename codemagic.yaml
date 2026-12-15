@@ -47,8 +47,37 @@ workflows:
       - configure.log
       - build.log
       - ios-build-summary.md
+      - ios-build-manifest.json
       - build-ios/core/libs/libs/*.prx
       - build-ios/core/recompiler/librx_runtime.dylib
       - RxPlayer-unsigned.ipa
       - RxPlayer-unsigned.zip
       - player-build.log
+  recompilex-agc-library:
+    name: RecompileX AGC iOS library
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: "26.6"
+      vars:
+        IOS_TARGET_ARCH: arm64
+        IOS_DEPLOYMENT_TARGET: "18.0"
+        IOS_BUILD_JOBS: "3"
+        IOS_BUILD_TARGET: libSceAgcDriver
+        CCACHE_MAXSIZE: 3G
+    cache:
+      cache_paths:
+        - ~/Library/Caches/recompilex/codemagic/ios-libs/arm64-xcode-26.6/ccache
+    scripts:
+      - name: Verify manual trusted main and M2 toolchain
+        script: bash tools/ios/verify-codemagic-build-context.sh
+      - name: Install native build tools
+        script: brew install cmake ninja ccache pkg-config
+      - name: Build only libSceAgcDriver and declared dependencies
+        script: bash tools/ios/build-codemagic-libraries.sh
+    artifacts:
+      - configure.log
+      - build.log
+      - ios-build-summary.md
+      - ios-build-manifest.json
+      - build-ios-agc-targeted/core/libs/libs/libSceAgcDriver.prx
