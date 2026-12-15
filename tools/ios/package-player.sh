@@ -10,6 +10,8 @@ app="$build/core/recompiler/RxPlayer.app"
 [ -x "$app/RxPlayer" ] || { echo "missing $app/RxPlayer" >&2; exit 1; }
 [ -f "$build/core/recompiler/librx_runtime.dylib" ] || { echo "missing librx_runtime.dylib" >&2; exit 1; }
 [ -f "$moltenvk" ] || { echo "missing $moltenvk" >&2; exit 1; }
+prx_count=$(find "$build/core/libs/libs" -type f -name '*.prx' -print | wc -l | tr -d ' ')
+[ "$prx_count" -gt 0 ] || { echo "no iOS PRX libraries were built" >&2; exit 1; }
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -24,4 +26,5 @@ install_name_tool -id @rpath/libMoltenVK.dylib "$frameworks/libMoltenVK.dylib"
 
 rm -f "$output"
 (cd "$work" && zip -qry "$output" Payload)
-echo "packaged $(ls "$frameworks" | wc -l | tr -d ' ') frameworks into $output"
+bash "$(dirname "$0")/package-unsigned-ipa.sh" "$output"
+echo "packaged $prx_count PRX libraries and runtime into $output"

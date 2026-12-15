@@ -124,19 +124,7 @@ jobs:
         run: |
           set -euo pipefail
           dir="$RUNNER_TEMP/moltenvk"
-          mkdir -p "$dir"
-          gh release download "$MOLTENVK_TAG" --repo KhronosGroup/MoltenVK --pattern MoltenVK-ios.tar --dir "$dir"
-          tar -xf "$dir/MoltenVK-ios.tar" -C "$dir"
-          dylib=$(find "$dir" -name libMoltenVK.dylib -path '*iOS*' ! -path '*imulator*' | head -n 1)
-          if [ -z "$dylib" ]; then
-            dylib=$(find "$dir" -path '*dynamic*' -path '*ios-arm64/MoltenVK.framework/MoltenVK' | head -n 1)
-          fi
-          if [ -z "$dylib" ]; then
-            tar -tf "$dir/MoltenVK-ios.tar" | head -n 200
-            exit 1
-          fi
-          lipo -info "$dylib"
-          vtool -show-build "$dylib" | grep -i platform
+          dylib=$(bash tools/ios/fetch-moltenvk.sh "$dir" "$MOLTENVK_TAG" | tail -n 1)
           echo "dylib=$dylib" >> "$GITHUB_OUTPUT"
 
       - name: Package the player
@@ -168,6 +156,7 @@ jobs:
             build-ios/core/recompiler/librx_runtime.dylib
             player-build.log
             RxPlayer-unsigned.ipa
+            RxPlayer-unsigned.zip
 
       - name: Fail when the build failed
         if: ${{ steps.build.outputs.status != '0' }}

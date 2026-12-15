@@ -16,25 +16,37 @@ evidence or decision needed to continue in [Development status](DEVELOPMENT_STAT
 
 ## Current tasks
 
-- **P0 RxProbe device controls and LiveContainer.** The user reports that
-  Codemagic built RxProbe, the ZIP downloaded and standalone installation
-  worked. LiveContainer showed a black screen. Standalone generated a dylib
-  offline, but `dlopen` returned `code signature invalid (errno=1)` at slice
-  0, offset `0x8070`, size `0x200`. No native call was confirmed.
-  The signature audit, embedded control, scene lifecycle and persistent
-  diagnostics are implemented. LiveContainer remains required to conserve
-  sideloading slots. On the next user-authorized build, compare **1. Bundled**
-  and **2. Generate** offline in both environments. Record whether a scene
-  appears, the installed signature metadata and the last successful stage.
-  Neither a trust cause nor a LiveContainer fix is confirmed yet.
+- **P0 native player and Dreaming Sarah proof of concept.** Temporarily
+  deprioritize RxProbe device controls and on-device signature investigation.
+  Preserve their implementations, diagnostics and findings. Use the existing
+  native C++ reference backend, iOS player and recompilation pipeline to
+  produce the next testable Dreaming Sarah title. The guest-aware Apple
+  `va_list`/`vsnprintf` correction from commit `6790659f15` must be included
+  in the iOS libraries build. Keep game files local, preserve LiveContainer
+  compatibility and do not add game-specific workarounds. The next physical
+  device run is required to confirm the first rendered frame and playable
+  execution.
+- **RxProbe controls and signature investigation (deferred, preserve).** The
+  user reports that Codemagic built RxProbe, the ZIP downloaded and standalone
+  installation worked. LiveContainer showed a black screen. Standalone
+  generated a dylib offline, but `dlopen` returned `code signature invalid
+  (errno=1)` at slice 0, offset `0x8070`, size `0x200`. Keep the signature
+  audit, embedded control, scene lifecycle, persistent diagnostics and
+  two-instruction ARM64 diagnostic. Do not expand the diagnostic interpreter
+  into an execution backend or conventional emulator.
 - **Codemagic native builds.** Keep the two manual M2 workflows on trusted
   GitHub main. Preserve the original unsigned IPA and verified ZIP across
-  providers. The ZIP resolves the reported Safari installation prompt.
-  The libraries workflow still needs separate user-initiated validation.
-- **iOS libraries and Dreaming Sarah.** After a trusted build of the libraries,
-  verify the guest-aware formatting fix on iPhone and compare guest memory
-  diagnostics with the previous crash. Keep game files and device logs out of
-  GitHub and provider uploads.
+  providers. The ZIP resolves the reported Safari installation prompt. The
+  libraries workflow now builds the player as well, publishes both player
+  artifacts and uses the shared MoltenVK/package helpers. Actual Codemagic
+  execution remains user initiated.
+- **iOS libraries and Dreaming Sarah.** Build the full libraries, runtime and
+  player from the trusted main revision. Confirm the `6790659f15` formatting
+  fix is in the checkout, then use `tools/ios/convert_game.py` locally to
+  produce the Dreaming Sarah title IPA. Install through the user's chosen
+  signing/LiveContainer path and record first-frame, guest-start and
+  playability results. Keep game files and device logs out of GitHub and
+  provider uploads.
 - **Native recompilation architecture.** Retain C++ as the reference backend.
   Recompile guest code into native machine code. Prioritize LLVM IR
   recompilation, direct ARM64 generation, and fully offline on-device Mach-O

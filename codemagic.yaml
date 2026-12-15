@@ -41,9 +41,14 @@ workflows:
         script: brew install cmake ninja ccache pkg-config
       - name: Build iOS libraries
         script: bash tools/ios/build-codemagic-libraries.sh
+      - name: Build and package RxPlayer
+        script: bash tools/ios/build-codemagic-player.sh "$CM_BUILD_DIR/RxPlayer-unsigned.ipa"
     artifacts:
       - configure.log
       - build.log
       - ios-build-summary.md
       - build-ios/core/libs/libs/*.prx
       - build-ios/core/recompiler/librx_runtime.dylib
+      - RxPlayer-unsigned.ipa
+      - RxPlayer-unsigned.zip
+      - player-build.log

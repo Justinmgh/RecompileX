@@ -90,8 +90,14 @@ On iPhone, download the ZIP in Safari and extract the IPA; opening the IPA URL
 directly may invoke iOS app installation instead of saving the file. The iOS
 libraries workflow recursively initializes submodules and reuses the existing
 host-tool and FFmpeg build scripts before configuring CMake/Ninja for iOS
-ARM64. It exposes the existing PRX/runtime outputs plus configuration/build
-logs and the build summary as downloadable artifacts.
+ARM64. The provider-neutral `tools/ios/fetch-moltenvk.sh`,
+`tools/ios/build-codemagic-player.sh` and `tools/ios/package-player.sh` now
+perform the same player build and packaging steps on Codemagic and GitHub.
+The package script checks that PRX libraries, the runtime and MoltenVK are
+present before packaging. It calls `tools/ios/package-unsigned-ipa.sh`, which
+validates the ZIP and compares the enclosed IPA byte-for-byte with the source.
+The workflow exposes the existing PRX/runtime outputs, both player artifacts,
+configuration/build logs and the build summary as downloadable artifacts.
 
 Official Codemagic documentation lists 500 free M2 minutes per month on an
 individual personal account, reset on the first day of each month. Free minutes
@@ -107,13 +113,16 @@ so Homebrew LLVM is not installed unnecessarily.
 
 The user reports that the first RxProbe build completed successfully. That
 build's direct IPA download caused Safari on iPhone to invoke the installer.
-After the ZIP packaging update is published, a user can start **RxProbe
-unsigned IPA** (`rxprobe-unsigned-ipa`) from the Codemagic RecompileX app by
-clicking **Start new build**, selecting branch **main**, and starting the
-workflow. Download `RxProbe-unsigned.zip` on iPhone and extract the enclosed
-IPA; `RxProbe-unsigned.ipa` remains available as a separate artifact. For
-libraries, choose **RecompileX iOS libraries** (`recompilex-ios-libraries`).
-This update does not start a build.
+Both Codemagic workflows now use the shared player/IPA packaging helpers. A
+user can start **RxProbe unsigned IPA** (`rxprobe-unsigned-ipa`) from the
+Codemagic RecompileX app by clicking **Start new build**, selecting branch
+**main**, and starting the workflow. Download `RxProbe-unsigned.zip` on iPhone
+and extract the enclosed IPA; `RxProbe-unsigned.ipa` remains available as a
+separate artifact. The **RecompileX iOS libraries**
+(`recompilex-ios-libraries`) workflow builds the libraries, runtime and
+`RxPlayer`, then publishes `RxPlayer-unsigned.ipa` and
+`RxPlayer-unsigned.zip` together with the PRX libraries and logs. This update
+does not start a build.
 
 #### Bitrise Build Hub: on hold
 
@@ -189,10 +198,13 @@ These were checked by compiling every source file of these libraries for ARM64 o
 
 ## Stage 3: the player app
 
-The player is one iOS app, `RxPlayer`, that runs a recompiled game. It holds no game content. The **iOS libraries** workflow builds it when its *player* input is on, and uploads `RxPlayer-unsigned.ipa` with the libraries:
+The player is one iOS app, `RxPlayer`, that runs a recompiled game. It holds no game content. The **iOS libraries** workflow builds it when its *player* input is on, and the Codemagic **RecompileX iOS libraries** workflow builds it on every manual run. Both upload `RxPlayer-unsigned.ipa` and the byte-for-byte verified `RxPlayer-unsigned.zip` with the libraries:
 
 - `Payload/RxPlayer.app/RxPlayer`, built from `core/recompiler/player/Player.mm`.
 - `Frameworks/`: the 414 libraries, `librx_runtime.dylib` and MoltenVK (`libMoltenVK.dylib`, from the MoltenVK release named in the workflow) as the Vulkan driver.
+
+The base player contains no game. `tools/ios/convert_game.py` adds a locally
+recompiled `Game.dylib` to `Frameworks/` when it creates a title IPA.
 
 A game is added outside GitHub: its recompiled library goes into the app as `Frameworks/Game.dylib`, and its data folder goes into the app's Documents folder as `app0`. LiveContainer (or another signer) signs the app when it is installed.
 
@@ -213,7 +225,7 @@ Until the player can convert games itself, `tools/ios/convert_game.py` makes a g
 python3 tools/ios/convert_game.py --game <folder with eboot.bin> --libs <unzipped artifact> --out <output folder>
 ```
 
-It unwraps `eboot.bin` (an already decrypted container), relinks it, recompiles it to C++, compiles that for iOS ARM64 and links `<title ID>.dylib` against the artifact's libraries. If the artifact has `RxPlayer-unsigned.ipa`, it also writes `<title ID>.ipa` with the library added as `Frameworks/Game.dylib`. A second run with the same recompiler skips the files that did not change. The compile uses the PC's own C++ headers with Apple's integer types (`tools/ios/host-headers`), because no iOS SDK is available off a Mac.
+It unwraps `eboot.bin` (an already decrypted container), relinks it, recompiles it to C++, compiles that for iOS ARM64 and links `<title ID>.dylib` against the artifact's libraries. If the artifact has `RxPlayer-unsigned.ipa`, it also writes `<title ID>.ipa` with the library added as `Frameworks/Game.dylib`. A second run with the same recompiler skips the files that did not change. The compile uses the PC's own C++ headers with Apple's integer types (`tools/ios/host-headers`), because no iOS SDK is available off a Mac. Keep the game directory local; do not upload it to GitHub or Codemagic.
 
 ## Decisions
 

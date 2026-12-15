@@ -1,12 +1,13 @@
 # RecompileX development status
 
-**2026-12-15 · RxProbe device investigation · ZIP and standalone UI confirmed by user · native loading rejected · LiveContainer retest pending**
+**2026-12-15 · Native iOS player P0 resumed · Dreaming Sarah build path prepared · device validation pending**
 
 ## Current development objectives
 
-- Diagnose the reported offline load rejection and LiveContainer black screen with independent controls. LiveContainer support is required because standalone installs consume sideloading slots.
+- Prioritize a playable native PS5 game proof of concept using the existing iOS player and recompilation pipeline. RxProbe controls and on-device signature investigation are temporarily deferred; their implementations, diagnostics and findings remain preserved.
 
-- Rebuild the iOS libraries with the guest-aware formatting fix, then verify Dreaming Sarah on iPhone. The latest device run stops in guest vsnprintf.
+- Rebuild the iOS libraries, runtime and player with the guest-aware formatting fix, convert Dreaming Sarah locally, and verify first rendered frame and playable execution on iPhone. The latest device run stopped in guest vsnprintf after successful arena setup, guest startup and save-data search.
+- Preserve LiveContainer compatibility and the shared IPA/ZIP artifact path. No game files or device logs enter GitHub or provider artifacts.
 - Keep RecompileX a native recompilation project. Preserve C++ as the reference backend, compare LLVM IR and direct ARM64 generation, and pursue fully offline on-device Mach-O generation, supported signing and loading, and LiveContainer compatibility. Investigate native execution thoroughly before drawing conclusions about platform limits.
 - Keep GitHub as the source and management platform; preserve manual GitHub-hosted macOS runner choices and security improvements. Codemagic is the primary alternative build provider. Bitrise is on hold pending the user's support response; WarpBuild is discontinued for personal GitHub accounts.
 - Keep this document current for Codex and the Game Troubleshooting and Development ChatGPT project. Keep raw logs and investigation notes out of the repository.
@@ -22,18 +23,19 @@ The project publishes routine instructions in [Development tasks](DEVELOPMENT_TA
 | Selectable GitHub-hosted macOS runners | Both manual workflows retain macos-15, macos-26, macos-15-intel and macos-26-intel; macos-15 remains the default. Actual macOS/Xcode jobs remain unverified. |
 | P0 ARM64 guest va_list formatting crash | Explicit guest formatting and scanning paths read the PS5 SysV argument record. Mixed register/stack tests pass locally. Rebuild the iOS libraries and retest on device. |
 | Dreaming Sarah retest | The latest device report confirms initial arena correction, first direct mapping, guest startup and save-data search. Device retest of the vsnprintf correction is pending. |
-| Codemagic native builds | User reports successful RxProbe ZIP download and standalone installation. No new build dispatched. |
-| P0 RxProbe device controls and LiveContainer | Standalone UI and generation worked. Loading failed before lookup. Scene support, bundled reference and on-device diagnostics await retest. |
+| Native iOS player / Dreaming Sarah P0 | The provider-independent player build path is prepared. Codemagic's libraries workflow now builds the full libraries, runtime and RxPlayer, packages both player artifacts, and remains manual only. User-initiated build and physical-device validation are pending. |
+| Codemagic native builds | User reports successful RxProbe ZIP download and standalone installation. The Codemagic iOS libraries workflow is now ready to produce the player artifact without a remote build being started here. |
+| RxProbe controls and LiveContainer (deferred) | Standalone UI and generation worked. Loading failed before lookup. Scene support, bundled reference and on-device diagnostics are preserved for later retest. |
 
 ## Environment configuration and limitations
 
 | Component | Verified configuration |
 | --- | --- |
 | Linux x86-64 | `/workspace/RecompileX-main` is the `main` checkout. Codemagic implementation commit `b5466fa82c140da69aa618d2c637d1584eae09b4` was fast-forward published; GitHub API confirmed it as the main head immediately after publication. Direct Git fetch still fails through proxy port 8080. Git, Python, CMake, Ninja and local LLVM toolchains are available as recorded below. |
-| macOS workflow builds | This workspace is Linux and has no Xcode or Apple SDK. Workflow parsing and synthetic setup checks do not verify hosted macOS builds. The first Codemagic RxProbe build success is user-reported; no build was started for the ZIP update. |
+| macOS workflow builds | This workspace is Linux and has no Xcode or Apple SDK. Workflow parsing and synthetic setup checks do not verify hosted macOS builds. The first Codemagic RxProbe build success is user-reported; no new remote build was started for the native-player update. |
 | Provider documentation and account | Codemagic YAML, Xcode 26.6 image, M2 machine and pricing facts were checked against current official docs. The user reports that the personal account is connected to RecompileX and Test_Madeira-PATCHED. Bitrise is on hold; its prior security findings remain recorded below. |
 | GitHub security settings | The user reports selecting approval for all external contributors, read-only default workflow permissions, and disabling Actions from creating or approving pull requests. The Actions settings endpoint is unavailable to the connected GitHub API, so these choices were not independently verified. GitHub API metadata shows `main` has no branch protection and no repository ruleset. |
-| Provider scope | Codemagic is the primary alternative and is configured for manual use only. Bitrise implementation work is paused pending provider support; WarpBuild is discontinued. No remote build was started for this ZIP update; the prior successful RxProbe build is user-reported. |
+| Provider scope | Codemagic is the primary alternative and is configured for manual use only. Its iOS libraries workflow now includes the player build and both player artifacts. Bitrise implementation work is paused pending provider support; WarpBuild is discontinued. No remote build was started for this native-player update. |
 
 ### GitHub Actions security audit
 
@@ -121,8 +123,10 @@ The separate checkout preserves the original worktree.
 
 ## Completed work and relevant commit references
 
-### P0 RxProbe device controls and LiveContainer
+### RxProbe device controls and LiveContainer (deferred)
 
+The native player proof of concept now has priority. Preserve the following
+diagnostic implementation and evidence for a later user-authorized retest.
 The user confirmed that the Codemagic ZIP downloaded and that standalone
 installation displayed the interface. Offline generation reached `dlopen`,
 which returned `code signature invalid (errno=1)`, slice offset 0, blob offset
@@ -313,10 +317,14 @@ stale revision.
 
 RxProbe reuses `tools/ios/build-rx-probe.sh` and exposes both
 `RxProbe-unsigned.ipa` and `RxProbe-unsigned.zip` as downloadable artifacts. The
-libraries workflow
-recursively initializes submodules, uses the existing host-tool and FFmpeg
-scripts, configures the existing iOS CMake/Ninja build and exposes PRX/runtime
-outputs, logs and the summary. `tools/ios/build-host-tools.sh` now honors
+libraries workflow recursively initializes submodules, uses the existing
+host-tool and FFmpeg scripts, configures the existing iOS CMake/Ninja build,
+then builds `rx_player` and `rx_runtime`. The provider-neutral
+`tools/ios/fetch-moltenvk.sh`, `tools/ios/build-codemagic-player.sh` and
+`tools/ios/package-player.sh` produce `RxPlayer-unsigned.ipa` and its verified
+`RxPlayer-unsigned.zip`. The package contains the 414 PRX libraries, runtime
+and MoltenVK; the game-specific `Game.dylib` is still added locally by
+`tools/ios/convert_game.py`. `tools/ios/build-host-tools.sh` now honors
 `IOS_BUILD_JOBS`; Codemagic limits host and target parallelism to three jobs.
 Its cache directories are scoped by ARM64/M2 and Xcode 26.6. ccache checks
 compiler content; FFmpeg cache reuse requires a fingerprint of the FFmpeg
@@ -347,8 +355,12 @@ Codemagic ZIP download and standalone installation.
 The user reports that the first RxProbe build completed successfully. Its IPA
 artifact opened the iOS installation mechanism when downloaded through Safari
 on iPhone, rather than being saved as a file. The shared ZIP wrapper below is
-the delivery fix. The user confirmed the ZIP worked on iPhone. The libraries workflow remains selectable as
-**RecompileX iOS libraries**. No build was initiated for this update.
+the delivery fix. The user confirmed the ZIP worked on iPhone. The libraries
+workflow remains selectable as **RecompileX iOS libraries** and is now the path
+for the updated native player. No build was initiated for this update. The next
+user-started run must use the trusted published `main` head, retain the
+guest-aware formatting correction, and provide the PRX/runtime/player
+artifacts needed for local Dreaming Sarah conversion.
 
 The implementation was published directly to `main` as
 `b5466fa82c140da69aa618d2c637d1584eae09b4` (`build(ios): add Codemagic native
@@ -390,6 +402,58 @@ fast-forward published to `main` in
 confirmed that commit as the `main` head and reported no push-triggered Actions
 runs. This status follow-up records the publication result; no remote build was
 started.
+
+### Native iOS player P0 readiness
+
+The current priority is a playable native Dreaming Sarah proof of concept.
+The existing `core/recompiler/player/Player.mm` remains the general player:
+it opens `Documents/app0`, loads `Frameworks/Game.dylib`, points SDL and the
+guest libraries at bundled MoltenVK, and starts the guest through the native
+recompiler entry points. No game-specific player path or interpreter backend
+was added. The two-instruction interpreter remains only the independent ARM64
+diagnostic control.
+
+The Apple guest-aware formatting correction is present on `main` in
+`6790659f15` (`fix(libc): parse guest va_list on Apple [skip ci]`).
+`core/libs/prx/libc/src/Formatting.cpp` now routes explicit guest `vsnprintf`
+and related formatting/scanning calls through the PS5 System V argument record;
+native variadic wrappers retain their native `va_list` path. The existing
+mixed integer, string, pointer, floating-point, dynamic width/precision,
+register-exhaustion, stack and mixed-type regression coverage remains in the
+checkout. The Codemagic preflight selects the published `main` commit, so the
+next iOS build will include this correction.
+
+The Codemagic **RecompileX iOS libraries** workflow now performs the complete
+player preparation on the M2/Xcode 26.6 image: recursive submodules, host
+generators, iOS FFmpeg, all PRX libraries, `librx_runtime.dylib`, `rx_player`,
+`rx_runtime`, MoltenVK v1.4.2, and the unsigned player IPA. The shared package
+checks the required runtime, MoltenVK and PRX set, then publishes both
+`RxPlayer-unsigned.ipa` and `RxPlayer-unsigned.zip`. GitHub's iOS workflow uses
+the same MoltenVK fetch and ZIP helper while preserving its runner dropdown,
+manual dispatch and artifact name.
+
+The remaining end-to-end procedure is:
+
+1. The user starts **RecompileX iOS libraries** manually in Codemagic on
+   branch `main`; no provider build is started by this workspace.
+2. Download the PRX/runtime/player artifacts. Keep the game directory and
+   decrypted `eboot.bin` on the conversion Mac or Linux PC.
+3. Run `tools/ios/convert_game.py --game <local game> --libs <unzipped
+   artifact> --out <local output>`. It relinks and recompiles the guest into
+   `Game.dylib`, inserts it into the player IPA and leaves game data local.
+4. Install the resulting title IPA using the user's supported signing path,
+   including LiveContainer when selected. Place the local game data at the
+   app's `Documents/app0` and launch it.
+5. Record whether the app reaches guest startup, first rendered frame and
+   playable input. Preserve `Documents/player.log` and device diagnostics
+   locally; do not upload them automatically.
+
+This Linux workspace can validate scripts, YAML, package contents and the
+formatting source but cannot verify Xcode, Mach-O loading or first-frame
+execution. A user-initiated Codemagic build and physical iPhone test are the
+only remaining gates for this P0. RxProbe signature and LiveContainer probe
+comparison remain preserved but deferred until the player milestone has
+evidence.
 
 ### Selectable macOS build runners
 
@@ -787,42 +851,51 @@ still exits 1 with the same ten findings against upstream.
 
 ## Known issues and outstanding tasks
 
-1. Rebuild the iOS libraries including libc and libkernel from the published
-   revision and run the same local game and player configuration. Capture the
-   guest arena startup lines, first direct mapping result and any exhaustion
-   line from the device console. Compare host limits, reservations, returned
-   bytes, retained bounds, effective alignment, hint, free bytes and largest
-   aligned gap; check how far guest execution proceeds.
-2. Retest the bundled control, generated image and scene presentation offline
-   in LiveContainer and standalone. Record the last stage before any failure.
-3. The three earlier tooling failures and ten convention errors remain
+1. Start a user-authorized Codemagic **RecompileX iOS libraries** build from
+   the published `main` revision. Confirm its artifact includes the guest-aware
+   formatting correction, all required PRX libraries, `librx_runtime.dylib`,
+   `RxPlayer-unsigned.ipa` and `RxPlayer-unsigned.zip`.
+2. Convert Dreaming Sarah locally with `tools/ios/convert_game.py`, install the
+   resulting title IPA through the supported signing/LiveContainer path, and
+   record guest startup, first rendered frame and playable execution. This
+   physical-device test is the immediate blocker.
+3. During the retest, capture the guest arena startup lines, first direct
+   mapping result and any exhaustion line from the device console. Compare host
+   limits, reservations, returned bytes, retained bounds, effective alignment,
+   hint, free bytes and largest aligned gap; check how far guest execution
+   proceeds.
+4. RxProbe bundled/generated controls, signature metadata and scene
+   presentation remain deferred. Retest them in LiveContainer and standalone
+   only after the native player milestone, recording the last stage before any
+   failure.
+5. The three earlier tooling failures and ten convention errors remain
    separate. No unrelated cleanup or GPU changes were made.
-4. The Release bridge test crashes were investigated independently. All ten
+6. The Release bridge test crashes were investigated independently. All ten
    Release recompiler tests now pass; the two bridge tests passed three
    consecutive reruns. They are not implicated by the player crash.
-5. The hosted macOS runner choices have not been exercised by actual Xcode
+7. The hosted macOS runner choices have not been exercised by actual Xcode
    builds. The runner dropdown still defaults to macos-15; user-started
    workflow_dispatch runs are required for end-to-end verification.
-6. The user confirmed the RxProbe ZIP worked on iPhone. The Codemagic
-   iOS libraries workflow remains unverified.
-7. Bitrise Build Hub remains on hold pending the provider support response.
+8. The user confirmed the RxProbe ZIP worked on iPhone. The updated Codemagic
+   libraries/player workflow remains unverified until the next user-started
+   run; no build was dispatched here.
+9. Bitrise Build Hub remains on hold pending the provider support response.
    Preserve the previous security audit and do not implement or activate a pool.
    WarpBuild remains discontinued for personal GitHub accounts.
 
 ## Pending user decisions and authorizations
 
-- The next iPhone test needs the rebuilt libc and libkernel from the published
-  revision. Provide sanitized diagnostics and progress, plus a redacted crash
-  stack if termination recurs. Keep game data local. For the separate probe,
-  initiate the manual workflow and report the OS version and last recorded
-  stage or matching result.
+- The user must initiate the next Codemagic iOS libraries build and the
+  physical iPhone test. Provide sanitized player diagnostics and progress,
+  plus a redacted crash stack if termination recurs. Keep game data local.
 - Routine validated fast-forward pushes to icbto09/RecompileX main are
   authorized. Include [skip ci] and review triggers before each push.
   Preserve published history. CI builds require separate explicit
   authorization.
-- Only the user may initiate the next build. Compare the two probe buttons
-  in each installation, recording iOS and LiveContainer versions and the
-  relevant redacted stages. Keep raw logs and private paths local.
+- Only the user may initiate the next build. For this P0, first exercise the
+  converted Dreaming Sarah title; compare LiveContainer and standalone only
+  after native player evidence is collected. Keep raw logs and private paths
+  local.
 - Bitrise remains on hold until the user supplies its support response and
   further instructions. The earlier audit still records the GitHub settings,
   workflow protection and isolation questions that would need review before a
