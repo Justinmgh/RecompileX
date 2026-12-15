@@ -2,15 +2,13 @@
 
 The Game Troubleshooting and Development ChatGPT project maintains the routine
 development instructions in this file on `icbto09/RecompileX` main. Before
-starting work, Codex fetches the latest published branch and reads this file.
-The project can give each task a short title, its priority and the result that
-would establish completion.
+starting work, Codex reads the latest published version and this file.
 
 Published tasks carry the user's standing authorization for routine development
-within the repository rules and the user's restrictions. Validate locally,
-check workflow triggers and include `[skip ci]` in commits. Push only by
-fast-forward. CI builds require separate explicit user authorization.
-Keep game files, credentials, secrets and private transcripts out of uploads.
+within repository rules and the user's restrictions. Validate locally, check
+workflow triggers and include `[skip ci]` in commits. Push only by fast-forward.
+CI builds require separate explicit user authorization. Keep game files,
+credentials, secrets and private transcripts out of uploads.
 
 Codex records progress by task title at each meaningful milestone and before
 pausing for user input. Include validation results, relevant commits and any
@@ -18,53 +16,42 @@ evidence or decision needed to continue in [Development status](DEVELOPMENT_STAT
 
 ## Current tasks
 
-- **Former account-specific hosted build integration (removed).** Its
-  configuration, submission workflow, metadata-only root package manifest and
-  provider documentation have been removed. Shared native build scripts,
-  existing GitHub Actions workflows, selectable GitHub runner support,
-  unsigned IPA packaging and artifact uploads were preserved. Published
-  history was not rewritten.
-- **P0: Bitrise runner security gate (audit complete; activation pending).**
-  Bitrise Build Hub is
-  the primary third-party macOS runner option. The connected app, public
-  personal-repository model and user-selected GitHub Actions safeguards are
-  recorded in [Development status](DEVELOPMENT_STATUS.md). Keep the planned
-  `bitrise-macos-arm64` pool disabled until Bitrise confirms per-job isolation,
-  workspace cleanup and workflow eligibility controls, and the repository
-  configures protection for `.github/workflows/**` and `main`. Personal GitHub
-  accounts do not have runner groups, so custom labels and manual dispatch are
-  routing/trigger controls, not authorization boundaries. Retain read-only
-  public-PR jobs on GitHub-hosted runners. WarpBuild does not support personal
-  GitHub accounts and its investigation is discontinued. Codemagic remains a
-  secondary independent provider. Do not activate runners, start builds,
-  purchase service or upload game files.
-- **Selectable macOS workflow runners (implementation complete).** Both manual
-  iOS workflows now offer `macos-15`, `macos-26`, `macos-15-intel` and
-  `macos-26-intel`, with `macos-15` as the default. Host tools use the runner's
-  native architecture while the iOS target remains ARM64. Cache keys include
-  relevant toolchain and dependency versions, the options and selection
-  procedure are documented, and same-ref cancellation groups were removed.
-  Local checks passed; actual macOS/Xcode build verification remains open and
-  requires the user to initiate `workflow_dispatch`.
-- **P0: Fix ARM64 guest `va_list` formatting crash.** Audit explicit guest
-  formatting and scanning APIs, keep native variadic calls on the host ABI,
-  add mixed register and stack argument regression coverage, and validate
-  locally without dispatching CI. After publication, retest the new libc on an
-  iPhone using the Dreaming Sarah repro.
-- **RxProbe unsigned IPA verification.** The manual packaging workflow is
-  implemented and locally validated, with a selectable macOS runner. A user
-  must initiate its `workflow_dispatch` run; then verify the unsigned IPA on a
-  physical iPhone. Do not dispatch it autonomously.
-- **Retest Dreaming Sarah on iPhone.** When device evidence arrives, compare
-  the arena diagnostics and guest progress with the original direct mapping failure.
-- **Verify the synthetic Mach-O probe on iPhone.** When a physical device run
-  is available, record generation, signing, loading and execution results,
-  including the last observed stage if the run stops.
-- **Verify provider security prerequisites.** Ask Bitrise to document the
-  runner isolation, teardown/data cleanup, tenant boundaries and controls that
-  restrict eligible workflows. In GitHub, verify approval for all external
-  contributors, read-only default token permissions and the disabled Actions
-  create/approve-PR setting; require review/protection for `main` and workflow
-  files before enabling the pool. Gate future Bitrise jobs with a GitHub
-  Environment requiring the repository owner's approval. The 14-day Bitrise
-  trial expires 2026-12-28.
+- **Codemagic native builds (configuration complete; first manual RxProbe run
+  pending).** The user reports a personal Codemagic account connected to
+  `icbto09/RecompileX` and `Test_Madeira-PATCHED`. Keep GitHub as the source of
+  truth. The root `codemagic.yaml` provides separate M2 workflows for the
+  unsigned RxProbe IPA and iOS libraries, restricted to a manual build of the
+  current published `main` commit. Do not add push, pull-request, scheduled or
+  publishing triggers. The first RxProbe build must be started by the user in
+  Codemagic; download its unsigned IPA artifact and verify it on iPhone.
+- **iOS libraries and Dreaming Sarah.** After a trusted build of the libraries,
+  verify the guest-aware formatting fix on iPhone and compare guest memory
+  diagnostics with the previous crash. Keep game files and device logs out of
+  GitHub and provider uploads.
+- **Native recompilation architecture.** Retain C++ as the reference backend.
+  Continue comparing LLVM IR and direct ARM64 generation, and verify local
+  Mach-O generation, signing, loading and execution on iPhone when device access
+  is available.
+- **GitHub Actions security hardening (preserve).** The audit of all workflow
+  files is complete. Preserve full commit-SHA action pins, disabled checkout
+  credential persistence, least-privilege permissions, trusted-base handling
+  for privileged maintenance workflows, and the `main` guards on the two
+  manually dispatched iOS workflows. Do not weaken these protections.
+- **Selectable GitHub-hosted macOS runners (complete).** Keep the existing
+  GitHub-hosted runner options and defaults. Their actual Xcode builds remain
+  unverified until the user initiates a GitHub Actions workflow.
+- **Bitrise Build Hub (on hold).** Wait for the user's pending Bitrise support
+  response. Do not continue integration, configure a machine pool or add
+  workflow options until the user provides new instructions. Preserve the
+  completed GitHub Actions security improvements.
+- **WarpBuild (discontinued).** The user confirmed it does not support personal
+  GitHub accounts. Do not resume this integration investigation unless asked.
+- **Unrelated outstanding device work.** The initial guest arena allocation
+  correction and independent Release bridge-test investigation are documented
+  in [Development status](DEVELOPMENT_STATUS.md). Continue only when additional
+  relevant evidence or a related local task is available; do not undertake
+  unrelated cleanup.
+
+No CI or provider build is authorized by this task file. The user starts the
+manual Codemagic build from the dashboard after the validated configuration is
+published.

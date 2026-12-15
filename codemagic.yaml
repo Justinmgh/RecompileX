@@ -1,0 +1,48 @@
+workflows:
+  rxprobe-unsigned-ipa:
+    name: RxProbe unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: "26.6"
+      vars:
+        IOS_TARGET_ARCH: arm64
+        IOS_DEPLOYMENT_TARGET: "18.0"
+    scripts:
+      - name: Verify manual trusted main and M2 toolchain
+        script: bash tools/ios/verify-codemagic-build-context.sh
+      - name: Install CMake and Ninja
+        script: brew install cmake ninja
+      - name: Build and package unsigned IPA
+        script: bash tools/ios/build-rx-probe.sh "$CM_BUILD_DIR/RxProbe-unsigned.ipa"
+    artifacts:
+      - RxProbe-unsigned.ipa
+  recompilex-ios-libraries:
+    name: RecompileX iOS libraries
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: "26.6"
+      vars:
+        IOS_TARGET_ARCH: arm64
+        IOS_DEPLOYMENT_TARGET: "18.0"
+        IOS_BUILD_JOBS: "3"
+        CCACHE_MAXSIZE: 3G
+    cache:
+      cache_paths:
+        - ~/Library/Caches/recompilex/codemagic/ios-libs/arm64-xcode-26.6/ccache
+        - ~/Library/Caches/recompilex/codemagic/ios-libs/arm64-xcode-26.6/ffmpeg-ios
+        - ~/Library/Caches/recompilex/codemagic/ios-libs/arm64-xcode-26.6/ffmpeg-work
+    scripts:
+      - name: Verify manual trusted main and M2 toolchain
+        script: bash tools/ios/verify-codemagic-build-context.sh
+      - name: Install native build tools
+        script: brew install cmake ninja ccache pkg-config
+      - name: Build iOS libraries
+        script: bash tools/ios/build-codemagic-libraries.sh
+    artifacts:
+      - configure.log
+      - build.log
+      - ios-build-summary.md
+      - build-ios/core/libs/libs/*.prx
+      - build-ios/core/recompiler/librx_runtime.dylib

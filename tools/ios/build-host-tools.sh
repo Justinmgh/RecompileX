@@ -10,7 +10,12 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$(mkdir -p "$1" && cd "$1" && pwd)
 cc=${HOST_CC:-cc}
 cxx=${HOST_CXX:-c++}
-jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+jobs=${IOS_BUILD_JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}
+
+if ! [[ "$jobs" =~ ^[1-9][0-9]*$ ]]; then
+    echo "IOS_BUILD_JOBS must be a positive integer: $jobs" >&2
+    exit 2
+fi
 
 "$cxx" -std=c++20 -O2 -I"$root/core/libs/nid/include" "$root"/core/libs/nid/src/*.cpp -o "$out/nid_patcher"
 

@@ -1,12 +1,12 @@
 # RecompileX development status
 
-**2026-12-14 · Actions security audit and workflow hardening published as `c1d6fa7e72905486520a47cbdbaa183457286fa2` · status finalized in this follow-up · no CI build or runner started**
+**2026-12-15 · Codemagic native workflows implemented and locally validated · publication pending · no CI, Codemagic build or runner started**
 
 ## Current development objectives
 
 - Rebuild the iOS libraries with the guest-aware formatting fix, then verify Dreaming Sarah on iPhone. The latest device run stops in guest vsnprintf.
 - Preserve the native C++ backend while investigating LLVM IR and direct ARM64 generation; prove local Mach-O generation, signing, loading and execution on iPhone.
-- Keep GitHub as the source and management platform; preserve manual GitHub-hosted macOS runner choices. Bitrise Build Hub is the primary alternative pending security prerequisites; WarpBuild is discontinued for personal GitHub accounts; Codemagic remains secondary.
+- Keep GitHub as the source and management platform; preserve manual GitHub-hosted macOS runner choices and security improvements. Codemagic is the primary alternative build provider. Bitrise is on hold pending the user's support response; WarpBuild is discontinued for personal GitHub accounts.
 - Keep this document current for Codex and the Game Troubleshooting and Development ChatGPT project. Keep raw logs and investigation notes out of the repository.
 
 ### Progress against the shared task list
@@ -16,21 +16,22 @@ The project publishes routine instructions in [Development tasks](DEVELOPMENT_TA
 | Task | Progress |
 | --- | --- |
 | Retire hosted custom-build integration | Provider configuration, submission workflow, metadata-only root package manifest, ignore rules and provider-specific docs have been removed. Shared native build scripts and existing GitHub build workflows are preserved. |
-| Actions security and Bitrise | All 29 workflow files audited. Third-party action refs are pinned to full commit SHAs; checkout token persistence is disabled; both iOS manual build jobs are limited to `main`. Bitrise remains disabled pending provider isolation evidence and GitHub protections for `main` and workflow files. |
+| Actions security | All 29 workflow files audited. Third-party action refs are pinned to full commit SHAs; checkout token persistence is disabled; both iOS manual build jobs are limited to `main`. Preserve these changes. Bitrise is on hold pending the user's support response. |
 | Selectable GitHub-hosted macOS runners | Both manual workflows retain macos-15, macos-26, macos-15-intel and macos-26-intel; macos-15 remains the default. Actual macOS/Xcode jobs remain unverified. |
 | P0 ARM64 guest va_list formatting crash | Explicit guest formatting and scanning paths read the PS5 SysV argument record. Mixed register/stack tests pass locally. Rebuild the iOS libraries and retest on device. |
 | Dreaming Sarah retest | The latest device report confirms initial arena correction, first direct mapping, guest startup and save-data search. Device retest of the vsnprintf correction is pending. |
+| Codemagic native builds | Root `codemagic.yaml` adds separate manual M2 workflows for RxProbe unsigned IPA and iOS libraries. The first RxProbe run and device test require the user to start the dashboard build. |
 | RxProbe unsigned IPA | Shared native packaging path remains in GitHub Actions and produces an unsigned IPA artifact; the actual hosted build and device install require user-initiated validation. |
 
 ## Environment configuration and limitations
 
 | Component | Verified configuration |
 | --- | --- |
-| Linux x86-64 | `/workspace/RecompileX-main` is on `main`. Local Git fetch could not refresh `origin/main` through the unavailable proxy, but the GitHub API confirms the published main head is `c1d6fa7e72905486520a47cbdbaa183457286fa2`. Git, Python, CMake, Ninja and local LLVM toolchains are available as recorded below. |
+| Linux x86-64 | `/workspace/RecompileX-main` is on `main` at `1ecdc251cbdbed41584f282d2143403c559fa4af`; the GitHub API confirms this is also the current published main head. Direct Git fetch still fails through proxy port 8080. Git, Python, CMake, Ninja and local LLVM toolchains are available as recorded below. |
 | macOS workflow builds | This workspace is Linux and has no Xcode or Apple SDK. Workflow parsing and synthetic setup checks do not verify hosted macOS builds. No workflow was dispatched. |
-| Third-party provider docs | Current Bitrise Build Hub facts were checked against its official public documentation repository. The user reports the GitHub App is connected to `icbto09`; the planned pool is `bitrise-macos-arm64`; the 14-day trial expires 2026-12-28. The pool itself has not been configured or activated. |
+| Provider documentation and account | Codemagic YAML, Xcode 26.6 image, M2 machine and pricing facts were checked against current official docs. The user reports that the personal account is connected to RecompileX and Test_Madeira-PATCHED. Bitrise is on hold; its prior security findings remain recorded below. |
 | GitHub security settings | The user reports selecting approval for all external contributors, read-only default workflow permissions, and disabling Actions from creating or approving pull requests. The Actions settings endpoint is unavailable to the connected GitHub API, so these choices were not independently verified. GitHub API metadata shows `main` has no branch protection and no repository ruleset. |
-| Provider scope | WarpBuild does not support personal GitHub accounts and its integration investigation is discontinued. Codemagic is an unconfigured secondary independent provider. No build, runner, subscription or credential was initiated here. |
+| Provider scope | Codemagic is the primary alternative and is configured for manual use only. Bitrise implementation work is paused pending provider support; WarpBuild is discontinued. No remote build, runner activation, subscription or credential exchange was initiated. |
 
 ### GitHub Actions security audit
 
@@ -127,17 +128,13 @@ remains. Shared native scripts, GitHub-hosted iOS workflows, runner choices,
 unsigned IPA packaging and artifact upload steps remain intact. No application
 source or unrelated build workflow was changed.
 
-The current security review and provider prerequisites are in [IOS.md](IOS.md)
-and the audit section above. Bitrise Build Hub is the primary macOS runner
-candidate, with user-reported GitHub App connection to personal account
-`icbto09`; no machine pool or workflow option has been enabled. WarpBuild is
-discontinued because it does not support personal GitHub accounts. Codemagic
-remains a secondary independent provider. The planned Bitrise pool is
-`bitrise-macos-arm64`; its 14-day trial expires 2026-12-28. The audit and narrow
-workflow hardening were published directly to main in
-`c1d6fa7e72905486520a47cbdbaa183457286fa2` with `[skip ci]`. GitHub reports no
-push-triggered workflow run for that commit. No CI or provider build was
-started.
+The prior GitHub Actions security review remains in [IOS.md](IOS.md) and
+the audit section above. Preserve full-SHA action pins, disabled checkout
+credential persistence, least-privilege permissions and the `main` guards.
+Codemagic is now the primary alternative build provider. The user reports its
+personal account is connected to RecompileX and Test_Madeira-PATCHED. Bitrise
+Build Hub remains on hold pending its support response; WarpBuild is
+discontinued for personal accounts. No provider build was started.
 
 ### Manual RxProbe build workflow
 
@@ -186,6 +183,63 @@ existing push workflow triggers were reviewed. Local validation covered YAML,
 shell syntax, a Release host build and generation of a synthetic dylib. An
 Apple runner and physical iPhone are required to verify the IPA and device
 execution.
+
+### Codemagic native build workflows
+
+Added root-level `codemagic.yaml` with independently selectable **RxProbe
+unsigned IPA** (`rxprobe-unsigned-ipa`) and **RecompileX iOS libraries**
+(`recompilex-ios-libraries`) workflows. Both use Codemagic's free personal
+`mac_mini_m2` instance and stable Xcode 26.6. The IPA workflow is limited to
+30 minutes; the full libraries workflow is capped at the schema maximum of 120
+minutes. Both target iOS ARM64 at deployment target 18.0, and neither requires
+signing credentials, a publishing integration or additional application
+frameworks.
+
+The file defines no automatic `triggering` events or `publishing` section. The
+shared Codemagic preflight requires a manual UI/API build source, the connected
+`icbto09/RecompileX` repository, branch `main`, no tag or pull request, and a
+commit matching the current public `origin/main` head. It also checks Apple
+Silicon host architecture, selected Xcode 26.6 and the iPhoneOS SDK before
+build steps begin. This fails closed if the user selects another branch or a
+stale revision.
+
+RxProbe reuses `tools/ios/build-rx-probe.sh` and exposes only
+`RxProbe-unsigned.ipa` as a downloadable artifact. The libraries workflow
+recursively initializes submodules, uses the existing host-tool and FFmpeg
+scripts, configures the existing iOS CMake/Ninja build and exposes PRX/runtime
+outputs, logs and the summary. `tools/ios/build-host-tools.sh` now honors
+`IOS_BUILD_JOBS`; Codemagic limits host and target parallelism to three jobs.
+Its cache directories are scoped by ARM64/M2 and Xcode 26.6. ccache checks
+compiler content; FFmpeg cache reuse requires a fingerprint of the FFmpeg
+submodule, patch, triplet, packaging/build scripts, Xcode build, SDK and Clang.
+The FFmpeg fingerprint also includes the CMake version used by vcpkg. The vcpkg work tree is separately cached for the same host/toolchain path.
+
+Current official Codemagic documentation (docs repository revision
+`bd22d4a4d822de49181278a8ac799f2b3bedd6ee`) documents the root `codemagic.yaml`
+format, manual **Start new build** procedure, `mac_mini_m2`, stable Xcode 26.6
+(image build 17F113 with iOS 26.5), `max_build_duration` up to 120 minutes and
+500 monthly free M2 minutes for personal accounts. Those minutes reset on the
+first of the month and do not apply to Teams. The versioned Xcode image lists
+an 8-core M2 with 12 GB RAM; the general pricing table reports 8 GB, so three
+compile jobs are a conservative setting. Apple Clang is the LLVM toolchain
+provided by Xcode. The iOS-target CMake configuration does not require a
+separate Homebrew LLVM package.
+
+Local validation parsed the YAML, checked both workflow contracts, manual-only
+structure, machine/Xcode/target/timeouts, cache paths and artifacts; shell
+syntax checks passed. The trusted-context guard rejected a simulated webhook.
+The official JSON schema endpoint could not be downloaded through the Cloud
+workspace proxy (`proxy port 8080` unavailable), and the schema is not hosted in
+the fetched docs repository. Codemagic's dashboard YAML editor validates this
+schema after the file is published. This Linux workspace has no macOS, Xcode or
+iPhoneOS SDK, so neither workflow has been built locally or remotely.
+
+The user can start the first RxProbe build by opening the RecompileX app in
+Codemagic, clicking **Start new build**, selecting branch **main** and workflow
+**RxProbe unsigned IPA** (`rxprobe-unsigned-ipa`), then starting it. Download
+`RxProbe-unsigned.ipa` from that build's artifacts after success. The libraries
+workflow is selected the same way under **RecompileX iOS libraries**. No build
+was initiated here.
 
 ### Selectable macOS build runners
 
@@ -371,23 +425,32 @@ LLVM can handle register allocation and object generation. A direct emitter coul
 reduce tool dependencies but must implement instruction selection, relocations
 and ABI handling. Measure memory, time and correctness before selecting a backend.
 
-Keep GitHub as the source of truth and existing GitHub-hosted workflows as the available iOS build path. Add no third-party runner label before its account integration, personal-repository access, actual runner label, architecture, Xcode/SDK image, and installed tools are confirmed. GitHub dispatch choice lists cannot hide choices dynamically, so an unconfigured provider is omitted rather than offered as an unusable option.
+Keep GitHub as the source of truth and preserve existing GitHub-hosted workflows and security hardening. Codemagic is a separate provider with its own manual workflows and does not add a GitHub runner label. Restrict provider builds to the current trusted `main` revision, install required tools explicitly, and keep provider configuration separate from GitHub Actions choices.
 
 Keep the existing unsigned IPA package and artifact upload steps. Build tools run natively for the selected host architecture, while CMake and Xcode target iOS ARM64 at deployment target 18.0. Do not assume a provider image includes Homebrew, CMake, Ninja or the other tools expected by the build scripts.
 
-Treat Bitrise Build Hub as the primary third-party GitHub Actions runner path. Keep it disabled until provider isolation/cleanup behavior and GitHub protections are verified. WarpBuild does not support personal accounts and is discontinued. Evaluate Codemagic only as a secondary independent manual build service; do not add app dependencies for it.
+Codemagic is the primary third-party build provider and is configured for manual M2 builds. Bitrise Build Hub remains on hold pending the user's support response; do not continue its implementation. WarpBuild does not support personal accounts and is discontinued.
 
 ## Local validation and test results
 
 ### GitHub Actions security audit and provider priority
 
-- Official Bitrise Build Hub documentation confirms that personal GitHub accounts use a single-repository pool and do not have runner groups. Runner labels select the pool but do not restrict which workflows can request it. The docs describe on-demand provision and shutdown, not verified per-job isolation or disk cleanup. The user-reported GitHub App connection and planned `bitrise-macos-arm64` pool are not proof of an activated/configured pool.
-- WarpBuild is discontinued because the user reports it does not support personal GitHub accounts. Codemagic is a secondary independent service. The 14-day Bitrise trial expires 2026-12-28.
+- The previously completed Bitrise audit found that personal GitHub accounts use a repository-specific pool without runner groups, so labels do not restrict eligible workflows. Documentation did not verify per-job isolation, disk cleanup or credential destruction. The implementation investigation is now on hold while the user awaits Bitrise support; do not activate a pool.
+- WarpBuild is discontinued because the user reports it does not support personal GitHub accounts. Codemagic is now the primary alternative build provider. The user reports that the personal account is connected to RecompileX and Test_Madeira-PATCHED.
 - The workflow audit found four privileged `pull_request_target` maintenance workflows, two `workflow_run` workflows, eight `pull_request` workflows, and no `issue_comment`, reusable workflow or repository-dispatch trigger. The privileged workflows operate on trusted base code/API data; the progress commenter publishes an identity-checked untrusted Markdown artifact without executing it. See the audit findings above for the full inventory and residual risks.
 - All workflow action refs are pinned to full commit SHAs; all `actions/checkout` steps disable credential persistence. iOS library and RxProbe jobs remain manual, retain existing GitHub-hosted runner inputs/defaults and artifacts, and now require the selected ref to be `main`. No Bitrise label is exposed. No app source code changed.
 - Local checks parsed all 29 workflow files and verified every action ref is a full 40-character SHA, all checkout steps use `persist-credentials: false`, the iOS workflows retain only `workflow_dispatch`, all four runner choices/default and artifact settings, and no Bitrise labels or non-GitHub runners were introduced into those workflows. See the final validation section for complete command results.
 - GitHub API metadata reports that `main` has no branch protection and the repository has no ruleset. The API could not verify the selected Actions settings. The user must protect `main` and `.github/workflows/**`, confirm the GitHub App's repo-only scope and settings, and obtain Bitrise confirmation of runner isolation and teardown before runner activation. Keep Bitrise disabled if a suitable workflow restriction cannot be established for a public personal repository.
 - No workflow was dispatched, no runner activated, no service purchased, and no game data uploaded.
+
+### Codemagic workflow validation
+
+- PyYAML parsed `codemagic.yaml`; local structural checks confirmed exactly two independent workflows, `mac_mini_m2`, Xcode 26.6, ARM64/iOS 18.0, 30/120-minute limits, no `triggering` or `publishing` sections, scoped cache paths, and expected downloadable artifacts.
+- `bash -n` passed for both new Codemagic scripts and the shared iOS build scripts. The provider preflight rejected a synthetic webhook source before any network or build operation. The positive path requires the remote public `main` commit and Apple Silicon/Xcode 26.6, unavailable in this Linux workspace.
+- Official Codemagic docs were checked at docs repository revision `bd22d4a4d822de49181278a8ac799f2b3bedd6ee`: root YAML workflow format and manual dashboard build procedure; `mac_mini_m2`; stable Xcode 26.6 image (build 17F113, iOS 26.5); 120-minute maximum; and 500 free M2 minutes per month for personal accounts. Current docs specify reset on the first of each month and no free minutes on Team accounts. The versioned Xcode image lists M2 8-core/12-GB; the general pricing page says 8 GB, so the build is capped at three concurrent compile jobs.
+- `python3 tools/check_conventions.py --base origin/main` passed. The required default `python3 tools/check_conventions.py` reports the ten separately documented pre-existing upstream convention errors; it found no new error, so no unrelated cleanup was made.
+- The official schema documentation links `https://codemagic.io/codemagic-schema.json`, but this environment's proxy rejected the schema download. The docs repository does not contain the schema. Local YAML/contract checks passed; Codemagic's dashboard YAML editor performs the documented frontend schema validation after publication. The schema excludes max duration, software-version availability and billing entitlement checks.
+- No local macOS/Xcode build or remote Codemagic/GitHub Actions build was run. No game files, credentials or private logs were uploaded. The first remote test remains the user's manual dashboard action.
 
 ### Guest formatting and scanning
 
@@ -570,14 +633,15 @@ still exits 1 with the same ten findings against upstream.
 5. The hosted macOS runner choices have not been exercised by actual Xcode
    builds. The runner dropdown still defaults to macos-15; user-started
    workflow_dispatch runs are required for end-to-end verification.
-6. Bitrise Build Hub is the primary provider candidate, but its pool is not
-   configured or activated. The user reports the app connection and planned
-   `bitrise-macos-arm64` pool. Exact image, architecture, machine labels,
-   capacity and installed tools need verification after pool creation. Bitrise
-   must confirm isolation/cleanup and any available workflow restrictions.
-7. WarpBuild is discontinued because it does not support personal GitHub
-   accounts. Codemagic remains an unconfigured secondary provider; account,
-   machine, billing and end-to-end native-build details remain unverified.
+6. Codemagic is configured for two manual M2 workflows, but neither has been
+   built. The first manual RxProbe dashboard run is required to verify the real
+   Codemagic environment, current repository integration, unsigned IPA artifact,
+   and actual time consumption against the personal free-minute allowance.
+   The iOS libraries workflow also requires a user-started run before its
+   end-to-end build and artifact outputs are verified.
+7. Bitrise Build Hub remains on hold pending the provider support response.
+   Preserve the previous security audit and do not implement or activate a pool.
+   WarpBuild remains discontinued for personal GitHub accounts.
 
 ## Pending user decisions and authorizations
 
@@ -590,23 +654,20 @@ still exits 1 with the same ten findings against upstream.
   authorized. Include [skip ci] and review triggers before each push.
   Preserve published history. CI builds require separate explicit
   authorization.
-- To validate an actual hosted build, initiate the requested iOS libraries
-  or RxProbe unsigned IPA workflow from Actions and select a GitHub-hosted
-  runner. Third-party builds require explicit authorization for a manual
-  build. No workflow was started for this update.
-- Before Bitrise activation, confirm in GitHub that the App is scoped only to
-  `icbto09/RecompileX`, review its installed permissions, verify the three
-  user-selected Actions settings, add rules protecting `main` and workflow
-  files, add review ownership for `.github/workflows/**`, and create a GitHub
-  Environment requiring the repository owner's approval for Bitrise jobs. Ask Bitrise for
-  written details about per-job isolation, VM reuse, disk cleanup, tenant
-  boundaries and runner credentials. Personal-account Build Hub docs do not
-  document a workflow allowlist; if this is a hard requirement, keep the pool
-  disabled and seek a different account model only with user approval.
+- To validate Codemagic, start **RxProbe unsigned IPA** manually from the
+  RecompileX Codemagic app on branch `main`, then download the unsigned IPA
+  artifact and report the build URL/result and device outcome. Do not dispatch
+  GitHub Actions or Codemagic builds autonomously. The iOS libraries workflow
+  may be started from the same dashboard when explicitly requested.
+- Bitrise remains on hold until the user supplies its support response and
+  further instructions. The earlier audit still records the GitHub settings,
+  workflow protection and isolation questions that would need review before a
+  future Bitrise implementation; do not resume that work now.
 - No `CODEOWNERS` file currently exists. Add required review ownership for
   workflow changes along with the `main` protection/ruleset in GitHub settings;
   the Actions settings API was unavailable for independent confirmation.
-- WarpBuild investigation is closed. Codemagic remains an independent
-  secondary option; do not connect it or enable billing without an explicit
-  provider decision. No credentials should be sent in chat.
+- WarpBuild investigation is closed. The Codemagic account and repository
+  connection are user-reported as complete. Check the account usage and billing
+  state in its dashboard before starting builds; no credentials should be sent
+  in chat.
 - Keep game files, credentials, secrets and private transcripts out of GitHub.

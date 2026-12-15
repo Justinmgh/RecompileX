@@ -51,114 +51,92 @@ FFmpeg comes from the same vcpkg recipe as the desktop packages (`3rdparty/ffmpe
 
 ### Alternative macOS runner providers
 
-GitHub remains the source repository and the existing manual GitHub-hosted
-workflows remain the supported build path. Their macos-15, macos-26,
-macos-15-intel and macos-26-intel choices and macos-15 defaults are unchanged.
-They continue to package the unsigned IPA and upload the existing GitHub Actions
-artifacts.
+GitHub remains the source repository and management platform. Existing manual
+GitHub-hosted workflows, their four runner choices and defaults, unsigned IPA
+packaging, artifact names, and security controls are unchanged. Codemagic is
+the primary alternative provider; Bitrise Build Hub is on hold pending the
+user's support response. WarpBuild's investigation is discontinued because it
+does not support personal GitHub accounts.
 
-#### Bitrise Build Hub: primary third-party runner option
+#### Codemagic: primary alternative build provider
 
-Bitrise Build Hub is the primary alternative. The user reports that its GitHub
-App is connected to personal account `icbto09`, the repository is public, the
-planned pool is `bitrise-macos-arm64`, and its 14-day trial expires
-2026-12-28. Personal GitHub accounts require repository-specific pools and do
-not have runner groups. Keep the pool unconfigured/disabled until its security
-and machine details are verified; no runner label is exposed in the workflow.
+The user reports that a personal Codemagic account is connected to both
+`icbto09/RecompileX` and `Test_Madeira-PATCHED`. The root-level
+[`codemagic.yaml`](../../codemagic.yaml) defines independent workflows named
+**RxProbe unsigned IPA** and **RecompileX iOS libraries**. Both use the free
+personal-plan `mac_mini_m2` Apple Silicon instance, stable Xcode 26.6, and a
+fixed iOS ARM64 target with deployment target 18.0. The libraries workflow
+limits Ninja/host-tool parallelism to three jobs and caches ccache, the
+architecture/toolchain-specific FFmpeg package, and its vcpkg work tree.
+FFmpeg reuse checks a fingerprint of the submodule revision, build inputs,
+Xcode, SDK and Clang before using a cached package.
 
-Official [machine-pool documentation](https://docs.bitrise.io/en/bitrise-build-hub/build-hub-for-github-actions/creating-machine-pools-for-github-actions)
-shows automatic pool labels in the `bitrise-runner-<pool-name>` form, image
-labels such as `image:xcode-26`, machine labels and optional custom labels.
-The configured image/machine labels need to be read from the actual pool.
-Labels route a job to a runner; they do not authorize a workflow. The personal
-account model has no runner-group allowlist to restrict eligible workflows.
-GitHub App permissions and repository scope must be reviewed in GitHub's
-installation settings even though the user reports the connection succeeded.
+Neither workflow defines `triggering` or `publishing` sections. They are
+available for manual **Start new build** runs only; their preflight also
+requires a dashboard/API manual trigger, the selected main revision to match
+the current public `origin/main` head, the connected repository slug and the
+expected M2/Xcode environment. The guard fails before submodule, dependency or
+build steps when these conditions do not match. No signing configuration,
+Apple credentials, game data or extra application framework is used.
 
-Official [workflow configuration](https://docs.bitrise.io/en/bitrise-build-hub/build-hub-for-github-actions/configuring-your-github-actions-workflow)
-and [overview](https://docs.bitrise.io/en/bitrise-build-hub/build-hub-for-github-actions/build-hub-for-github-actions-overview)
-describe on-demand machine provisioning and shutdown after a job. They do not
-provide an explicit guarantee of per-job VM isolation, disk sanitization,
-tenant isolation or runner credential destruction. Treat those properties as
-unverified and obtain written confirmation from Bitrise before activation.
-The docs describe M4 Pro Apple Silicon and a current-Xcode image, but the
-actual pool's CPU/memory/storage, Xcode build, SDK, installed tools and custom
-labels remain to be checked. The pool must use ARM64 host tooling while the
-native build continues to target iOS ARM64 independently.
+RxProbe calls the existing `tools/ios/build-rx-probe.sh`, which disables code
+signing, verifies the ARM64 app bundle and packages `RxProbe-unsigned.ipa`.
+Codemagic exposes that IPA as a downloadable build artifact. The iOS libraries
+workflow recursively initializes submodules and reuses the existing host-tool
+and FFmpeg build scripts before configuring CMake/Ninja for iOS ARM64. It
+exposes the existing PRX/runtime outputs plus configuration/build logs and the
+build summary as downloadable artifacts.
 
-Because this is a public personal repository, a repository-specific pool is
-not an adequate workflow authorization boundary. A workflow in the repository
-can request its labels, and the user-selected approval setting only gates
-external workflow runs; it does not prove isolation after a run is approved.
-Never run public pull-request code on this runner. Any future Bitrise job must
-be a separate `workflow_dispatch` job restricted to the trusted `main` ref,
-with a provider-specific preflight and verified labels. Add a GitHub Environment
-with the repository owner as a required reviewer so a manual dispatch still
-waits for explicit approval before the job reaches the self-hosted runner. Keep
-public PR checks on GitHub-hosted runners. Require protected review for `main`
-and `.github/workflows/**` before considering activation.
+Official Codemagic documentation lists 500 free M2 minutes per month on an
+individual personal account, reset on the first day of each month. Free minutes
+do not apply to Team accounts. The YAML schema permits at most 120 minutes per
+build; the libraries workflow uses this maximum and RxProbe is capped at 30
+minutes. Builds beyond the 500 free minutes can incur charges if billing is
+enabled, so check the account's current usage and billing state before starting
+the first build. Codemagic's Xcode 26.6 image page lists Xcode 26.6 (build 17F113),
+iOS 26.5, and an 8-core M2 with 12 GB RAM; its generic pricing table lists 8 GB for M2, so the workflow uses
+conservative parallelism. The target build requires Apple's LLVM/Clang shipped
+with Xcode; inspection found no iOS-target `find_package(LLVM)` requirement,
+so Homebrew LLVM is not installed unnecessarily.
 
-The user reports selecting GitHub's **Require approval for all external
-contributors**, **Read repository contents and packages permissions** as the
-default token permissions, and disabling Actions from creating or approving
-pull requests. These values could not be independently inspected through the
-available GitHub API. Verify them in repository settings. They are defense in
-depth; explicit per-job permissions can still grant writes for maintenance.
+To start the first RxProbe build, open the Codemagic app for RecompileX, click
+**Start new build**, select branch **main**, select **RxProbe unsigned IPA**
+(`rxprobe-unsigned-ipa`), and start the build. After it completes, download
+`RxProbe-unsigned.ipa` from build artifacts. For libraries, repeat with
+**RecompileX iOS libraries** (`recompilex-ios-libraries`). The RxProbe build
+must be initiated before any device verification; this repository change does
+not start a build.
 
-#### WarpBuild: investigation discontinued
+#### Bitrise Build Hub: on hold
 
-The user confirmed WarpBuild does not support personal GitHub accounts. Stop
-the integration investigation and do not add its labels or workflow support.
+The prior security audit remains documented in
+[Development status](DEVELOPMENT_STATUS.md). The user is awaiting a Bitrise
+support response. Do not implement or enable Bitrise runners until the user
+provides further instructions. WarpBuild integration work is discontinued.
 
-#### Codemagic: independent secondary build provider
+#### Toolchain and architecture
 
-Codemagic is an independent CI service rather than a GitHub Actions runner. Its
-GitHub integration can read a personal repository, and a codemagic.yaml
-pipeline can execute shell commands, CMake, Ninja and Xcode without React
-Native or other app dependencies. The current documentation lists M2 and M4
-Mac mini machines; its macOS versions page lists Xcode 27.2. Documented
-M2/M4 configurations include 8-core/12-GB and 10-core/16-GB machines with
-294-GB disks. M4 and some newer machine types require billing to be enabled;
-review current account pricing and availability before choosing them.
+The Codemagic image selects Xcode explicitly and installs Homebrew CMake, Ninja,
+ccache and pkg-config where needed. Xcode supplies `xcodebuild`, `xcrun`, the
+iPhoneOS SDK and Apple Clang. The library workflow builds host generators on
+the M2 host, then CMake/Xcode target iOS ARM64 independently of host CPU
+discovery. The existing GitHub runner preflight remains GitHub-specific and
+continues to own the GitHub output/environment protocol; Codemagic uses a
+provider-neutral context verifier instead. The shared host-tools script now
+accepts `IOS_BUILD_JOBS` so memory use can be bounded on smaller machines.
 
-Codemagic remains a secondary independent build-provider candidate. If
-evaluated, install its GitHub App on the personal account with access limited
-to this repository, connect the project, and omit automatic push/pull-request
-triggers. Start builds from Codemagic's UI only after explicit authorization.
-No Codemagic configuration or app dependency is added as part of this audit.
+The Codemagic file intentionally has no automatic events, schedule, publishing
+or signing section. The manual workflow names are separate from the GitHub
+Actions workflows; their artifacts remain available in their respective
+providers. See [Codemagic YAML setup](https://docs.codemagic.io/yaml-basic-configuration/yaml-getting-started/),
+[macOS/Xcode images](https://docs.codemagic.io/specs/versions-macos/),
+[pricing](https://docs.codemagic.io/billing/pricing/),
+[environment variables](https://docs.codemagic.io/yaml-basic-configuration/environment-variables/),
+and [local YAML validation](https://docs.codemagic.io/knowledge-base/validate-yaml/).
 
-#### Toolchain and activation checks
-
-The shared scripts expect a macOS host with Xcode command-line tools, an
-iPhoneOS SDK, CMake, Ninja, Homebrew, ccache and pkg-config. The workflows
-currently install Homebrew tools on GitHub-hosted images. Third-party images
-must be audited for every tool; add explicit installation steps only after
-confirming provider support. Never infer target architecture from the host:
-host generators are native to the runner, while the iOS cross-build target is
-ARM64 with deployment target 18.0. The existing runner preflight checks
-architecture, selected Xcode and SDK, Clang, CMake and tool versions.
-
-The preflight script currently accepts only the four GitHub-hosted labels and
-maps those labels to expected ARM64 or x86-64 hosts. A future provider path
-must add an explicit provider-specific architecture input or verified host
-detection; it cannot pass a third-party pool label to the current script. The
-provider integration must also verify Homebrew and each required package
-instead of assuming the GitHub image setup applies.
-
-GitHub workflow_dispatch choice inputs are static and cannot dynamically hide
-an unconfigured provider option. Keep the current dropdowns unchanged until
-Bitrise isolation, pool labels, architecture, Xcode/SDK image, installed tools,
-repository scope and artifact behavior have been verified. Any future provider
-job must require trusted `main` and manual dispatch; never add push,
-pull-request, schedule or automatic cancellation triggers. The two existing
-iOS build jobs now have a `main` ref condition, so selecting another ref skips
-the job. This guard complements GitHub protections and is not a runner
-authorization mechanism.
-
-Official references:
-
-- [Bitrise Build Hub machine pools](https://docs.bitrise.io/en/bitrise-build-hub/build-hub-for-github-actions/creating-machine-pools-for-github-actions), [workflow configuration](https://docs.bitrise.io/en/bitrise-build-hub/build-hub-for-github-actions/configuring-your-github-actions-workflow), [Build Hub overview](https://docs.bitrise.io/en/bitrise-build-hub/build-hub-for-github-actions/build-hub-for-github-actions-overview)
-- [Codemagic macOS versions](https://docs.codemagic.io/specs/versions-macos/), [YAML workflow](https://docs.codemagic.io/yaml-basic-configuration/yaml-getting-started/), [machine types](https://docs.codemagic.io/knowledge-codemagic/machine-type/)
+Official references for the completed Bitrise audit remain in the status file;
+there is no active Bitrise implementation task while the support response is
+pending.
 
 ### What the iOS configuration changes
 

@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+cd "$root"
+bash tools/ios/verify-codemagic-build-context.sh
+
+jobs=${IOS_BUILD_JOBS:-3}
+if ! [[ "$jobs" =~ ^[1-9][0-9]*$ ]]; then
+    echo "IOS_BUILD_JOBS must be a positive integer: $jobs" >&2
+    exit 2
+fi
+
+git submodule update --init --recursive
+
+cache_root="$HOME/Library/Caches/recompilex/codemagic/ios-libs/arm64-xcode-26.6"
+mkdir -p "$cache_root"
+export CCACHE_DIR="$cache_root/ccache"
+export CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-3G}
+export CCACHE_COMPILERCHECK=content
+ccache --max-size "$CCACHE_MAXSIZE"
+
+host_tools=$(mktemp -d "${TMPDIR:-/tmp}/recompilex-host-tools.XXXXXX")
+trap 'rm -rf "$host_tools"' EXIT
+IOS_BUILD_JOBS="$jobs" bash tools/ios/build-host-tools.sh "$host_tools"
+
+ffmpeg_dir="$cache_root/ffmpeg-ios"
+ffmpeg_work="$cache_root/ffmpeg-work"
+ffmpeg_commit=$(git -C 3rdparty/ffmpeg-core rev-parse HEAD)
+clang_path=$(xcrun --find clang)
+clang_version=$("$clang_path" --version | sed -n '1p')
+xcode_info=$(xcodebuild -version)
+ios_sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+cmake_version=$(cmake --version | sed -n '1p')
+ffmpeg_inputs=$(shasum -a 256 3rdparty/ffmpeg-core/ffmpeg.patch tools/ios/build-ffmpeg.sh tools/ios/triplets/arm64-ios-release.cmake 3rdparty/ffmpeg-core/scripts/package.py | shasum -a 256 | awk '{ print $1 }')
+ffmpeg_key=$(printf '%s\n' "$ffmpeg_commit" "$ffmpeg_inputs" "$xcode_info" "$ios_sdk" "$clang_version" "$cmake_version" arm64 | shasum -a 256 | awk '{ print $1 }')
+ffmpeg_marker="$ffmpeg_dir/.codemagic-cache-key"
+
+if [ ! -f "$ffmpeg_marker" ] || [ "$(cat "$ffmpeg_marker")" != "$ffmpeg_key" ] || [ ! -f "$ffmpeg_dir/include/libavcodec/avcodec.h" ] || [ ! -f "$ffmpeg_dir/lib/libavcodec.a" ]; then
+    rm -rf "$ffmpeg_dir"
+    bash tools/ios/build-ffmpeg.sh "$ffmpeg_dir" "$ffmpeg_work"
+    printf '%s\n' "$ffmpeg_key" > "$ffmpeg_marker"
+fi
+
+cmake -S . -B build-ios -G Ninja \
+    -DCMAKE_SYSTEM_NAME=iOS \
+    -DCMAKE_OSX_ARCHITECTURES="$IOS_TARGET_ARCH" \
+    -DCMAKE_OSX_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET" \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DBUILD_TESTING=OFF \
+    -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+    -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+    -DANYPS5_HOST_TOOLS_DIR="$host_tools" \
+    -DFFMPEG_PREBUILT_DIR="$ffmpeg_dir" 2>&1 | tee configure.log
+
+cmake --build build-ios --target libs --parallel "$jobs" 2>&1 | tee build.log
+ccache --show-stats
+python3 tools/ios/summarize_build.py build.log --built build-ios/core/libs/libs --root "$root" > ios-build-summary.md
