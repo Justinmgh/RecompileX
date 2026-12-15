@@ -455,6 +455,12 @@ only remaining gates for this P0. RxProbe signature and LiveContainer probe
 comparison remain preserved but deferred until the player milestone has
 evidence.
 
+The player packaging milestone is committed locally as
+`040013015268701e409887ccb74b3155107e0708`
+(`build(ios): prepare native player packaging [skip ci]`). It has not yet been
+published; trigger review and the fast-forward publication check before
+updating the shared status again.
+
 ### Selectable macOS build runners
 
 Both `.github/workflows/ios-libs.yml` and `.github/workflows/rx-probe.yml`
