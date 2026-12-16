@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   progress:
-    if: ${{ !github.event.repository.fork }}
+    if: ${{ github.repository != 'icbto09/RecompileX' && !github.event.repository.fork }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

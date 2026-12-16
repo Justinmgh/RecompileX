@@ -8,8 +8,8 @@
 - **Known presentation issue.** Launching while the device is unfolded may show a black screen with audio. The user reports that launching closed in landscape and unfolding afterward works. Earlier portrait launches also showed upper-left rendering, while landscape-before-launch restored centered fullscreen. Preserve this workaround; root cause and repeated-launch stability remain open.
 - The fifth targeted AGC artifact's first rendered frame and Vulkan instance/device/surface/swapchain initialization remain physically validated. MoltenVK 1.4.2 detected the Apple A20 Pro and Metal 4.0; the loader reported `VK_KHR_portability_enumeration` unavailable, left it disabled and successfully presented graphics. Game textures, audio, menus and fonts loaded. The earlier libc `RetainLocale` abort and `/savedata0/-saveindex` miss remain documented as prior diagnostics; they are not the status of the newly reported gameplay session.
 - The first gameplay milestone advances the next P0 to fully offline on-device native recompilation. Continue preserving the C++ reference backend, Linux conversion pipeline and separate RxPlayer; do not add JIT, an interpreter backend or conventional emulation.
-- **Official branding integrated.** The supplied logo, app icon master and gameplay screenshots now drive the RecompileX README, 15 iOS icon sizes, native RxPlayer bundle metadata and a local unsigned-IPA branding utility. Existing AnyPS5 README and translations are archived under `docs/upstream`. A 1280x640 social preview is prepared at `docs/assets/branding/social-preview.png`; remote repository About/topics/social-preview settings still need an authenticated metadata update path.
-- **Official project website deployment integration prepared.** `tools/prepare_pages.py` assembles the homepage at `/` with the existing converter under `/converter/`, matching WebAssembly and PRX assets, progress/history/badges and input mapper. The Pages workflow keeps its existing push, manual, scheduled, release and Release-completion triggers; a first-deployment checkbox defaults off, and a live homepage marker preserves the integrated layout on subsequent automatic and progress-triggered runs. Release and local assembly validation fail before upload/deploy, preserving the currently published Pages site. The integration and synthetic artifact tests are local-only; no workflow was dispatched, and the site is not yet live.
+- **Official branding physically validated.** The user confirms the official RecompileX icon and application display name are visible inside LiveContainer. The RecompileX artwork, 15 iOS icon derivatives, native RxPlayer bundle metadata and local unsigned-IPA branding utility remain integrated; the `RxPlayer` executable and bundle ID are preserved.
+- **Official project website prepared; Pages deployment awaits a corrected manual run.** The user-authorized first run (#5, commit `d89ac6542116ef8f122782f43007cd1524a67039`) was skipped entirely: both `pages` and `deploy` jobs had conclusion `skipped`. GitHub still reports this repository as a fork of AnyPS5, and the inherited `!github.event.repository.fork` condition caused the skip. The corrected workflow permits only an explicitly checked manual dispatch for `icbto09/RecompileX`, disables automatic Pages deployment and progress dispatch for this repository, and keeps the existing protections for unrelated forks. The integrated site layout still includes the converter, matching release assets, progress/history/badges and input mapper. No workflow was rerun or dispatched.
 - Preserve LiveContainer compatibility and the shared IPA/ZIP artifact path. No game binaries, firmware, keys or private logs are included in the branding assets.
 - Preserve LiveContainer compatibility and the shared IPA/ZIP artifact path. No game files or device logs enter GitHub or provider artifacts.
 - Keep RecompileX a native recompilation project. Preserve C++ as the reference backend, compare LLVM IR and direct ARM64 generation, and pursue fully offline on-device Mach-O generation, supported signing and loading, and LiveContainer compatibility. Investigate native execution thoroughly before drawing conclusions about platform limits.
@@ -54,9 +54,9 @@ calls `package-unsigned-ipa.sh` to produce the LiveContainer ZIP. Synthetic
 end-to-end tests used a 414-PRX fixture and confirmed unchanged PRX, Game.dylib,
 runtime, manifest, game-resource and entitlement hashes; the conversion and
 targeted replacement fixtures also confirm branding survives repackaging.
-The existing Dreaming Sarah IPA is not mounted here, so on-device icon display
-and the exact user IPA remain to be validated locally through the documented
-WSL command in [iOS development](IOS.md).
+The user has since confirmed that the official RecompileX icon and application
+display name are physically visible in LiveContainer. The branding milestone
+is validated on device.
 
 The 1280x640 GitHub social preview is prepared at
 `docs/assets/branding/social-preview.png`. Repository README links and relative
@@ -92,41 +92,48 @@ recompilation, linking and unsigned IPA export. AnyPS5 authors and upstream
 tools are attributed, and upstream compatibility statistics are not presented
 as RecompileX results.
 
-The `.github/workflows/pages.yml` artifact now combines `website/` with the
+The `.github/workflows/pages.yml` artifact combines `website/` with the
 existing WebAssembly converter under `/converter/`, matching release libraries,
 progress, history, badges and `input-mapper/`. The converter keeps its relative
 module and WASM layout; its progress/history links are adjusted for the new
-route. A one-time `workflow_dispatch` checkbox opts into the first RecompileX
-deployment. Subsequent Pages triggers preserve the deployed homepage by
-checking its layout marker; network failures stop before release download and
-deployment. The current triggers remain: filtered pushes to `main`, manual
-dispatch, the daily schedule, published releases and successful `Release`
-workflow completion. `pages-progress.yml` still dispatches the Pages workflow
-only when its generated progress changes. Existing action references remain
-full commit SHAs and job permissions are unchanged.
+route. Run #5, manually authorized at `d89ac6542116ef8f122782f43007cd1524a67039`,
+was skipped before starting either job. GitHub confirms `icbto09/RecompileX`
+remains a fork of `boykopovar/AnyPS5`; the inherited `!fork` job condition was
+the root cause. The workflow now runs for RecompileX only on
+`workflow_dispatch` with `deploy_recompilex_website=true`. Push, schedule,
+release and Release-completion events skip its Pages job before runner
+allocation. The assembly step has the same explicit manual guard. The
+`pages-progress` workflow also excludes RecompileX, so it cannot dispatch
+Pages automatically. Other forks remain blocked and the non-fork upstream
+workflow retains its previous trigger policy. The automatic layout marker has
+been removed. No fork relationship is changed. Existing action references
+remain full commit SHAs and permissions are unchanged.
 
-The converter depends on the matching upstream `web-<tag>.zip` and Linux and
-Windows PRX archives. This sandbox could not access the public GitHub release
-API, so availability was not confirmed here. Existing release validation
-verifies published digests; the integration independently checks release
-revision, archive contents and hashes. A missing or invalid release stops the
-Pages job before upload/deploy, leaving the deployed site unchanged. The
-repository changes include `[skip ci]`; no workflow was dispatched or
-deployed. See [website operations](WEBSITE.md) for the exact manual command.
+The matching upstream converter assets are currently available in release
+`v0.1.6`: `web-v0.1.6.zip`, `prx-linux-v0.1.6.zip` and
+`prx-windows-v0.1.6.zip` have uploaded states and published SHA-256 digests.
+The existing downloader verifies those digests; the integration independently
+checks release revision, archive contents and hashes. GitHub repository
+metadata reports `has_pages: false`; the connector cannot read the restricted
+Pages settings endpoint. Before the next user-authorized run, verify that Pages
+is enabled with GitHub Actions as the deployment source. This correction was
+not dispatched or deployed. See [website operations](WEBSITE.md) for the exact
+manual steps.
 
 The local website regression checks relative assets/anchors, homepage claims,
-attribution and responsive CSS without external services. All seven Pages
-assembly and layout-state tests passed using a representative release with
-Linux and Windows PRX ZIPs, valid hashes, source revision, WASM paths,
-progress/history/badges and the mapper. Assembly checks converter preservation,
-relocated links, root routes and failure atomicity. Chromium loaded the
-assembled `/RecompileX/` fixture at widths 320, 390, 768 and 1440. The fixture
-used locally generated progress/history pages, badges and actual input-mapper
-files; both manifest-selected library archives, the converter/WASM files and
-all root routes returned successfully. All local images rendered, with no
-external requests or page errors. The fixture used synthetic release
-binaries, so no published upstream artifact availability is claimed. No
-gameplay or foldable-display implementation is part of this integration.
+attribution and responsive CSS without external services. All ten Pages
+assembly and workflow-policy tests passed. They cover the integrated homepage,
+converter, progress/history/badges, input mapper, manual checkbox, fork gates,
+automatic-trigger rejection and the absence of live-layout detection. The
+artifact fixture uses synthetic release binaries; separately, GitHub's
+published AnyPS5 `v0.1.6` release metadata confirms the three matching
+converter/library archives are available and have published SHA-256 digests.
+Earlier Chromium validation loaded the assembled `/RecompileX/` fixture at
+widths 320, 390, 768 and 1440, with local assets and no external requests or
+page errors. No Pages workflow has been rerun or dispatched. GitHub repository
+metadata says Pages is currently disabled, so enabling Pages with GitHub
+Actions as the source is the remaining setup step before the next manual run.
+No gameplay or foldable-display implementation is part of this integration.
 
 ### Progress against the shared task list
 

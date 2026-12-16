@@ -42,24 +42,33 @@ stay at their existing routes. Only the converter's two progress links change
 to `../progress.html` and `../history.html`; its worker, WebAssembly module,
 release manifest and library URLs retain their relative layout.
 
-The first RecompileX deployment has an explicit `workflow_dispatch` checkbox,
-`deploy_recompilex_website`. It defaults off. A push, release, schedule or
-progress update does not enable the homepage for the first deployment. After
-a user manually deploys the integrated site, the homepage carries a layout
-marker. Later runs of the existing push, daily schedule, published-release,
-successful Release workflow-completion, manual-dispatch and `pages-progress`
-auto-dispatch paths check that marker and preserve the integrated artifact.
-The layout check fails closed on network errors rather than publishing the
-legacy layout over a live RecompileX site. A 404 is treated as a first
-deployment. `pages-progress.yml` still dispatches only when its generated
-progress changes.
+GitHub still classifies `icbto09/RecompileX` as a fork of `boykopovar/AnyPS5`.
+The first manually authorized Pages run, #5 at commit
+`d89ac6542116ef8f122782f43007cd1524a67039`, completed with both `pages` and
+`deploy` skipped. The inherited `!github.event.repository.fork` job condition
+rejected the repository before checkout or artifact assembly. The workflow-run
+record confirms this result.
+
+The corrected policy is deterministic and manual-only for RecompileX. Its
+Pages job runs only when the repository is exactly `icbto09/RecompileX`, the
+event is `workflow_dispatch`, and the `deploy_recompilex_website` checkbox is
+true. The checkbox remains required and defaults to false. Push, schedule,
+release and workflow-completion events skip the Pages job before runner
+allocation; a manual run without the checkbox also skips. The artifact
+assembly step has the same repository, event and checkbox guard. There is no
+live-page marker or automatic layout detection. RecompileX's `pages-progress`
+job is explicitly excluded and cannot dispatch Pages automatically. Other
+forks remain blocked, while the existing non-fork upstream Pages policy and
+its success check for `workflow_run` remain intact. No repository fork or
+parent setting is changed.
 
 The lowest-maintenance and lowest-cost design is to reuse the current Ubuntu
 Pages job, release download, artifact upload, deploy job and full-SHA-pinned
 Actions. It adds no runner, hosted provider, native build or deployment
 permission. Existing workflow permissions remain `contents: read` for build
-and `contents: read`, `pages: write`, `id-token: write` for deployment. No
-workflow was dispatched during this integration work.
+and `contents: read`, `pages: write`, `id-token: write` for deployment.
+Automatic website updates are intentionally disabled for RecompileX until the
+user separately authorizes them.
 
 The homepage source and local assets do not fetch release artifacts. The
 converter still needs a matching upstream `web-<tag>.zip` and Linux/Windows
@@ -69,26 +78,43 @@ checks the converter file set, both library hashes, archive contents, source
 revision and local routes. If an upstream asset is missing or invalid, the
 Pages job fails before artifact upload and deploy, leaving the currently
 published Pages site in place. This failure path is covered by the existing
-release tests and the new assembly checks. The live upstream converter also
-remains at https://boykopovar.github.io/AnyPS5/.
+release tests and the new assembly checks. The current AnyPS5 release is
+`v0.1.6`; the required `web-v0.1.6.zip`, `prx-linux-v0.1.6.zip` and
+`prx-windows-v0.1.6.zip` assets are published and the converter release is
+available. Their published SHA-256 digests are:
+
+| Asset | SHA-256 |
+| --- | --- |
+| `web-v0.1.6.zip` | `68cb32f6dce742f0f8a3df4b237657e391116bc5d75d30213e2308a0336db020` |
+| `prx-linux-v0.1.6.zip` | `70b9aeb3e684cff8cf56909214974fcf053f6d60324a76473b45bc62aabe2b7c` |
+| `prx-windows-v0.1.6.zip` | `9d954b01ef723e7b07be51cae78285b6cdaf171665845af9aded1f7f218e3a0a` |
+
+The live upstream converter also remains at
+https://boykopovar.github.io/AnyPS5/.
 
 ## Manual deployment
 
-Deployment remains pending. To authorize the first integrated deployment,
-open **Actions → Pages → Run workflow**, select `main`, check
-**Include the RecompileX homepage and keep the converter under /converter/**,
-and start the workflow. This task did not run or dispatch it. The operator
-needs repository permission to run workflows and the repository's Pages
-environment must remain enabled. No additional credential or release upload
-is needed; missing upstream release assets are reported by the workflow and
-prevent deployment. The configured Cloud sandbox could not reach the public
-GitHub release API, so current upstream release availability was not confirmed
-here. The equivalent CLI command, for an authenticated account with workflow
-dispatch permission, is:
+Deployment remains pending. Before running it, verify the repository's Pages
+settings use **Build and deployment → GitHub Actions**. GitHub repository
+metadata currently reports `has_pages: false`; the read-only connector cannot
+access the restricted Pages settings endpoint, so that setting could not be
+confirmed here. Then authorize the manual deployment by:
+
+1. Opening **Actions → Pages → Run workflow**.
+2. Selecting `main` and checking **Include the RecompileX homepage and keep
+   the converter under /converter/**.
+3. Starting the workflow.
+
+The checkbox is required for every RecompileX Pages run. Automatic Pages
+updates remain disabled unless the user separately authorizes changing that
+policy. The action requires repository permission to run workflows. The
+previously configured `GH_TOKEN` is invalid, so use the GitHub web UI unless
+CLI authentication is repaired. The equivalent command, for an authenticated
+account with workflow-dispatch permission, is:
 
 ```bash
 gh workflow run pages.yml --ref main -f deploy_recompilex_website=true
 ```
 
-The previously configured `GH_TOKEN` was reported invalid, so the web UI is
-the available manual path unless GitHub CLI authentication is repaired.
+This correction was not dispatched. Existing release-integrity checks remain
+in force, and current matching release artifacts are available.

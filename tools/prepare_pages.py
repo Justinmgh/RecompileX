@@ -12,7 +12,6 @@ import zipfile
 
 from build_web import release_web_files
 
-PAGES_LAYOUT_MARKER = '<meta name="recompilex-pages-layout" content="home-converter-v1">'
 PROGRESS_FILES = (
     "progress.json",
     "progress.svg",
@@ -249,8 +248,6 @@ def validate_pages_artifact(root):
             raise ValueError(f"RecompileX homepage is missing its {reference} route")
     if "https://icbto09.github.io/RecompileX/assets/social-preview.png" not in html:
         raise ValueError("RecompileX homepage social preview metadata is missing")
-    if PAGES_LAYOUT_MARKER not in html:
-        raise ValueError("RecompileX homepage layout marker is missing")
     validate_local_links(homepage, root)
     for route in ("converter/index.html", "progress.html", "history.html", "input-mapper/index.html"):
         validate_local_links(root / route, root, check_fragments=route != "input-mapper/index.html")

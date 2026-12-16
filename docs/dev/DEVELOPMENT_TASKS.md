@@ -84,22 +84,25 @@ reset or discard unique commits or edits to recover repository access.
   reports admin permission but has no About/topics/social-preview update tool,
   and `gh repo edit` returned HTTP 403. The copy-ready description is in the
   README. See the exact WSL command in `docs/dev/IOS.md`; neither the original
-  IPA nor its game binaries are changed by the tool.
-- **Official project website deployment integration prepared; first deployment pending.**
+  IPA nor its game binaries are changed by the tool. The user has physically
+  confirmed the official icon and RecompileX display name inside LiveContainer.
+- **Official project website deployment integration prepared; corrected manual deployment pending.**
   `website/` is assembled at the Pages root with the matching upstream
   WebAssembly converter under `/converter/`, preserving its libraries, WASM,
   progress/history/badge routes and input mapper. The converter's progress
   links are rewritten for its route; its application assets and release
-  manifests are hash-checked before assembly. The Pages workflow retains its
-  existing filtered pushes, daily schedule, published release, successful
-  Release-completion and manual triggers. A default-off manual checkbox is
-  required for the first deployment, and a live layout marker preserves the
-  integrated site on future automatic and progress-triggered runs. Release or
-  assembly failures stop before upload/deploy. Local regression coverage is
-  added; no workflow was dispatched, and the site is not live yet. Follow
-  `docs/dev/WEBSITE.md` for validation and the exact manual deployment
-  instruction. Current upstream release availability could not be confirmed
-  from the restricted Cloud sandbox.
+  manifests are hash-checked before assembly. GitHub Actions run #5 at commit
+  `d89ac6542116ef8f122782f43007cd1524a67039` was skipped in both jobs because
+  GitHub classifies RecompileX as an AnyPS5 fork and the inherited Pages
+  condition rejected forks. The Pages workflow now permits only an explicitly
+  checked manual dispatch for this exact repository; automatic Pages and
+  `pages-progress` deployment are disabled for RecompileX. Other forks remain
+  blocked, and the upstream non-fork workflow retains its existing policy.
+  No fork setting is changed. The current upstream `v0.1.6` converter and both
+  PRX archives are published with integrity digests. GitHub metadata reports
+  Pages disabled (`has_pages: false`); verify Pages uses GitHub Actions before
+  the next user-authorized run. No workflow was dispatched. See
+  `docs/dev/WEBSITE.md` for exact manual instructions.
 - **Third targeted AGC artifact (complete; physical test recorded).** The
   third user-started Codemagic build
   compiled, linked and NID-patched one library with zero failed steps. Its

@@ -2,33 +2,40 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
-from urllib.error import HTTPError, URLError
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import build_web
-import pages_site_mode
 import prepare_pages
 
+RECOMPILEX_REPOSITORY = "icbto09/RecompileX"
+RECOMPILEX_MANUAL_GATE = (
+    "(github.repository == 'icbto09/RecompileX' && github.event_name == 'workflow_dispatch' "
+    "&& github.event.inputs.deploy_recompilex_website == 'true')"
+)
+UPSTREAM_GATE = (
+    "(github.repository != 'icbto09/RecompileX' && !github.event.repository.fork "
+    "&& (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'))"
+)
+PROGRESS_GATE = "github.repository != 'icbto09/RecompileX' && !github.event.repository.fork"
 
-class FakeResponse:
-    status = 200
 
-    def __init__(self, body):
-        self.body = body
+def workflow_job_condition(workflow, job):
+    match = re.search(rf"(?m)^  {re.escape(job)}:\n    if: \$\{{\{{ (.+) \}}\}}$", workflow)
+    if not match:
+        raise AssertionError(f"missing explicit condition for {job} job")
+    return match.group(1)
 
-    def __enter__(self):
-        return self
 
-    def __exit__(self, *args):
-        return None
-
-    def read(self, size=-1):
-        return self.body[:size]
+def pages_job_allowed(repository, is_fork, event, website_checkbox, workflow_run_conclusion="success"):
+    if repository == RECOMPILEX_REPOSITORY:
+        return event == "workflow_dispatch" and website_checkbox is True
+    return not is_fork and (event != "workflow_run" or workflow_run_conclusion == "success")
 
 
 def library_archive(platform):
@@ -154,33 +161,52 @@ class PagesArtifactTests(unittest.TestCase):
             prepare_pages.validate_converter_release(self.artifact)
 
 
-class DeployedLayoutTests(unittest.TestCase):
-    def test_explicit_opt_in_does_not_need_a_live_site_request(self):
-        def fail(*args, **kwargs):
-            raise AssertionError("explicit opt-in must not make a network request")
+class PagesWorkflowPolicyTests(unittest.TestCase):
+    def setUp(self):
+        self.pages_workflow = (ROOT / ".github/workflows/pages.yml").read_text(encoding="utf-8")
+        self.progress_workflow = (ROOT / ".github/workflows/pages-progress.yml").read_text(encoding="utf-8")
 
-        self.assertTrue(pages_site_mode.deployed_site_has_recompilex_layout(
-            "https://icbto09.github.io/RecompileX/", requested=True, opener=fail))
+    def test_explicitly_authorized_recompilex_manual_deployment_is_allowed(self):
+        expected = f"{RECOMPILEX_MANUAL_GATE} || {UPSTREAM_GATE}"
+        self.assertEqual(workflow_job_condition(self.pages_workflow, "pages"), expected)
+        self.assertTrue(pages_job_allowed(RECOMPILEX_REPOSITORY, True, "workflow_dispatch", True))
+        self.assertRegex(
+            self.pages_workflow,
+            r"(?m)^      deploy_recompilex_website:\n        description: Include the RecompileX homepage and keep the converter under /converter/\n        required: true\n        type: boolean\n        default: false$",
+        )
+        self.assertIn(
+            f"if: ${{{{ github.repository == '{RECOMPILEX_REPOSITORY}' && github.event_name == 'workflow_dispatch' "
+            "&& github.event.inputs.deploy_recompilex_website == 'true' }}",
+            self.pages_workflow,
+        )
+        self.assertIn("needs: pages", self.pages_workflow)
 
-    def test_marker_preserves_the_integrated_layout_on_future_workflow_triggers(self):
-        body = (prepare_pages.PAGES_LAYOUT_MARKER + " existing homepage").encode()
-        self.assertTrue(pages_site_mode.deployed_site_has_recompilex_layout(
-            "https://icbto09.github.io/RecompileX/", opener=lambda *args, **kwargs: FakeResponse(body)))
+    def test_recompilex_manual_deployment_without_checkbox_is_rejected(self):
+        self.assertFalse(pages_job_allowed(RECOMPILEX_REPOSITORY, True, "workflow_dispatch", False))
 
-    def test_existing_upstream_layout_remains_on_the_legacy_artifact(self):
-        self.assertFalse(pages_site_mode.deployed_site_has_recompilex_layout(
-            "https://icbto09.github.io/RecompileX/", opener=lambda *args, **kwargs: FakeResponse(b"AnyPS5")))
+    def test_all_automatic_recompilex_triggers_are_rejected(self):
+        for event in ("push", "schedule", "release", "workflow_run"):
+            with self.subTest(event=event):
+                self.assertFalse(pages_job_allowed(RECOMPILEX_REPOSITORY, True, event, True))
 
-    def test_not_found_means_first_deployment_and_other_network_failures_fail_closed(self):
-        def missing(*args, **kwargs):
-            raise HTTPError("https://example.test/", 404, "missing", {}, None)
+    def test_unrelated_forks_remain_rejected(self):
+        self.assertEqual(workflow_job_condition(self.pages_workflow, "pages"),
+                         f"{RECOMPILEX_MANUAL_GATE} || {UPSTREAM_GATE}")
+        self.assertFalse(pages_job_allowed("someone/another-fork", True, "workflow_dispatch", True))
 
-        self.assertFalse(pages_site_mode.deployed_site_has_recompilex_layout(
-            "https://icbto09.github.io/RecompileX/", opener=missing))
-        with self.assertRaisesRegex(ValueError, "currently deployed"):
-            pages_site_mode.deployed_site_has_recompilex_layout(
-                "https://icbto09.github.io/RecompileX/",
-                opener=lambda *args, **kwargs: (_ for _ in ()).throw(URLError("offline")))
+    def test_nonfork_upstream_pages_triggers_keep_their_existing_policy(self):
+        self.assertTrue(pages_job_allowed("boykopovar/AnyPS5", False, "schedule", False))
+        self.assertTrue(pages_job_allowed("boykopovar/AnyPS5", False, "workflow_run", False, "success"))
+        self.assertFalse(pages_job_allowed("boykopovar/AnyPS5", False, "workflow_run", False, "failure"))
+
+    def test_pages_progress_never_dispatches_automatically_for_recompilex(self):
+        self.assertEqual(workflow_job_condition(self.progress_workflow, "progress"), PROGRESS_GATE)
+        self.assertIn("gh workflow run pages.yml --ref main", self.progress_workflow)
+
+    def test_workflows_no_longer_depend_on_the_live_layout_marker(self):
+        self.assertNotIn("pages_site_mode.py", self.pages_workflow)
+        self.assertNotIn("pages_layout_existing", self.pages_workflow)
+        self.assertNotIn("recompilex-pages-layout", self.pages_workflow + self.progress_workflow)
 
 
 if __name__ == "__main__":

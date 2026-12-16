@@ -10,10 +10,6 @@ on:
       - core/relinker/**
       - demo/web/**
       - tools/build_web.py
-      - tools/pages_site_mode.py
-      - tools/prepare_pages.py
-      - tools/tests/test_pages_artifact.py
-      - website/**
       - tools/input-mapper/**
       - tools/package_release.py
       - tools/nid_names.py
@@ -51,7 +47,7 @@ concurrency:
 
 jobs:
   pages:
-    if: ${{ !github.event.repository.fork && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+    if: ${{ (github.repository == 'icbto09/RecompileX' && github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_recompilex_website == 'true') || (github.repository != 'icbto09/RecompileX' && !github.event.repository.fork && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -60,14 +56,6 @@ jobs:
           persist-credentials: false
           ref: main
           fetch-depth: 0
-      - name: Explicitly opt in to the first RecompileX Pages deployment
-        id: pages_layout_requested
-        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_recompilex_website == 'true' }}
-        run: python3 tools/pages_site_mode.py --url https://icbto09.github.io/RecompileX/ --requested --output "$GITHUB_OUTPUT"
-      - name: Preserve the currently deployed Pages layout
-        id: pages_layout_existing
-        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.deploy_recompilex_website != 'true' }}
-        run: python3 tools/pages_site_mode.py --url https://icbto09.github.io/RecompileX/ --output "$GITHUB_OUTPUT"
       - name: Download matching release converter and libraries
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -96,7 +84,7 @@ jobs:
             tools/input-mapper/{index.html,styles.css,app.js,mapping.js,keys.js,capture.js,validation.js,i18n.js,dropdown.js}
       - run: python3 tools/progress_history.py build-wasm/web
       - name: Assemble the RecompileX homepage with the converter and progress routes
-        if: ${{ (github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_recompilex_website == 'true') || steps.pages_layout_existing.outputs.include_website == 'true' }}
+        if: ${{ github.repository == 'icbto09/RecompileX' && github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_recompilex_website == 'true' }}
         run: python3 tools/prepare_pages.py --artifact build-wasm/web --website website
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
         with:
