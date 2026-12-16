@@ -141,6 +141,20 @@ value decides the result. This needs a new authorized RxProbe build. The
 physical retest must use that build's IPA as the template, because packaging
 copies the template's executable, which still has the early return in run 9.
 
+**Third authorized build of `cbbd3bc0` (Codemagic run 10, December 16, 2026):
+succeeded; artifacts independently verified.** The toolchain matches run 9.
+The only linker diagnostic is the advisory duplicate `-lobjc`. The recovery
+archive verified and extracted for `cbbd3bc0`. The IPA and ZIP rechecked
+against the recovered app give the provider's manifest exactly, apart from
+the uploaded ZIP's file name. The downloaded `.app` matches the recovered app.
+Run 10's IPA is the template for the Phase A retest.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `RxProbe-unsigned.ipa` (79,930 bytes) | `8e588a0ef43b4d0d35ea2a5082eacc82ba3e57ea0f0f2478048c0e50e248465e` |
+| `RxProbe-unsigned.zip` (78,579 bytes) | `4916cc9f632d3f7a5d517679a80012129a1e01c670b3343ceef5e08d60dc241b` |
+| `RxProbe` executable (unsigned) | `f52dd99e37e2645fc6759ff1f9ed33074ff35635a9cacadddee087489a0f0a43` |
+
 The final host entry-point run passed: 3 fresh-directory tests, 14 preflight
 tests, 10 artifact-verifier tests, 3 app-provenance tests, 4 recovery-archive
 tests and 2 package-helper tests, plus native archive/challenge fixtures and
