@@ -13,7 +13,7 @@
 - Preserve LiveContainer compatibility and the shared IPA/ZIP artifact path. No game binaries, firmware, keys or private logs are included in the branding assets.
 - Preserve LiveContainer compatibility and the shared IPA/ZIP artifact path. No game files or device logs enter GitHub or provider artifacts.
 - **P0 — full offline on-device Dreaming Sarah recompilation.** The acceptance run must begin with original local PS5 files and finish with newly translated native ARM64 code, a linked Game.dylib, branded unsigned IPA export, LiveContainer signing/import and interactive gameplay with graphics/audio/controller input, all offline and without a computer. Existing physical gameplay uses a desktop-produced Game.dylib and is explicitly an intermediate control. No clean-device acceptance run has occurred.
-- **Phase A physically accepted (December 16, 2026).** RxProbe built on Codemagic (run 10, `cbbd3bc0`) generated two fresh random ARM64 challenges (1239 and 13777) on the iPhone, packaged each into an unsigned IPA/ZIP, and after LiveContainer import and re-signing each returned its value natively (`PASS`). Details, hashes and limits are under "RxProbe build reliability audit" below. Next: Phase B, native packaging of a full game library and base IPA on the phone with streaming and checkpointed archives.
+- **Phase A passed twice; one more offline run needed (December 16, 2026).** RxProbe built on Codemagic (run 10, `cbbd3bc0`) generated two fresh random ARM64 challenges (1239 and 13777) on the iPhone, packaged each into an unsigned IPA/ZIP, and after LiveContainer import and re-signing each returned its value natively (`PASS`). The user reports Airplane Mode was on for 13777 but not for 1239, so the offline criterion is met by one run; a second offline challenge with the run 10 build completes acceptance. Details, hashes and limits are under "RxProbe build reliability audit" below. Next: Phase B, native packaging of a full game library and base IPA on the phone with streaming and checkpointed archives.
 - **Phase B implemented and host-tested, not yet Apple-built or physically accepted.** `tools/ios/probe/GamePackage.*` streams an RxPlayer base IPA and a game library into a new IPA and LiveContainer ZIP with full validation, read-back verification and transactional output; RxProbe gains **4. Package Game**. On Linux it packaged the real 33 MB Dreaming Sarah `Game.dylib` into a 55 MB base in 2.0 s with a 13 MB peak resident size, byte-identical on read-back; 21 new synthetic tests pass with `clang++-18` and `g++`. The Objective-C++ UI has not been compiled (no iOS SDK here). Next gate: an authorized RxProbe build, then packaging and playing Dreaming Sarah on the phone. Details in [iOS](IOS.md#phase-b-game-ipa-packaging).
 - **Mandatory remote-build conservation gate.** The user reports the free Codemagic macOS allowance is now 250 minutes/month, down from 500. `AGENTS.md`, this task file and `IOS.md` now require complete local tests, strict warnings, platform API/framework/link audit, downstream packaging review, generated-configuration checks where available, open risks, smallest-target justification, independent review and explicit user authorization before any remote run. Do not spend provider minutes to discover issues that can be caught locally.
 - Keep GitHub as the source and management platform; preserve manual GitHub-hosted macOS runner choices and security improvements. Codemagic remains the active manual provider. Bitrise is a promising long-term option after support confirmed ephemeral single-job VMs, repository scope and Xcode 26.6; its shared cache has no GitHub branch scoping. Do not integrate or activate it without separate instructions. WarpBuild is discontinued for personal GitHub accounts.
@@ -169,7 +169,7 @@ executable is run 10's (`f52dd99e…0a43`), and the challenge dylib is
 `mov w0, #0x4d7; ret`. Phase A acceptance requires a second, different
 challenge to pass the same way; that run is pending.
 
-**Phase A physically accepted (December 16, 2026).** A second, different
+**Phase A passed for a second challenge (December 16, 2026).** A second, different
 challenge, 13777, was generated, packaged from the same run 10 template
 (IPA `f62e520f…65af`, ZIP `0aa21045…39f9`), imported and re-signed through
 LiveContainer (original dylib `e97626b2…2b42`, installed `40c81937…775e`), and
@@ -180,7 +180,7 @@ the packaged executable is run 10's (`f52dd99e…0a43`), the challenge dylib is
 have distinct bundle identifiers. Two fresh random challenges thus produced
 native ARM64 Mach-O images on the phone that were exported as unsigned IPAs,
 signed and installed by LiveContainer, loaded with `dlopen` and returned their
-recorded values with no computer or provider in the loop. The bundled
+recorded values with no computer or provider in the loop. The user reports Airplane Mode was off for challenge 1239 and on for challenge 13777. Acceptance requires one more challenge run entirely in Airplane Mode with the run 10 build; no new build is needed. The bundled
 reference returned 42 in every session. Direct `dlopen` of an uninstalled ad
 hoc image is still refused by iOS (`code signature invalid`, errno 1), so
 generated code must go through LiveContainer packaging. RxProbe's signature
