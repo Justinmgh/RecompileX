@@ -155,6 +155,19 @@ Run 10's IPA is the template for the Phase A retest.
 | `RxProbe-unsigned.zip` (78,579 bytes) | `4916cc9f632d3f7a5d517679a80012129a1e01c670b3343ceef5e08d60dc241b` |
 | `RxProbe` executable (unsigned) | `f52dd99e37e2645fc6759ff1f9ed33074ff35635a9cacadddee087489a0f0a43` |
 
+**First native return of on-device generated code (December 16, 2026, iPhone
+Duo, iOS 27.3, LiveContainer, run 10 template).** The bundled reference
+returned 42. Challenge 1239 was generated on the phone and packaged from the
+run 10 template into an IPA (`11bd9e12…a013`) and a ZIP (`b88844d3…2eed`). The
+packaged app was imported through LiveContainer and launched. LiveContainer
+re-signed the challenge dylib (original `9a254f3b…e957`, installed
+`7835cba6…4de6`). The app then reported `Native dlopen`, `Loaded. Looking up
+rx_probe`, `Calling rx_probe, expected 1239` and `PASS — returned 1239`. On
+Linux, the exported IPA and ZIP match the on-device record, the packaged
+executable is run 10's (`f52dd99e…0a43`), and the challenge dylib is
+`mov w0, #0x4d7; ret`. Phase A acceptance requires a second, different
+challenge to pass the same way; that run is pending.
+
 The final host entry-point run passed: 3 fresh-directory tests, 14 preflight
 tests, 10 artifact-verifier tests, 3 app-provenance tests, 4 recovery-archive
 tests and 2 package-helper tests, plus native archive/challenge fixtures and
