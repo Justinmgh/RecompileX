@@ -1,6 +1,9 @@
 #include "LibcxxRegexCollation.hpp"
 #include "prx/libc/include/Api.hpp"
 #include "prx/libc/include/General.hpp"
+#ifdef APS5_RX_GUEST
+#include "rx/Bridge.hpp"
+#endif
 #include "prx/libc/include/general/VabiMacros.hpp"
 #include <algorithm>
 #include <cerrno>
@@ -237,6 +240,21 @@ const LibcxxCtypeVtable ClassicCtypeVtable{
     LibcxxCtypeUpper_nid_no_patch, LibcxxCtypeUpperRange_nid_no_patch, LibcxxCtypeLower_nid_no_patch, LibcxxCtypeLowerRange_nid_no_patch,
     LibcxxCtypeWiden_nid_no_patch, LibcxxCtypeWidenRange_nid_no_patch, LibcxxCtypeNarrow_nid_no_patch, LibcxxCtypeNarrowRange_nid_no_patch,
 };
+
+#ifdef APS5_RX_GUEST
+[[maybe_unused]] const bool g_classicCtypeCallbacksRegistered = [] {
+    rx::RegisterBridge<&LibcxxCtypeUpper_nid_no_patch>();
+    rx::RegisterBridge<&LibcxxCtypeUpperRange_nid_no_patch>();
+    rx::RegisterBridge<&LibcxxCtypeLower_nid_no_patch>();
+    rx::RegisterBridge<&LibcxxCtypeLowerRange_nid_no_patch>();
+    rx::RegisterBridge<&LibcxxCtypeWiden_nid_no_patch>();
+    rx::RegisterBridge<&LibcxxCtypeWidenRange_nid_no_patch>();
+    rx::RegisterBridge<&LibcxxCtypeNarrow_nid_no_patch>();
+    rx::RegisterBridge<&LibcxxCtypeNarrowRange_nid_no_patch>();
+    rx::RegisterBridge<&DeleteLibcxxClassicCtype_nid_no_patch>();
+    return true;
+}();
+#endif
 
 }
 

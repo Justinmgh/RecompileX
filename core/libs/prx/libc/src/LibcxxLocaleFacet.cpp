@@ -2,13 +2,18 @@
 #include "prx/libc/include/General.hpp"
 #include "prx/libc/include/GuestArena.hpp"
 #include "prx/libc/include/GuestLocale.hpp"
+#ifdef APS5_RX_GUEST
+#include "rx/Bridge.hpp"
+#endif
 
 #include <atomic>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#if !defined(APS5_RX_GUEST)
 #include <cstdlib>
 #include <fstream>
+#endif
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -78,6 +83,7 @@ private:
     GuestArena::HostWrite guard;
 };
 
+#if !defined(APS5_RX_GUEST)
 bool IsExecutableAddress(const void* address) {
     if (address == nullptr) return false;
     ErrnoGuard guard;
@@ -115,6 +121,7 @@ bool IsExecutableAddress(const void* address) {
     return false;
 #endif
 }
+#endif
 
 std::atomic_ref<std::uint64_t> FlagRef(std::uintptr_t base) {
     return std::atomic_ref<std::uint64_t>(*reinterpret_cast<std::uint64_t*>(base + offsetof(GuestLocale::LibcxxLocaleId, flag)));
@@ -149,9 +156,13 @@ void APS5_VABI _ZNSt3__16locale5facet16__on_zero_sharedEv_nid_postfix(GuestLocal
     if (snapshot.vtable == nullptr) APS5_INVALID_ARG_EX;
     GuestLocale::LibcxxFacetVtable vtable{};
     CopyIn(&vtable, snapshot.vtable, sizeof(vtable));
-    if (vtable.deleteObject == nullptr || !IsExecutableAddress(reinterpret_cast<const void*>(vtable.deleteObject)))
-        APS5_INVALID_ARG_EX;
+    if (vtable.deleteObject == nullptr) APS5_INVALID_ARG_EX;
+#if defined(APS5_RX_GUEST)
+    rx::CallGuest<void, GuestLocale::LibcxxFacet*>(reinterpret_cast<std::uint64_t>(vtable.deleteObject), self);
+#else
+    if (!IsExecutableAddress(reinterpret_cast<const void*>(vtable.deleteObject))) APS5_INVALID_ARG_EX;
     vtable.deleteObject(self);
+#endif
 }
 
 const LibcException::TypeRecord _ZTINSt3__16locale5facetE_nid_postfix {

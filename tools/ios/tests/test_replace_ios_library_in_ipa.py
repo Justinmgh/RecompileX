@@ -54,7 +54,11 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     git("commit", "-qm", "allowed build tooling and AGC change")
     source_commit = git("rev-parse", "HEAD")
     target_manifest = {"schema": 1, "build_mode": "libSceAgcDriver", "source_commit": source_commit, "submodules": [], "target": {"architecture": "arm64", "triple": "arm64-apple-ios18.0", "platform": "IOS", "deployment_target": "18.0", "sdk_path": "/Applications/Xcode.app/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.6.sdk", "sdk_version": "26.6"}, "libraries": [target_entry]}
-    baseline_manifest = {"schema": 1, "build_mode": "all", "source_commit": baseline_commit, "submodules": [], "target": target_manifest["target"], "libraries": [baseline_entry]}
+    auxiliary_prx = fixture(install="@rpath/libSceUserService.prx", symbol="_sceUserServiceInit")
+    auxiliary_info = inspect(auxiliary_prx)[0]
+    auxiliary_info["architecture"] = [auxiliary_info["architecture"]]
+    auxiliary_entry = {"name": "libSceUserService.prx", "sha256": hashlib.sha256(auxiliary_prx).hexdigest(), "size": len(auxiliary_prx), **auxiliary_info, "exports": None}
+    baseline_manifest = {"schema": 1, "build_mode": "all", "source_commit": baseline_commit, "submodules": [], "target": target_manifest["target"], "libraries": [baseline_entry, auxiliary_entry]}
     manifest_path = "Payload/Dreaming.app/RecompileXBuildManifest.json"
     ipa_path = work / "Dreaming.ipa"
     output_path = work / "Dreaming-retargeted.ipa"
@@ -62,7 +66,7 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     target_manifest_path.write_text(json.dumps(target_manifest), encoding="utf-8")
     replacement_path = work / "libSceAgcDriver.prx"
     replacement_path.write_bytes(target_prx)
-    original_members = {"Payload/Dreaming.app/RxPlayer": b"player", "Payload/Dreaming.app/Frameworks/Game.dylib": b"game", "Payload/Dreaming.app/Frameworks/libSceAgcDriver.prx": baseline_prx, "Payload/Dreaming.app/Frameworks/libSceUserService.prx": fixture(install="@rpath/libSceUserService.prx", symbol="_sceUserServiceInit"), "Payload/Dreaming.app/Frameworks/librx_runtime.dylib": b"runtime", "Payload/Dreaming.app/Frameworks/libMoltenVK.dylib": b"moltenvk", manifest_path: json.dumps(baseline_manifest).encode()}
+    original_members = {"Payload/Dreaming.app/RxPlayer": b"player", "Payload/Dreaming.app/Frameworks/Game.dylib": b"game", "Payload/Dreaming.app/Frameworks/libSceAgcDriver.prx": baseline_prx, "Payload/Dreaming.app/Frameworks/libSceUserService.prx": auxiliary_prx, "Payload/Dreaming.app/Frameworks/librx_runtime.dylib": b"runtime", "Payload/Dreaming.app/Frameworks/libMoltenVK.dylib": b"moltenvk", manifest_path: json.dumps(baseline_manifest).encode()}
     with zipfile.ZipFile(ipa_path, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, content in original_members.items():
             archive.writestr(name, content)
@@ -146,7 +150,7 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     incompatible_baseline = work / "incompatible-baseline.json"
     rejected_baseline = subprocess.run([sys.executable, str(baseline_script), "--ipa", str(ipa_path), "--source-commit", baseline_commit, "--target-manifest", str(incompatible_source_path), "--output", str(incompatible_baseline), "--repository", str(provenance_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if rejected_baseline.returncode == 0 or incompatible_baseline.exists() or "outside the AGC" not in rejected_baseline.stderr:
-        sys.exit("baseline generator accepted an unrelated native source change")
+        sys.exit(f"baseline generator accepted an unrelated native source change: {rejected_baseline.stdout}\n{rejected_baseline.stderr}")
     public_compiler_header = provenance_repo / "core/shader/recompiler/Recompiler.hpp"
     public_compiler_header.parent.mkdir(parents=True, exist_ok=True)
     public_compiler_header.write_text("incompatible public compiler API change\n", encoding="utf-8")
@@ -179,6 +183,150 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     disconnected = subprocess.run([sys.executable, str(script), "--ipa", str(ipa_path), "--target-manifest", str(disconnected_path), "--replacement", str(replacement_path), "--output", str(disconnected_output), "--repository", str(provenance_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if disconnected.returncode == 0 or disconnected_output.exists() or "not a descendant" not in disconnected.stderr:
         sys.exit("replacement accepted a target from a disconnected source history")
+
+    libc_repo = work / "libc-repo"
+    libc_repo.mkdir()
+    def libc_git(*args):
+        return subprocess.run(["git", "-C", str(libc_repo), *args], check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.strip()
+    libc_git("init", "-q")
+    libc_git("config", "user.email", "fixture@example.invalid")
+    libc_git("config", "user.name", "Fixture")
+    libc_tools = libc_repo / "tools/ios"
+    libc_tools.mkdir(parents=True)
+    for tool_name in ("write-ios-library-manifest.py", "macho_inspect.py", "submodule_status.py"):
+        source_tool = root / "tools/ios" / tool_name
+        (libc_tools / tool_name).write_bytes(source_tool.read_bytes())
+    (libc_repo / ".gitignore").write_text("build-ios-libc-targeted/\n__pycache__/\n", encoding="utf-8")
+    libc_source = libc_repo / "core/libs/prx/libc/src/LocaleSupport.cpp"
+    libc_source.parent.mkdir(parents=True)
+    libc_source.write_text("baseline locale implementation\n", encoding="utf-8")
+    libc_git("add", ".")
+    libc_git("commit", "-qm", "full library baseline")
+    libc_base_commit = libc_git("rev-parse", "HEAD")
+    agc_source = libc_repo / "core/libs/prx/libSceAgcDriver/Execution/src/DriverMemory.cpp"
+    agc_source.parent.mkdir(parents=True)
+    agc_source.write_text("compatible AGC relocation change\n", encoding="utf-8")
+    libc_git("add", ".")
+    libc_git("commit", "-qm", "first targeted AGC relocation")
+    libc_agc_previous_commit = libc_git("rev-parse", "HEAD")
+    agc_source.write_text("follow-up targeted AGC relocation\n", encoding="utf-8")
+    libc_git("add", ".")
+    libc_git("commit", "-qm", "follow-up AGC relocation")
+    libc_agc_commit = libc_git("rev-parse", "HEAD")
+    libc_source.write_text("guest locale callback bridges\n", encoding="utf-8")
+    libc_git("add", ".")
+    libc_git("commit", "-qm", "targeted guest locale bridge")
+    libc_target_commit = libc_git("rev-parse", "HEAD")
+    libc_baseline_prx = fixture(install="@rpath/libc.prx", symbols=("_sceLocaleRetain", "_sceLocaleRelease"))
+    libc_target_prx = fixture(install="@rpath/libc.prx", symbols=("_sceLocaleRetain", "_sceLocaleRelease"))
+    agc_unchanged = fixture(install="@rpath/libSceAgcDriver.prx", symbol="_sceAgcCreateShader")
+    agc_previous = fixture(install="@rpath/libSceAgcDriver.prx", symbols=("_sceAgcCreateShader", "_previous"))
+    auxiliary_prx = fixture(install="@rpath/libSceUserService.prx", symbol="_sceUserServiceInit")
+    libc_baseline_entries = []
+    for name, binary, exports in (("libc.prx", libc_baseline_prx, None), ("libSceAgcDriver.prx", agc_unchanged, None), ("libSceUserService.prx", auxiliary_prx, None)):
+        inspected = inspect(binary)[0]
+        inspected["architecture"] = [inspected["architecture"]]
+        libc_baseline_entries.append({"name": name, "sha256": hashlib.sha256(binary).hexdigest(), "size": len(binary), **inspected, "exports": exports})
+    libc_build = libc_repo / "build-ios-libc-targeted/core/libs/libs"
+    libc_build.mkdir(parents=True)
+    (libc_build / "libc.prx").write_bytes(libc_target_prx)
+    libc_target_manifest_path = work / "libc-target-manifest.json"
+    libc_environment = dict(environment, IOS_SDK_PATH=target_manifest["target"]["sdk_path"], IOS_SDK_VERSION="26.6", IOS_DEPLOYMENT_TARGET="18.0", IOS_TARGET_ARCH="arm64", IOS_TARGET_TRIPLE="arm64-apple-ios18.0")
+    libc_manifest_result = subprocess.run([sys.executable, str(libc_tools / "write-ios-library-manifest.py"), "--mode", "libc", "--build", "build-ios-libc-targeted", "--output", str(libc_target_manifest_path)], cwd=libc_repo, env=libc_environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if libc_manifest_result.returncode != 0:
+        sys.exit(f"targeted libc manifest writer fixture failed: {libc_manifest_result.stdout}\n{libc_manifest_result.stderr}")
+    libc_target_manifest = json.loads(libc_target_manifest_path.read_text(encoding="utf-8"))
+    if libc_target_manifest["source_commit"] != libc_target_commit or libc_target_manifest["build_mode"] != "libc" or libc_target_manifest["libraries"][0]["exports"] != ["_sceLocaleRelease", "_sceLocaleRetain"]:
+        sys.exit("targeted libc manifest writer recorded incorrect provenance, build mode or exports")
+    libc_full_manifest = {"schema": 1, "build_mode": "repacked", "source_commit": libc_base_commit, "source_revision_provenance": "fixture source revision", "submodules": [], "target": target_manifest["target"], "libraries": libc_baseline_entries, "replacements": [{"name": "libSceAgcDriver.prx", "source_commit": libc_agc_previous_commit, "sha256": hashlib.sha256(agc_previous).hexdigest()}, {"name": "libSceAgcDriver.prx", "source_commit": libc_agc_commit, "sha256": hashlib.sha256(agc_unchanged).hexdigest()}]}
+    libc_app = "Payload/Dreaming.app"
+    libc_manifest_path = f"{libc_app}/RecompileXBuildManifest.json"
+    libc_original_members = {
+        f"{libc_app}/RxPlayer": b"player",
+        f"{libc_app}/Frameworks/Game.dylib": b"game",
+        f"{libc_app}/Frameworks/libc.prx": libc_baseline_prx,
+        f"{libc_app}/Frameworks/libSceAgcDriver.prx": agc_unchanged,
+        f"{libc_app}/Frameworks/libSceUserService.prx": auxiliary_prx,
+        f"{libc_app}/Frameworks/librx_runtime.dylib": b"runtime",
+        f"{libc_app}/Frameworks/libMoltenVK.dylib": b"moltenvk",
+        libc_manifest_path: json.dumps(libc_full_manifest).encode(),
+    }
+    libc_ipa = work / "Dreaming-libc.ipa"
+    with zipfile.ZipFile(libc_ipa, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, content in libc_original_members.items():
+            archive.writestr(name, content)
+    libc_replacement_path = work / "libc.prx"
+    libc_replacement_path.write_bytes(libc_target_prx)
+    libc_baseline_path = work / "Dreaming-libc-baseline.json"
+    libc_baseline_result = subprocess.run([sys.executable, str(baseline_script), "--ipa", str(libc_ipa), "--source-commit", libc_base_commit, "--target-manifest", str(libc_target_manifest_path), "--library", "libc", "--output", str(libc_baseline_path), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if libc_baseline_result.returncode != 0:
+        sys.exit(f"targeted libc baseline fixture failed: {libc_baseline_result.stdout}\n{libc_baseline_result.stderr}")
+    libc_output = work / "Dreaming-libc-repacked.ipa"
+    libc_result = subprocess.run([sys.executable, str(script), "--ipa", str(libc_ipa), "--base-manifest", str(libc_baseline_path), "--target-manifest", str(libc_target_manifest_path), "--library", "libc", "--replacement", str(libc_replacement_path), "--output", str(libc_output), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if libc_result.returncode != 0:
+        sys.exit(f"targeted libc replacement fixture failed: {libc_result.stdout}\n{libc_result.stderr}")
+    with zipfile.ZipFile(libc_output) as archive:
+        if archive.testzip() is not None:
+            sys.exit("targeted libc fixture ZIP failed integrity validation")
+        for name, content in libc_original_members.items():
+            expected = libc_target_prx if name.endswith("/Frameworks/libc.prx") else content
+            if name == libc_manifest_path:
+                continue
+            if archive.read(name) != expected:
+                sys.exit(f"targeted libc replacement changed an unexpected member: {name}")
+        libc_updated_manifest = json.loads(archive.read(libc_manifest_path))
+        if libc_updated_manifest["libraries"][0]["sha256"] != hashlib.sha256(libc_target_prx).hexdigest() or libc_updated_manifest["replacements"][-1]["name"] != "libc.prx":
+            sys.exit("targeted libc replacement provenance was not updated")
+    incompatible_libc_exports = (
+        ("removed", fixture(install="@rpath/libc.prx", symbols=("_sceLocaleRetain",)), "removes or renames libc exports"),
+        ("added", fixture(install="@rpath/libc.prx", symbols=("_sceLocaleRetain", "_sceLocaleRelease", "_unreviewed")), "adds libc exports"),
+    )
+    for label, binary, message in incompatible_libc_exports:
+        variant_path = work / f"libc-{label}.prx"
+        variant_path.write_bytes(binary)
+        observed = inspect(binary)[0]
+        observed["architecture"] = [observed["architecture"]]
+        entry = {"name": "libc.prx", "sha256": hashlib.sha256(binary).hexdigest(), "size": len(binary), **observed}
+        manifest = dict(libc_target_manifest, libraries=[entry])
+        manifest_path_variant = work / f"libc-{label}-manifest.json"
+        manifest_path_variant.write_text(json.dumps(manifest), encoding="utf-8")
+        output_variant = work / f"libc-{label}.ipa"
+        result_variant = subprocess.run([sys.executable, str(script), "--ipa", str(libc_ipa), "--target-manifest", str(manifest_path_variant), "--library", "libc", "--replacement", str(variant_path), "--output", str(output_variant), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if result_variant.returncode == 0 or output_variant.exists() or message not in result_variant.stderr:
+            sys.exit(f"incompatible libc {label} export set was not rejected: {result_variant.stdout}\n{result_variant.stderr}")
+    incompatible_libc_metadata = (
+        ("architecture", fixture(cpu=0x01000007, install="@rpath/libc.prx", symbols=("_sceLocaleRetain", "_sceLocaleRelease")), "single-architecture arm64"),
+        ("platform", fixture(platform=1, install="@rpath/libc.prx", symbols=("_sceLocaleRetain", "_sceLocaleRelease")), "iPhoneOS"),
+        ("minimum_os", fixture(minimum=17 << 16, install="@rpath/libc.prx", symbols=("_sceLocaleRetain", "_sceLocaleRelease")), "minimum_os"),
+        ("sdk_version", fixture(sdk=(26 << 16) | (7 << 8), install="@rpath/libc.prx", symbols=("_sceLocaleRetain", "_sceLocaleRelease")), "sdk_version"),
+        ("install_name", fixture(install="@rpath/incompatible.prx", symbols=("_sceLocaleRetain", "_sceLocaleRelease")), "install_name"),
+        ("dependencies", fixture(dependency="@rpath/other.prx", install="@rpath/libc.prx", symbols=("_sceLocaleRetain", "_sceLocaleRelease")), "dependencies"),
+    )
+    for label, binary, message in incompatible_libc_metadata:
+        variant_path = work / f"libc-metadata-{label}.prx"
+        variant_path.write_bytes(binary)
+        observed = inspect(binary)[0]
+        observed["architecture"] = [observed["architecture"]]
+        entry = {"name": "libc.prx", "sha256": hashlib.sha256(binary).hexdigest(), "size": len(binary), **observed}
+        manifest = dict(libc_target_manifest, libraries=[entry])
+        manifest_path_variant = work / f"libc-metadata-{label}-manifest.json"
+        manifest_path_variant.write_text(json.dumps(manifest), encoding="utf-8")
+        output_variant = work / f"libc-metadata-{label}.ipa"
+        result_variant = subprocess.run([sys.executable, str(script), "--ipa", str(libc_ipa), "--target-manifest", str(manifest_path_variant), "--library", "libc", "--replacement", str(variant_path), "--output", str(output_variant), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if result_variant.returncode == 0 or output_variant.exists() or message not in result_variant.stderr:
+            sys.exit(f"incompatible libc {label} metadata was not rejected: {result_variant.stdout}\n{result_variant.stderr}")
+    libc_unrelated = libc_repo / "core/libs/prx/libSceKernel/System/Unrelated.cpp"
+    libc_unrelated.parent.mkdir(parents=True)
+    libc_unrelated.write_text("unrelated system library change\n", encoding="utf-8")
+    libc_git("add", ".")
+    libc_git("commit", "-qm", "unrelated native library change")
+    libc_bad_source_manifest = dict(libc_target_manifest, source_commit=libc_git("rev-parse", "HEAD"))
+    libc_bad_source_path = work / "libc-unrelated-source-manifest.json"
+    libc_bad_source_path.write_text(json.dumps(libc_bad_source_manifest), encoding="utf-8")
+    libc_bad_baseline = work / "libc-unrelated-baseline.json"
+    libc_bad_source = subprocess.run([sys.executable, str(baseline_script), "--ipa", str(libc_ipa), "--source-commit", libc_base_commit, "--target-manifest", str(libc_bad_source_path), "--library", "libc", "--output", str(libc_bad_baseline), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if libc_bad_source.returncode == 0 or libc_bad_baseline.exists() or "outside the libc" not in libc_bad_source.stderr:
+        sys.exit("targeted libc baseline accepted an unrelated native library source change")
     legacy_path = work / "legacy.ipa"
     with zipfile.ZipFile(legacy_path, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, content in original_members.items():
@@ -192,4 +340,4 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     legacy_repack = subprocess.run([sys.executable, str(script), "--ipa", str(legacy_path), "--base-manifest", str(baseline_path), "--target-manifest", str(target_manifest_path), "--replacement", str(replacement_path), "--output", str(legacy_output), "--repository", str(provenance_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if legacy_repack.returncode != 0:
         sys.exit(f"legacy IPA fixture failed: {legacy_repack.stdout}\n{legacy_repack.stderr}")
-print("IPA replacement fixtures passed: two approved additive exports, removal/rename/unapproved export rejection, incompatible metadata rejection, ZIP integrity, exact PRX bytes, unchanged game/player/runtime/library members, embedded provenance update and legacy baseline generation/repack")
+print("IPA replacement fixtures passed: AGC additive-export compatibility and rejection cases, targeted libc manifest/baseline generation and replacement, libc export and Mach-O metadata rejection, unrelated-source rejection, ZIP integrity, exact PRX bytes, unchanged Game.dylib/player/runtime/unrelated libraries and provenance updates")

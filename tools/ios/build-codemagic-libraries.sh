@@ -18,7 +18,8 @@ fi
 case "${IOS_BUILD_TARGET:-all}" in
     all) cmake_target=libs; manifest_mode=all; skip_ffmpeg=OFF; build_dir=build-ios ;;
     libSceAgcDriver) cmake_target=libs_libSceAgcDriver; manifest_mode=libSceAgcDriver; skip_ffmpeg=ON; build_dir=build-ios-agc-targeted ;;
-    *) echo "IOS_BUILD_TARGET must be all or libSceAgcDriver" >&2; exit 2 ;;
+    libc) cmake_target=libs_libc; manifest_mode=libc; skip_ffmpeg=ON; build_dir=build-ios-libc-targeted ;;
+    *) echo "IOS_BUILD_TARGET must be all, libSceAgcDriver or libc" >&2; exit 2 ;;
 esac
 
 rm -f ios-build-manifest.json ios-build-summary.md
@@ -72,7 +73,7 @@ configure_args=(
     -DANYPS5_SKIP_FFMPEG="$skip_ffmpeg"
 )
 if [ "$skip_ffmpeg" = "ON" ]; then
-    configure_args+=(-DANYPS5_TARGETED_LIBRARY=libSceAgcDriver)
+    configure_args+=("-DANYPS5_TARGETED_LIBRARY=$manifest_mode")
 else
     configure_args+=(-DFFMPEG_PREBUILT_DIR="$ffmpeg_dir")
 fi

@@ -28,6 +28,9 @@
 #include "prx/libc/include/GuestLocale.hpp"
 #include "prx/libc/GuestStringStorage.hpp"
 #include "SceTypes.hpp"
+#ifdef APS5_RX_GUEST
+#include "rx/Bridge.hpp"
+#endif
 
 extern "C" {
 extern std::uint64_t _ZNSt5ctypeIcE2idE_nid_postfix;
@@ -1394,6 +1397,81 @@ void APS5_VABI DeleteSceV2Locimp_nid_no_patch(GuestLocale::Facet* self) {
 }
 
 const GuestLocale::FacetVtable g_sceV2LocimpVtable{DestroySceV2Locimp_nid_no_patch, DeleteSceV2Locimp_nid_no_patch, RetainFacet, ReleaseFacet};
+
+#ifdef APS5_RX_GUEST
+[[maybe_unused]] const bool g_localeCallbacksRegistered = [] {
+    rx::RegisterBridge<&DestroyClassicLocale>();
+    rx::RegisterBridge<&RetainLocale>();
+    rx::RegisterBridge<&ReleaseLocale>();
+    rx::RegisterBridge<&DestroyCopiedLocale>();
+    rx::RegisterBridge<&RetainCopiedLocale>();
+    rx::RegisterBridge<&ReleaseCopiedLocale>();
+    rx::RegisterBridge<&DestroyLocimp>();
+    rx::RegisterBridge<&DeleteLocimp>();
+    rx::RegisterBridge<&DestroyCollate>();
+    rx::RegisterBridge<&DeleteCollate>();
+    rx::RegisterBridge<&RetainFacet>();
+    rx::RegisterBridge<&ReleaseFacet>();
+    rx::RegisterBridge<&CollateCompare>();
+    rx::RegisterBridge<&CollateTransform>();
+    rx::RegisterBridge<&CollateHash>();
+    rx::RegisterBridge<&WideCollateCompare>();
+    rx::RegisterBridge<&WideCollateTransform>();
+    rx::RegisterBridge<&WideCollateHash>();
+    rx::RegisterBridge<&MessagesOpen>();
+    rx::RegisterBridge<&MessagesGet>();
+    rx::RegisterBridge<&MessagesClose>();
+    rx::RegisterBridge<&WideNumpunctDecimalPoint>();
+    rx::RegisterBridge<&WideNumpunctThousandsSep>();
+    rx::RegisterBridge<&WideNumpunctGrouping>();
+    rx::RegisterBridge<&WideNumpunctFalsename>();
+    rx::RegisterBridge<&WideNumpunctTruename>();
+    rx::RegisterBridge<&CodecvtAlwaysNoconv>();
+    rx::RegisterBridge<&CodecvtConstantOne>();
+    rx::RegisterBridge<&CodecvtNoConversion>();
+    rx::RegisterBridge<&CodecvtUnshift>();
+    rx::RegisterBridge<&CodecvtLength>();
+    rx::RegisterBridge<&NumPutBool>();
+    rx::RegisterBridge<&NumPutLong>();
+    rx::RegisterBridge<&NumPutUnsignedLong>();
+    rx::RegisterBridge<&NumPutLongLong>();
+    rx::RegisterBridge<&NumPutUnsignedLongLong>();
+    rx::RegisterBridge<&NumPutDouble>();
+    rx::RegisterBridge<&NumPutLongDouble>();
+    rx::RegisterBridge<&NumPutPointer>();
+    rx::RegisterBridge<&TimePutDoPut>();
+    rx::RegisterBridge<&WideTimePutDoPut>();
+    rx::RegisterBridge<&SceV2FacetVirtual_nid_no_patch<g_sceV2CtypeFamily>>();
+    rx::RegisterBridge<&SceV2FacetVirtual_nid_no_patch<g_sceV2NumGetFamily>>();
+    rx::RegisterBridge<&SceV2FacetVirtual_nid_no_patch<g_sceV2NumpunctFamily>>();
+    rx::RegisterBridge<&SceV2FacetVirtual_nid_no_patch<g_sceV2NumPutFamily>>();
+    rx::RegisterBridge<&SceV2FacetVirtual_nid_no_patch<g_sceV2CodecvtFamily>>();
+    rx::RegisterBridge<&SceV2FacetVirtual_nid_no_patch<g_sceV2CollateFamily>>();
+    rx::RegisterBridge<&SceV2FacetVirtual_nid_no_patch<g_sceV2MessagesFamily>>();
+    rx::RegisterBridge<&SceV2FacetVirtual_nid_no_patch<g_sceV2MoneyGetFamily>>();
+    rx::RegisterBridge<&SceV2FacetVirtual_nid_no_patch<g_sceV2MoneypunctFamily>>();
+    rx::RegisterBridge<&SceV2FacetVirtual_nid_no_patch<g_sceV2MoneyPutFamily>>();
+    rx::RegisterBridge<&SceV2FacetVirtual_nid_no_patch<g_sceV2TimeGetFamily>>();
+    rx::RegisterBridge<&SceV2FacetVirtual_nid_no_patch<g_sceV2TimePutFamily>>();
+    rx::RegisterBridge<&DestroySceV2PlainFacet_nid_no_patch>();
+    rx::RegisterBridge<&DestroySceV2CtypeFacet_nid_no_patch>();
+    rx::RegisterBridge<&DestroySceV2WideCtypeFacet_nid_no_patch>();
+    rx::RegisterBridge<&DestroySceV2TimePutFacet_nid_no_patch>();
+    rx::RegisterBridge<&DestroySceV2UshortNumpunctFacet_nid_no_patch>();
+    rx::RegisterBridge<&DestroySceV2UshortMoneypunctFacet_nid_no_patch>();
+    rx::RegisterBridge<&DestroySceV2UshortTimeGetFacet_nid_no_patch>();
+    rx::RegisterBridge<&DeleteSceV2Facet_nid_no_patch<DestroySceV2PlainFacet_nid_no_patch>>();
+    rx::RegisterBridge<&DeleteSceV2Facet_nid_no_patch<DestroySceV2CtypeFacet_nid_no_patch>>();
+    rx::RegisterBridge<&DeleteSceV2Facet_nid_no_patch<DestroySceV2WideCtypeFacet_nid_no_patch>>();
+    rx::RegisterBridge<&DeleteSceV2Facet_nid_no_patch<DestroySceV2TimePutFacet_nid_no_patch>>();
+    rx::RegisterBridge<&DeleteSceV2Facet_nid_no_patch<DestroySceV2UshortNumpunctFacet_nid_no_patch>>();
+    rx::RegisterBridge<&DeleteSceV2Facet_nid_no_patch<DestroySceV2UshortMoneypunctFacet_nid_no_patch>>();
+    rx::RegisterBridge<&DeleteSceV2Facet_nid_no_patch<DestroySceV2UshortTimeGetFacet_nid_no_patch>>();
+    rx::RegisterBridge<&DestroySceV2Locimp_nid_no_patch>();
+    rx::RegisterBridge<&DeleteSceV2Locimp_nid_no_patch>();
+    return true;
+}();
+#endif
 
 void ReleaseSceV2Facet(GuestLocale::Facet* facet) {
     if (auto* released = facet->vtable->release(facet)) released->vtable->deleteObject(released);

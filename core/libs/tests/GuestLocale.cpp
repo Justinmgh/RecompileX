@@ -14,6 +14,9 @@
 #include <limits>
 #include <string>
 #include <vector>
+#ifdef APS5_RX_GUEST
+#include "rx/Bridge.hpp"
+#endif
 
 extern "C" {
 extern GuestLocale::Implementation* _ZSt21_sceLibcClassicLocale_nid_postfix;
@@ -57,6 +60,13 @@ int APS5_VABI TestHeapPosixAlign(void** pointer, std::size_t, std::size_t bytes)
     *pointer = std::malloc(bytes);
     return *pointer == nullptr ? 12 : 0;
 }
+
+#if defined(APS5_RX_GUEST)
+std::uint64_t guestLocaleDeleteAddress = 0;
+void APS5_VABI GuestLocaleDeleteCallback(GuestLocale::LibcxxFacet* self) {
+    guestLocaleDeleteAddress = reinterpret_cast<std::uint64_t>(self);
+}
+#endif
 
 template<typename TAction>
 static void RequireException(TAction action) {
@@ -983,6 +993,93 @@ int main() {
     _Unlocksyslock_nid_postfix();
     CheckTimePut();
     CheckNumPut();
+
+#if defined(APS5_RX_GUEST)
+    const auto requireBridge = [](auto function) {
+        Require(function != nullptr && rx::HostLookup(reinterpret_cast<std::uint64_t>(function)) != nullptr);
+    };
+    const auto checkFacetBridges = [&](const GuestLocale::FacetVtable& vtable) {
+        requireBridge(vtable.destroy);
+        requireBridge(vtable.deleteObject);
+        requireBridge(vtable.retain);
+        requireBridge(vtable.release);
+    };
+    const auto* classicLocale = _ZSt21_sceLibcClassicLocale_nid_postfix;
+    Require(classicLocale != nullptr && classicLocale->base.vtable != nullptr);
+    checkFacetBridges(*classicLocale->base.vtable);
+    rx::GuestContext context{};
+    auto* classicFacet = &classicLocale->base;
+    const auto initialReferences = classicFacet->references;
+    context.gpr[rx::Rdi] = reinterpret_cast<std::uint64_t>(classicFacet);
+    rx::CallGuestFunction(&context, reinterpret_cast<std::uint64_t>(classicFacet->vtable->retain));
+    Require(classicFacet->references == initialReferences + 1);
+    context = {};
+    context.gpr[rx::Rdi] = reinterpret_cast<std::uint64_t>(classicFacet);
+    rx::CallGuestFunction(&context, reinterpret_cast<std::uint64_t>(classicFacet->vtable->release));
+    Require(classicFacet->references == initialReferences && context.gpr[rx::Rax] == 0);
+    GuestLocale::Facet immortal{classicFacet->vtable, 1, 0};
+    context = {};
+    context.gpr[rx::Rdi] = reinterpret_cast<std::uint64_t>(&immortal);
+    rx::CallGuestFunction(&context, reinterpret_cast<std::uint64_t>(immortal.vtable->release));
+    Require(immortal.references == 1 && context.gpr[rx::Rax] == 0);
+    const auto* collate = reinterpret_cast<const GuestLocale::CollateVtable*>(&_ZTVSt7collateIcE_nid_postfix[2]);
+    checkFacetBridges(collate->facet);
+    requireBridge(collate->compare);
+    requireBridge(collate->transform);
+    requireBridge(collate->hash);
+    const auto* wideCollate = reinterpret_cast<const GuestLocale::CollateVtable*>(&_ZTVSt7collateIwE_nid_postfix[2]);
+    checkFacetBridges(wideCollate->facet);
+    requireBridge(wideCollate->compare);
+    requireBridge(wideCollate->transform);
+    requireBridge(wideCollate->hash);
+    auto* ownedCollate = static_cast<GuestLocale::CollateFacet*>(_Znwm_nid_postfix(sizeof(GuestLocale::CollateFacet)));
+    Require(ownedCollate != nullptr);
+    *ownedCollate = {};
+    ownedCollate->base = {&collate->facet, 1, 0};
+    context = {};
+    context.gpr[rx::Rdi] = reinterpret_cast<std::uint64_t>(ownedCollate);
+    rx::CallGuestFunction(&context, reinterpret_cast<std::uint64_t>(ownedCollate->base.vtable->destroy));
+    context = {};
+    context.gpr[rx::Rdi] = reinterpret_cast<std::uint64_t>(ownedCollate);
+    rx::CallGuestFunction(&context, reinterpret_cast<std::uint64_t>(ownedCollate->base.vtable->retain));
+    Require(ownedCollate->base.references == 2);
+    context = {};
+    context.gpr[rx::Rdi] = reinterpret_cast<std::uint64_t>(ownedCollate);
+    rx::CallGuestFunction(&context, reinterpret_cast<std::uint64_t>(ownedCollate->base.vtable->release));
+    Require(ownedCollate->base.references == 1 && context.gpr[rx::Rax] == 0);
+    context = {};
+    context.gpr[rx::Rdi] = reinterpret_cast<std::uint64_t>(ownedCollate);
+    rx::CallGuestFunction(&context, reinterpret_cast<std::uint64_t>(ownedCollate->base.vtable->release));
+    Require(ownedCollate->base.references == 0 && context.gpr[rx::Rax] == reinterpret_cast<std::uint64_t>(ownedCollate));
+    context = {};
+    context.gpr[rx::Rdi] = reinterpret_cast<std::uint64_t>(ownedCollate);
+    rx::CallGuestFunction(&context, reinterpret_cast<std::uint64_t>(ownedCollate->base.vtable->deleteObject));
+    rx::RegisterBridge<&GuestLocaleDeleteCallback>();
+    GuestLocale::LibcxxFacetVtable libcxxVtable{nullptr, GuestLocaleDeleteCallback, nullptr};
+    GuestLocale::LibcxxFacet libcxxFacet{&libcxxVtable, 0};
+    rx::SetCurrentContext(nullptr);
+    _ZNSt3__16locale5facet16__on_zero_sharedEv_nid_postfix(&libcxxFacet);
+    Require(guestLocaleDeleteAddress == reinterpret_cast<std::uint64_t>(&libcxxFacet));
+    const auto* numpunct = reinterpret_cast<const GuestLocale::NumpunctVtable*>(&_ZTVSt8numpunctIcE_nid_postfix[2]);
+    checkFacetBridges(numpunct->facet);
+    requireBridge(numpunct->decimalPoint);
+    requireBridge(numpunct->thousandsSep);
+    requireBridge(numpunct->grouping);
+    requireBridge(numpunct->falsename);
+    requireBridge(numpunct->truename);
+    GuestLocale::CollateFacet collateFacet{};
+    collateFacet.base.vtable = &collate->facet;
+    const char first[] = "locale";
+    const char second[] = "localf";
+    context = {};
+    context.gpr[rx::Rdi] = reinterpret_cast<std::uint64_t>(&collateFacet);
+    context.gpr[rx::Rsi] = reinterpret_cast<std::uint64_t>(first);
+    context.gpr[rx::Rdx] = reinterpret_cast<std::uint64_t>(first + sizeof(first) - 1);
+    context.gpr[rx::Rcx] = reinterpret_cast<std::uint64_t>(second);
+    context.gpr[rx::R8] = reinterpret_cast<std::uint64_t>(second + sizeof(second) - 1);
+    rx::CallGuestFunction(&context, reinterpret_cast<std::uint64_t>(collate->compare));
+    Require(static_cast<std::int64_t>(context.gpr[rx::Rax]) < 0);
+#endif
 
     std::cout << "Guest locale checks passed\n";
 }

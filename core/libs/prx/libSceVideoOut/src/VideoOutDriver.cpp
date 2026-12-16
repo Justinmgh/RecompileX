@@ -1,4 +1,5 @@
 #include <atomic>
+#include <array>
 #include <bit>
 #ifdef __linux__
 #include <dlfcn.h>
@@ -10,6 +11,7 @@
 #include <cstdio>
 #include <exception>
 #include <memory>
+#include <mutex>
 #include <thread>
 #include <limits>
 #include <optional>
@@ -189,16 +191,40 @@ VkSurfaceKHR createWindowSurface(void* context, VkInstance instance) {
 
 void windowDrawableSize(void* context, std::uint32_t* width, std::uint32_t* height) {
     OnMainThread([&] {
-        if ((SDL_GetWindowFlags(static_cast<SDL_Window*>(context)) & SDL_WINDOW_MINIMIZED) != 0) {
-            *width = 0;
-            *height = 0;
-            return;
-        }
+        auto* window = static_cast<SDL_Window*>(context);
+        const auto flags = SDL_GetWindowFlags(window);
+        const bool minimized = (flags & SDL_WINDOW_MINIMIZED) != 0;
+        int logicalWidth = 0;
+        int logicalHeight = 0;
+        SDL_GetWindowSize(window, &logicalWidth, &logicalHeight);
         int drawableWidth = 0;
         int drawableHeight = 0;
-        SDL_Vulkan_GetDrawableSize(static_cast<SDL_Window*>(context), &drawableWidth, &drawableHeight);
+        SDL_Vulkan_GetDrawableSize(window, &drawableWidth, &drawableHeight);
+        const int displayIndex = SDL_GetWindowDisplayIndex(window);
+        SDL_Rect displayBounds{};
+        if (displayIndex >= 0) SDL_GetDisplayBounds(displayIndex, &displayBounds);
+        if (minimized) drawableWidth = drawableHeight = 0;
         *width = drawableWidth > 0 ? static_cast<std::uint32_t>(drawableWidth) : 0;
         *height = drawableHeight > 0 ? static_cast<std::uint32_t>(drawableHeight) : 0;
+        const int orientation = displayIndex >= 0 ? static_cast<int>(SDL_GetDisplayOrientation(displayIndex)) : SDL_ORIENTATION_UNKNOWN;
+        const std::array<int, 11> geometry{
+            displayIndex, static_cast<int>(flags), displayBounds.x, displayBounds.y, displayBounds.w,
+            displayBounds.h, logicalWidth, logicalHeight, drawableWidth, drawableHeight, orientation};
+        static std::mutex geometryMutex;
+        static std::array<int, 11> previous{};
+        static SDL_Window* previousWindow = nullptr;
+        static bool havePrevious = false;
+        std::lock_guard lock(geometryMutex);
+        if (!havePrevious || previousWindow != window || previous != geometry) {
+            const double scaleX = logicalWidth > 0 ? static_cast<double>(drawableWidth) / logicalWidth : 0.0;
+            const double scaleY = logicalHeight > 0 ? static_cast<double>(drawableHeight) / logicalHeight : 0.0;
+            APS5_LOG_OUT("SDL presentation geometry window=%p flags=0x%x minimized=%u display=%d orientation=%d bounds=%dx%d logical=%dx%d drawable=%dx%d effectiveScreenScale=%.3fx%.3f",
+                static_cast<void*>(window), flags, minimized ? 1u : 0u, displayIndex, orientation, displayBounds.w,
+                displayBounds.h, logicalWidth, logicalHeight, drawableWidth, drawableHeight, scaleX, scaleY);
+            previous = geometry;
+            previousWindow = window;
+            havePrevious = true;
+        }
     });
 }
 
@@ -934,6 +960,11 @@ void VideoOutDriver::presentLoop(std::stop_token token, std::promise<void>& star
                 SDL_Event event;
                 while (SDL_PollEvent(&event)) {
                     const std::unique_ptr<char, decltype(&SDL_free)> extendedText(event.type == SDL_TEXTEDITING_EXT ? event.editExt.text : nullptr, SDL_free);
+                    if (event.type == SDL_WINDOWEVENT) APS5_LOG_OUT("SDL window event id=%u event=%u data=%d,%d", event.window.windowID, event.window.event, event.window.data1, event.window.data2);
+                    if (event.type == SDL_DISPLAYEVENT) APS5_LOG_OUT("SDL display event display=%d event=%u data=%d", event.display.display, event.display.event, event.display.data);
+                    if (event.type == SDL_APP_WILLENTERBACKGROUND || event.type == SDL_APP_DIDENTERBACKGROUND ||
+                        event.type == SDL_APP_WILLENTERFOREGROUND || event.type == SDL_APP_DIDENTERFOREGROUND)
+                        APS5_LOG_OUT("SDL application lifecycle event=0x%x", event.type);
                     if (event.type == SDL_WINDOWEVENT && event.window.event == SDL_WINDOWEVENT_CLOSE) windowCloseSeen = true;
                     if (event.type == SDL_QUIT) return true;
                     const bool padOwnedMouse = padInput->MouseModeEnabled();

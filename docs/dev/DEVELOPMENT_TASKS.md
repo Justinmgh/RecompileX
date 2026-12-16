@@ -40,38 +40,64 @@ reset or discard unique commits or edits to recover repository access.
 
 ## Current tasks
 
-- **P0 native player and Dreaming Sarah proof of concept.** The fourth targeted
-  AGC artifact was repackaged, installed and physically tested through
-  LiveContainer on iOS 27.3. It confirms the general AGC relocation fix:
-  `MapDriverMemory()` requests relocatable guest memory, selects
-  `0x7000400000`, allocates 2 MiB at 2 MiB alignment and reports
-  `overlapHost=0`. Earlier guest-memory, formatting and save-data fixes remain
-  effective. Startup now reaches `Driver::RegisterShader` and Vulkan device
-  construction, then aborts on thread 12 during `vkCreateInstance` with
-  `VK_ERROR_EXTENSION_NOT_PRESENT` for
-  `VK_KHR_portability_enumeration`. The loader is present; MoltenVK 1.4.2
-  detects the Apple A20 Pro and Metal 4.0. The headless constructor reports
-  `window=0x0`. The previous source unconditionally requested portability
-  enumeration on Apple, including when the loader did not advertise the
-  extension. The correction now negotiates instance extensions from the
-  loader's advertised set: window surface extensions remain required,
-  swapchain color space and portability enumeration are optional, and the
-  portability instance flag is set only when its extension is enabled.
-  Required device extensions, feature support, graphics/compute queue
-  selection and presentation checks remain intact. Requested, available,
-  enabled and unavailable extensions and core feature support are logged;
-  regression coverage exercises portability present and absent plus missing
-  required surface extensions. Audit of subsequent headless device selection
-  and presentation requirements found no additional change needed before the
-  next device run. The correction is confined to `libSceAgcDriver` and its
-  tests, so the next user-initiated build can remain targeted to
-  `libSceAgcDriver.prx`; preserve
-  the existing `Game.dylib`, IPA members, additive-export replacement policy,
-  provenance checks and archive integrity checks. Do not initiate a remote
-  build. CMake, Ninja and Vulkan headers are absent from the current workspace;
-  run available local checks and record physical Vulkan validation as pending.
-  Preserve input, audio, UIKit/SDL functionality and prior fixes. Duplicate
-  SDL Objective-C class warnings remain a separate investigation.
+- **P0 native player and Dreaming Sarah proof of concept.** The fifth targeted
+  AGC artifact is installed and physically tested through LiveContainer on
+  iOS 27.3. The first launch rendered the Ratalaika Games publisher splash
+  across the display. Mark the first rendered frame, successful Vulkan
+  instance/device/surface/swapchain initialization, and functional graphics
+  presentation as physically validated milestones. The game then loaded
+  textures, audio, menu graphics and fonts and reached `----END C2 BOOT----`.
+  AGC memory relocation and earlier guest-memory, formatting and save-data
+  fixes remain validated. Startup now aborts on thread 9 when a guest indirect
+  call targets libc's internal
+  `(anonymous namespace)::RetainLocale(GuestLocale::Facet*)` at offset
+  `0x118b1c`; the call from guest module offset `0x534aa9` has no registered
+  guest bridge and reaches `rx::UnknownTarget`. The missing
+  `/savedata0/-saveindex` is a separate post-boot file lookup: save-data mount
+  and unmount succeeded, and the log provides no causal link to the callback
+  crash. Investigate it separately. Locale facet retain/release/destruction and
+  guest-visible vtable callbacks now have exact typed bridge registrations;
+  arbitrary host addresses remain rejected. The ABI regression calls locale
+  lifetime operations through `rx::CallGuestFunction`. The immediate fix is
+  isolated to `libc.prx` and its declared dependencies; `Game.dylib`, the
+  player and full library set do not need rebuilding. Preserve source
+  provenance, exact architecture, dependencies, exports, hashes and IPA member
+  checks. No remote build may be initiated from this session.
+
+  The first launch displayed full screen, while later launches displayed the
+  game in the upper-left with unused black space. The supplied log records an
+  SDL UIKit appearance-transition warning, a requested `1920x1080` presentation
+  window, a `1398x2034` drawable/swapchain with MoltenVK content scale 3.0, and
+  guest output `3840x2160` mapped to `466x262`. These values do not establish
+  which UIKit, drawable, swapchain or game viewport state changes across
+  launches. The current local diagnostics record SDL logical/drawable sizes
+  and effective screen scale/orientation, window lifecycle events, Vulkan surface
+  extent/transform, and presentation viewport/scissor/fit rectangle. SDL's
+  SDL2 submodule is uninitialized locally; its pinned source at
+  `74be4c2836da0940f0144d0d97852606f9ab11e9` was inspected through GitHub.
+  That implementation creates its UIKit window with `initWithFrame:` rather
+  than a `UIWindowScene`, observes UIApplication lifecycle notifications,
+  updates the Metal drawable on view layout using `UIScreen.nativeScale`, and
+  emits SDL resize events from `viewDidLayoutSubviews`. The RxPlayer plist
+  supports both landscape orientations and has no scene manifest. This source
+  audit identifies a LiveContainer scene/lifecycle interaction to measure, but
+  it does not prove it caused the crop. The crop remains
+  unresolved pending a device log from a diagnostic build across repeated
+  launches and orientation transitions. Do not hardcode device dimensions or
+  change aspect-ratio handling without that evidence. Keep the duplicate SDL
+  Objective-C classes as a separate issue; the current crash is an unresolved
+  guest callback, not evidence that those warnings caused it.
+
+  The user-initiated fifth AGC artifact proves the earlier Vulkan portability
+  negotiation correction: on this device the loader reports
+  `VK_KHR_portability_enumeration` unavailable, the app leaves it disabled,
+  MoltenVK still creates a Vulkan instance, and presentation proceeds. Preserve
+  this physically validated behavior. The new locale fix requires only a
+  targeted libc build/replacement. A later diagnostics run also needs the
+  changed VideoOut and AGC binaries; do not rebuild `Game.dylib` for either
+  investigation. CMake, Ninja and Vulkan headers are unavailable in this
+  workspace. Run all independent Python checks and available compiler syntax
+  checks, then record device validation as pending.
 - **Third targeted AGC artifact (complete; physical test recorded).** The
   third user-started Codemagic build
   compiled, linked and NID-patched one library with zero failed steps. Its
@@ -94,13 +120,16 @@ reset or discard unique commits or edits to recover repository access.
   original IPA was safely repackaged and installed through LiveContainer. The
   device confirmed runtime relocation at `0x7000400000`, 2 MiB size/alignment
   and `overlapHost=0`. The AGC relocation issue is physically resolved. The
-  current Vulkan instance-creation failure is a separate pending issue.
+  next issue at that time was Vulkan instance creation; the fifth artifact
+  later validated Vulkan initialization and rendered the first frame.
   Preserve this artifact and do not initiate another provider build.
-- **Linux Mach-O inspector hardening (complete).** Validate platform identifiers, load
-  command conflicts, export trie and symbol handling, CPU/file types, universal
-  bounds and version normalization against malformed fixtures and the local
-  recovered AGC PRX. Preserve IPA compatibility/integrity checks and never
-  commit the PRX or downloaded archive.
+- **Fifth targeted AGC artifact (first frame and presentation physically validated).** The user reports the Ratalaika Games publisher splash filled the display on first launch through LiveContainer on iOS 27.3. The log confirms that the loader omitted the unsupported portability enumeration extension, MoltenVK still created the instance/device and a three-image swapchain, and the game rendered. Textures, audio resources, menu graphics and fonts loaded through the end of C2 boot. A later launch showed the game in the upper-left with black space. The new locale callback crash follows save-data access and is the current gameplay blocker; the sizing inconsistency remains open.
+- **Linux Mach-O inspector hardening (complete).** Regression coverage validates
+  platform identifiers, load-command conflicts, export trie and symbol
+  handling, CPU/file types, universal bounds and version normalization against
+  malformed fixtures and a local real AGC PRX. Preserve IPA
+  compatibility/integrity checks and never commit the PRX or downloaded
+  archive.
 - **Next P0 — fully on-device native recompilation.** Start only after the
   user confirms Dreaming Sarah is playable. The intended offline flow is:
   choose a local PS5 game, recompile x86-64 to native ARM64, link against
@@ -125,34 +154,33 @@ reset or discard unique commits or edits to recover repository access.
   libraries workflow now builds the player as well, publishes both player
   artifacts and uses the shared MoltenVK/package helpers. Actual Codemagic
   execution remains user initiated.
-- **iOS libraries and Dreaming Sarah.** The fourth targeted artifact is
-  already built from the reviewed relocation implementation. Do not dispatch
-  another build from this session. It configures a fresh iOS build tree and
-  builds only
-  `libSceAgcDriver.prx` plus CMake-declared
-  dependencies. It skips the unrelated FFmpeg build only in this explicitly
-  guarded AGC-only mode; it still rebuilds host tools and the generated AGC
-  shader compiler. It does not build/package the player or the other 413 PRXs.
-  Generate a baseline manifest from the full build revision that produced the
-  existing Dreaming Sarah IPA, then use
-  `tools/ios/replace-ios-library-in-ipa.py` to replace the AGC PRX. The tool
-  requires matching source/submodule provenance, arm64 iPhoneOS/deployment,
-  dependencies and install name; every baseline export must remain and only
-  the two relocation-helper NIDs above are allowed as additions. It checks ZIP integrity and preserves
-  `Game.dylib`, player, runtime and all other IPA members byte-for-byte. A
-  historical IPA with no embedded build manifest needs its source revision
-  from the producing Codemagic build record. If this provenance or ABI check
-  fails, use the full **RecompileX iOS libraries** workflow as fallback and
-  regenerate the title IPA with `tools/ios/convert_game.py`. Force the native
-  iPhoneOS SDK and reject Mac Catalyst/simulator targets. Install through the
-  chosen LiveContainer path and record first-frame, guest-start and playability
-  results. Keep game files and device logs out of GitHub and provider uploads.
+- **iOS libraries and Dreaming Sarah.** The fifth targeted AGC artifact is
+  physically validated for first-frame rendering and Vulkan presentation.
+  The locale callback fix belongs in `libc.prx`; the manual
+  `recompilex-libc-library` Codemagic workflow builds `libs_libc` and its
+  declared dependencies, skips unrelated FFmpeg only in this guarded targeted
+  mode, verifies recursive source/submodule provenance before compilation and
+  records replacement binary exports and hashes. The matching local
+  baseline/replacement commands accept `--library libc` and enforce exact
+  exports, architecture, platform, deployment/SDK, dependencies, install name,
+  source ancestry, binary hashes, ZIP integrity and unchanged IPA members.
+  Replacing libc does not rebuild `Game.dylib` or the full player. Existing
+  AGC and libc replacement records are checked in sequence; a previous entry
+  for a library is validated against the current IPA by its latest record.
+  The original unsigned IPA must remain untouched. Physical locale validation
+  remains pending a user-started targeted build and LiveContainer test.
+
+  The fullscreen diagnostics touch `libSceVideoOut.prx` and
+  `libSceAgcDriver.prx`; they are separate from the libc crash fix. A device
+  run that needs those new measurements must include those binaries too. Do not
+  initiate a remote build here. Keep game files and device logs out of GitHub
+  and provider uploads.
 - **WSL local IPA replacement.** The user's WSL checkout is `$HOME/RecompileX`;
   the original unsigned IPA is `/mnt/c/Games/converted/PPSA02929.ipa`. Preserve
   that IPA and write the replacement to a separate filename. Its supplied
   full-library source revision is
-  `abb1ee929055b745966af8a4d634b5a0ea01b092`. Extract the fourth artifact's own
-  manifest and PRX, verify their hash from that manifest, compare actual IPA
+  `abb1ee929055b745966af8a4d634b5a0ea01b092`. Extract the selected targeted
+  artifact's own manifest and PRX, verify their hash from that manifest, compare actual IPA
   and artifact exports, create the baseline from the supplied source revision,
   and use the same target manifest for replacement. Do not reuse an earlier
   PRX hash or manifest.

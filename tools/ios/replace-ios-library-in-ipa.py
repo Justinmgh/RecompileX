@@ -16,6 +16,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--ipa", type=pathlib.Path, required=True)
 parser.add_argument("--base-manifest", type=pathlib.Path)
 parser.add_argument("--target-manifest", type=pathlib.Path, required=True)
+parser.add_argument("--library", choices=("libSceAgcDriver", "libc"), default="libSceAgcDriver")
 parser.add_argument("--replacement", type=pathlib.Path, required=True)
 parser.add_argument("--output", type=pathlib.Path, required=True)
 parser.add_argument("--repository", type=pathlib.Path, default=pathlib.Path(__file__).resolve().parents[2])
@@ -32,8 +33,8 @@ if not zipfile.is_zipfile(ipa_path):
     sys.exit(f"input is not a ZIP/IPA archive: {ipa_path}")
 
 target = json.loads(args.target_manifest.read_text(encoding="utf-8"))
-if target.get("schema") != 1 or target.get("build_mode") != "libSceAgcDriver":
-    sys.exit("target manifest must be schema 1 from the libSceAgcDriver-only workflow")
+if target.get("schema") != 1 or target.get("build_mode") != args.library:
+    sys.exit(f"target manifest must be schema 1 from the {args.library}-only workflow")
 if target.get("target") != {
     "architecture": "arm64",
     "triple": target.get("target", {}).get("triple"),
@@ -43,14 +44,15 @@ if target.get("target") != {
     "sdk_version": target.get("target", {}).get("sdk_version"),
 } or target["target"].get("triple") != f"arm64-apple-ios{target['target'].get('deployment_target')}":
     sys.exit("target manifest does not describe native arm64 iPhoneOS")
-target_entries = [entry for entry in target.get("libraries", []) if entry.get("name") == "libSceAgcDriver.prx"]
+library_name = f"{args.library}.prx"
+target_entries = [entry for entry in target.get("libraries", []) if entry.get("name") == library_name]
 if len(target_entries) != 1:
-    sys.exit("target manifest must contain exactly one libSceAgcDriver.prx")
+    sys.exit(f"target manifest must contain exactly one {library_name}")
 target_entry = target_entries[0]
 replacement_bytes = replacement_path.read_bytes()
 replacement_hash = hashlib.sha256(replacement_bytes).hexdigest()
 if replacement_hash != target_entry.get("sha256") or len(replacement_bytes) != target_entry.get("size"):
-    sys.exit("replacement PRX does not match the target manifest hash and size")
+    sys.exit(f"replacement {library_name} does not match the target manifest hash and size")
 
 base_manifest = None
 with zipfile.ZipFile(ipa_path) as archive:
@@ -59,7 +61,8 @@ with zipfile.ZipFile(ipa_path) as archive:
         sys.exit("input IPA has duplicate member paths")
     if any(item.flag_bits & 1 for item in infos):
         sys.exit("encrypted ZIP members are not supported")
-    prx_members = [item for item in infos if re.fullmatch(r"Payload/[^/]+\.app/Frameworks/libSceAgcDriver\.prx", item.filename)]
+    library_pattern = re.compile(rf"Payload/[^/]+\.app/Frameworks/{re.escape(library_name)}")
+    prx_members = [item for item in infos if library_pattern.fullmatch(item.filename)]
     manifest_members = [item for item in infos if re.fullmatch(r"Payload/[^/]+\.app/RecompileXBuildManifest\.json", item.filename)]
     game_members = [item for item in infos if item.filename.endswith("/Frameworks/Game.dylib")]
     player_members = [item for item in infos if re.fullmatch(r"Payload/[^/]+\.app/RxPlayer", item.filename)]
@@ -67,7 +70,7 @@ with zipfile.ZipFile(ipa_path) as archive:
     moltenvk_members = [item for item in infos if item.filename.endswith("/Frameworks/libMoltenVK.dylib")]
     signature_members = [item for item in infos if re.search(r"/[^/]+\.app/(?:_CodeSignature/|embedded\.mobileprovision)", item.filename)]
     if len(prx_members) != 1 or len(player_members) != 1 or len(runtime_members) != 1 or len(moltenvk_members) != 1:
-        sys.exit("IPA must contain exactly one RxPlayer executable, runtime, MoltenVK and libSceAgcDriver PRX")
+        sys.exit(f"IPA must contain exactly one RxPlayer executable, runtime, MoltenVK and {library_name}")
     if len(game_members) != 1:
         sys.exit("title IPA must contain exactly one Frameworks/Game.dylib")
     if signature_members:
@@ -81,9 +84,32 @@ with zipfile.ZipFile(ipa_path) as archive:
 
 if args.base_manifest:
     external_base = json.loads(args.base_manifest.read_text(encoding="utf-8"))
+    if not isinstance(external_base, dict):
+        sys.exit("external baseline manifest must be a JSON object")
     if base_manifest and external_base != base_manifest:
-        sys.exit("external baseline manifest differs from the one embedded in the IPA")
+        equivalent = True
+        for field in (set(base_manifest) | set(external_base)) - {"libraries"}:
+            if field not in base_manifest or field not in external_base or base_manifest[field] != external_base[field]:
+                equivalent = False
+        embedded_libraries = {entry.get("name"): entry for entry in base_manifest.get("libraries", []) if isinstance(entry, dict)}
+        external_libraries = {entry.get("name"): entry for entry in external_base.get("libraries", []) if isinstance(entry, dict)}
+        if len(embedded_libraries) != len(base_manifest.get("libraries", [])) or len(external_libraries) != len(external_base.get("libraries", [])) or set(embedded_libraries) != set(external_libraries):
+            equivalent = False
+        for name, embedded_entry in embedded_libraries.items():
+            external_entry = external_libraries.get(name, {})
+            if embedded_entry == external_entry:
+                continue
+            comparable_embedded = dict(embedded_entry)
+            comparable_external = dict(external_entry)
+            if name == library_name and comparable_embedded.get("exports") is None and isinstance(comparable_external.get("exports"), list):
+                comparable_embedded["exports"] = comparable_external["exports"]
+            if comparable_embedded != comparable_external:
+                equivalent = False
+        if not equivalent:
+            sys.exit("external baseline manifest differs from the one embedded in the IPA")
     base_manifest = external_base
+if not isinstance(base_manifest, dict):
+    sys.exit("base IPA manifest must be a JSON object")
 if not base_manifest:
     sys.exit("base IPA has no source manifest; provide --base-manifest from the exact full-library artifact used to build this IPA")
 if base_manifest.get("schema") != 1 or base_manifest.get("build_mode") not in ("all", "repacked"):
@@ -96,23 +122,55 @@ for field in ("architecture", "triple", "platform", "deployment_target", "sdk_ve
         sys.exit(f"baseline and targeted build disagree on target {field}: {base_target.get(field)} vs {target['target'].get(field)}")
 if base_manifest.get("submodules") != target.get("submodules"):
     sys.exit("baseline and targeted build have different recursive submodule revisions")
-base_entries = [entry for entry in base_manifest.get("libraries", []) if entry.get("name") == "libSceAgcDriver.prx"]
+effective_commit = base_manifest["source_commit"]
+latest_records = {}
+replacement_history = base_manifest.get("replacements", [])
+if not isinstance(replacement_history, list):
+    sys.exit("baseline manifest has an invalid targeted replacement history")
+for record in replacement_history:
+    record_name = record.get("name")
+    record_commit = record.get("source_commit")
+    record_hash = record.get("sha256")
+    if not re.fullmatch(r"[A-Za-z0-9_.+-]+\.prx", str(record_name)) or not re.fullmatch(r"[0-9a-f]{40}", str(record_commit)) or not re.fullmatch(r"[0-9a-f]{64}", str(record_hash)):
+        sys.exit("baseline manifest contains an invalid targeted replacement provenance record")
+    subprocess.run(["git", "-C", str(args.repository.resolve()), "cat-file", "-e", f"{record_commit}^{{commit}}"], check=True)
+    if record_commit != effective_commit and subprocess.run(["git", "-C", str(args.repository.resolve()), "merge-base", "--is-ancestor", effective_commit, record_commit], stdout=subprocess.PIPE, stderr=subprocess.PIPE).returncode != 0:
+        sys.exit("baseline replacement revisions do not form a verified fast-forward provenance chain")
+    effective_commit = record_commit
+    latest_records[record_name] = record
+for record_name, record in latest_records.items():
+    recorded_entries = [entry for entry in base_manifest.get("libraries", []) if entry.get("name") == record_name]
+    recorded_members = [item for item in infos if re.fullmatch(rf"Payload/[^/]+\.app/Frameworks/{re.escape(record_name)}", item.filename)]
+    if len(recorded_entries) != 1 or recorded_entries[0].get("sha256") != record["sha256"]:
+        sys.exit(f"latest baseline replacement record does not match its {record_name} manifest entry")
+    if len(recorded_members) != 1:
+        sys.exit(f"IPA does not contain exactly one recorded {record_name} replacement")
+    with zipfile.ZipFile(ipa_path) as archive:
+        if hashlib.sha256(archive.read(recorded_members[0])).hexdigest() != record["sha256"]:
+            sys.exit(f"IPA binary does not match its latest recorded {record_name} replacement hash")
+base_entries = [entry for entry in base_manifest.get("libraries", []) if entry.get("name") == library_name]
 if len(base_entries) != 1:
-    sys.exit("baseline manifest must contain exactly one libSceAgcDriver.prx")
+    sys.exit(f"baseline manifest must contain exactly one {library_name}")
 base_entry = base_entries[0]
 if hashlib.sha256(base_bytes).hexdigest() != base_entry.get("sha256"):
-    sys.exit("the IPA's current libSceAgcDriver.prx does not match the baseline artifact manifest")
-if base_manifest.get("source_commit") != target.get("source_commit"):
+    sys.exit(f"the IPA's current {library_name} does not match the baseline artifact manifest")
+if effective_commit != target.get("source_commit"):
     repository = str(args.repository.resolve())
-    git_check = subprocess.run(["git", "-C", repository, "merge-base", "--is-ancestor", base_manifest["source_commit"], target["source_commit"]], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    git_check = subprocess.run(["git", "-C", repository, "merge-base", "--is-ancestor", effective_commit, target["source_commit"]], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if git_check.returncode != 0:
-        sys.exit("target source revision is not a descendant of the baseline artifact revision in the local repository")
-    if subprocess.run(["git", "-C", repository, "diff", "--quiet", base_manifest["source_commit"], target["source_commit"], "--", "3rdparty"]).returncode != 0:
+        sys.exit("target source revision is not a descendant of the effective IPA artifact revision in the local repository")
+    if subprocess.run(["git", "-C", repository, "diff", "--quiet", effective_commit, target["source_commit"], "--", "3rdparty"]).returncode != 0:
         sys.exit("third-party dependency revisions changed since the baseline; a partial library replacement is unsafe")
-    changed = subprocess.run(["git", "-C", repository, "diff", "--name-only", base_manifest["source_commit"], target["source_commit"]], check=True, text=True, stdout=subprocess.PIPE).stdout.splitlines()
-    allowed = ("core/libs/prx/libSceAgcDriver/", "core/shader/recompiler/Optimization/include/Optimization/ResourceProgram.hpp", "core/libs/prx/libSceAgc/tests/StaticBuffer.cpp", "tools/ios/", "tools/install-debian13-deps.sh", "docs/", "AGENTS.md", "codemagic.yaml", "CMakeLists.txt", ".gitignore", ".github/workflows/ios-libs.yml")
+    changed = subprocess.run(["git", "-C", repository, "diff", "--name-only", effective_commit, target["source_commit"]], check=True, text=True, stdout=subprocess.PIPE).stdout.splitlines()
+    allowed_common = ("tools/ios/", "tools/install-debian13-deps.sh", "docs/", "AGENTS.md", "codemagic.yaml", "CMakeLists.txt", ".gitignore", ".github/workflows/ios-libs.yml")
+    if args.library == "libSceAgcDriver":
+        allowed_specific = ("core/libs/prx/libSceAgcDriver/", "core/shader/recompiler/Optimization/include/Optimization/ResourceProgram.hpp", "core/libs/prx/libSceAgc/tests/StaticBuffer.cpp")
+    else:
+        allowed_specific = ("core/libs/prx/libc/src/LocaleSupport.cpp", "core/libs/prx/libc/src/LibcxxLocale.cpp", "core/libs/prx/libc/src/RuneLocale.cpp", "core/libs/prx/libc/src/LibcxxLocaleFacet.cpp", "core/libs/tests/GuestLocale.cpp", "core/libs/CMakeLists.txt", "core/libs/prx/libSceVideoOut/src/VideoOutDriver.cpp", "core/libs/prx/libSceAgcDriver/Execution/src/VulkanDevice.cpp", "core/libs/prx/libSceAgcDriver/Execution/src/PresentationPass.cpp")
+    allowed = allowed_common + allowed_specific
     if any(not any(path == prefix or path.startswith(prefix) for prefix in allowed) for path in changed):
-        sys.exit("source changes since the baseline include files outside the AGC library/build tooling; use a full compatible build")
+        scope = "AGC" if args.library == "libSceAgcDriver" else args.library
+        sys.exit(f"source changes since the baseline include files outside the {scope} compatibility scope; use a full compatible build")
 
 metadata = []
 for label, binary in (("baseline", base_bytes), ("target", replacement_bytes)):
@@ -131,26 +189,33 @@ for label, binary in (("baseline", base_bytes), ("target", replacement_bytes)):
     metadata.append(info)
 for field in ("architecture", "platform", "minimum_os", "sdk_version", "install_name", "dependencies"):
     if metadata[0][field] != metadata[1][field]:
-        sys.exit(f"replacement changes libSceAgcDriver {field}; refusing incompatible IPA replacement")
+        sys.exit(f"replacement changes {args.library} {field}; refusing incompatible IPA replacement")
 baseline_exports = set(metadata[0]["exports"])
 target_exports = set(metadata[1]["exports"])
 removed_exports = baseline_exports - target_exports
 added_exports = target_exports - baseline_exports
 if removed_exports:
-    sys.exit("replacement removes or renames libSceAgcDriver exports; refusing incompatible IPA replacement")
-if not added_exports.issubset(ADDITIVE_EXPORTS):
+    sys.exit(f"replacement removes or renames {args.library} exports; refusing incompatible IPA replacement")
+if args.library == "libSceAgcDriver" and not added_exports.issubset(ADDITIVE_EXPORTS):
     unexpected_exports = ", ".join(sorted(added_exports - ADDITIVE_EXPORTS))
-    sys.exit(f"replacement adds unapproved libSceAgcDriver exports; refusing incompatible IPA replacement: {unexpected_exports}")
+    sys.exit(f"replacement adds unapproved {args.library} exports; refusing incompatible IPA replacement: {unexpected_exports}")
+if args.library == "libc" and added_exports:
+    unexpected_exports = ", ".join(sorted(added_exports))
+    sys.exit(f"replacement adds {args.library} exports; refusing incompatible IPA replacement: {unexpected_exports}")
 for manifest_entry, observed, label in ((base_entry, metadata[0], "baseline"), (target_entry, metadata[1], "target")):
-    for field in ("architecture", "platform", "minimum_os", "sdk_version", "install_name", "dependencies", "exports"):
+    for field in ("architecture", "platform", "minimum_os", "sdk_version", "install_name", "dependencies"):
         if manifest_entry.get(field) != observed[field]:
             sys.exit(f"{label} binary {field} differs from its build manifest")
+    if manifest_entry.get("exports") is not None and manifest_entry.get("exports") != observed["exports"]:
+        sys.exit(f"{label} binary exports differs from its build manifest")
+    if label == "target" and manifest_entry.get("exports") != observed["exports"]:
+        sys.exit("target binary exports are not fully recorded in its build manifest")
 if metadata[1]["minimum_os"] != target["target"]["deployment_target"]:
-    sys.exit("replacement PRX minimum OS does not match the requested deployment target")
+    sys.exit(f"replacement {library_name} minimum OS does not match the requested deployment target")
 
 manifest_path = prx_members[0].filename.rsplit("/Frameworks/", 1)[0] + "/RecompileXBuildManifest.json"
 replacement_record = {
-    "name": "libSceAgcDriver.prx",
+    "name": library_name,
     "source_commit": target["source_commit"],
     "sha256": replacement_hash,
 }
@@ -158,9 +223,10 @@ updated_manifest = copy.deepcopy(base_manifest)
 updated_manifest["build_mode"] = "repacked"
 updated_manifest["replacements"] = list(updated_manifest.get("replacements", [])) + [replacement_record]
 for entry in updated_manifest.get("libraries", []):
-    if entry.get("name") == "libSceAgcDriver.prx":
+    if entry.get("name") == library_name:
         entry["sha256"] = replacement_hash
         entry["size"] = len(replacement_bytes)
+        entry["exports"] = metadata[1]["exports"]
 manifest_bytes = (json.dumps(updated_manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
 output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -199,5 +265,5 @@ with zipfile.ZipFile(ipa_path) as source, zipfile.ZipFile(output_path) as result
         output_path.unlink(missing_ok=True)
         sys.exit("repacked IPA does not contain the updated build provenance manifest")
 print(f"Replaced {base_member.filename} in {output_path}")
-print(f"Verified arm64 iPhoneOS {metadata[1]['minimum_os']}, exports, dependencies and install name against the baseline PRX")
+print(f"Verified arm64 iPhoneOS {metadata[1]['minimum_os']}, exports, dependencies and install name against the baseline {library_name}")
 print(f"Verified ZIP integrity and byte identity for {len(infos) - 1 - (1 if manifest_members else 0)} unchanged IPA members")

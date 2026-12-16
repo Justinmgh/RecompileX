@@ -1,6 +1,9 @@
 #include "prx/libc/include/Api.hpp"
 #include "prx/libc/include/General.hpp"
 #include "prx/libc/include/GuestLocale.hpp"
+#ifdef APS5_RX_GUEST
+#include "rx/Bridge.hpp"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -108,6 +111,14 @@ LibcxxFacet* ClassicCharCodecvt() {
     static LibcxxFacet codecvt{&vtable.facet, 0};
     return &codecvt;
 }
+
+#ifdef APS5_RX_GUEST
+[[maybe_unused]] const bool g_classicCodecvtCallbacksRegistered = [] {
+    rx::RegisterBridge<&DeleteCharCodecvt>();
+    rx::RegisterBridge<&CharCodecvtAlwaysNoconv>();
+    return true;
+}();
+#endif
 
 LibcxxLocaleImp* MakeClassic() {
     auto imp = std::make_unique<LibcxxLocaleImp>(0, std::vector<LibcxxFacet*>{}, "C");

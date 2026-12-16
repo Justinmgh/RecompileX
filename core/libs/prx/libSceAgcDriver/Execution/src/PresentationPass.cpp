@@ -7,10 +7,12 @@
 #include "prx/libSceAgcDriver/Graphics/include/Resources.hpp"
 #include "prx/libSceAgcDriver/Graphics/shaders/PresentationPassFrag_spv.h"
 #include "prx/libSceAgcDriver/Graphics/shaders/PresentationPassVert_spv.h"
+#include "prx/libc/include/general/LogMacros.hpp"
 #include <array>
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <mutex>
 
 namespace AgcDriver {
 namespace {
@@ -356,6 +358,25 @@ void PresentationPass::BindTexels(std::size_t index, VkCommandBuffer commands, s
 }
 
 void PresentationPass::draw(VkCommandBuffer commands, const Slot& slot, const Target& entry, VkFramebuffer framebuffer, VkExtent2D extent, VkRect2D scissor, const std::int32_t (&parameters)[9]) const {
+    const std::array<std::int32_t, 12> geometry{
+        static_cast<std::int32_t>(slot.width), static_cast<std::int32_t>(slot.height),
+        static_cast<std::int32_t>(extent.width), static_cast<std::int32_t>(extent.height),
+        scissor.offset.x, scissor.offset.y, static_cast<std::int32_t>(scissor.extent.width),
+        static_cast<std::int32_t>(scissor.extent.height), parameters[0], parameters[1], parameters[2], parameters[3]};
+    static std::mutex geometryMutex;
+    static std::array<std::int32_t, 12> previous{};
+    static bool havePrevious = false;
+    {
+        std::lock_guard lock(geometryMutex);
+        if (!havePrevious || previous != geometry) {
+            APS5_LOG_OUT("Presentation geometry source=%ux%u swapchain=%ux%u viewport=0,0 %ux%u scissor=%d,%d %ux%u rect=%d,%d %ux%u",
+                slot.width, slot.height, extent.width, extent.height, extent.width, extent.height,
+                scissor.offset.x, scissor.offset.y, scissor.extent.width, scissor.extent.height,
+                parameters[0], parameters[1], parameters[2], parameters[3]);
+            previous = geometry;
+            havePrevious = true;
+        }
+    }
     VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     begin.renderPass = entry.renderPass;
     begin.framebuffer = framebuffer;

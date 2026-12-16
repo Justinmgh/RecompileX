@@ -3217,7 +3217,7 @@ VulkanDevice::VulkanDevice(const PresentationWindow* window, bool compileOnly) :
         VkSurfaceCapabilitiesKHR surface{};
         check(state->InstanceFunction<PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR>("vkGetPhysicalDeviceSurfaceCapabilitiesKHR")(selected, state->surface, &surface), "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
         state->extent = {drawableWidth, drawableHeight};
-        APS5_LOG_OUT("Surface capabilities drawable=%ux%u min=%ux%u max=%ux%u minImages=%u maxImages=%u usage=0x%x", drawableWidth, drawableHeight, surface.minImageExtent.width, surface.minImageExtent.height, surface.maxImageExtent.width, surface.maxImageExtent.height, surface.minImageCount, surface.maxImageCount, surface.supportedUsageFlags);
+        APS5_LOG_OUT("Surface capabilities drawable=%ux%u currentExtent=%ux%u currentTransform=0x%x min=%ux%u max=%ux%u minImages=%u maxImages=%u usage=0x%x", drawableWidth, drawableHeight, surface.currentExtent.width, surface.currentExtent.height, surface.currentTransform, surface.minImageExtent.width, surface.minImageExtent.height, surface.maxImageExtent.width, surface.maxImageExtent.height, surface.minImageCount, surface.maxImageCount, surface.supportedUsageFlags);
         // A surface that reports its extent (a fullscreen transition can make it differ from the
         // drawable size for a moment) wins: the swapchain must match the surface.
         if (surface.currentExtent.width != std::numeric_limits<std::uint32_t>::max() && surface.currentExtent.width != 0 && surface.currentExtent.height != 0) {
@@ -4466,6 +4466,7 @@ void VulkanDevice::Resize(std::uint32_t width, std::uint32_t height) {
 void VulkanDevice::recreateSwapchain(std::uint32_t width, std::uint32_t height, bool force) {
     VkSurfaceCapabilitiesKHR surface{};
     check(state->InstanceFunction<PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR>("vkGetPhysicalDeviceSurfaceCapabilitiesKHR")(state->physical, state->surface, &surface), "vkGetPhysicalDeviceSurfaceCapabilitiesKHR resize");
+    APS5_LOG_OUT("Resize surface drawableRequested=%ux%u currentExtent=%ux%u currentTransform=0x%x min=%ux%u max=%ux%u force=%u", width, height, surface.currentExtent.width, surface.currentExtent.height, surface.currentTransform, surface.minImageExtent.width, surface.minImageExtent.height, surface.maxImageExtent.width, surface.maxImageExtent.height, force ? 1u : 0u);
     // The window's drawable size and the surface's extent can disagree for a moment while the window
     // is being resized; the swapchain must match the surface, and the next present catches up.
     if (surface.currentExtent.width != std::numeric_limits<std::uint32_t>::max()) {
@@ -4513,7 +4514,7 @@ void VulkanDevice::recreateSwapchain(std::uint32_t width, std::uint32_t height, 
     state->images.resize(count);
     state->rendered.assign(count, VK_NULL_HANDLE);
     if (state->surfaceColorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT) setHdrMetadata();
-    APS5_LOG_OUT_DEBUG("Resize complete swapchain=%p extent=%ux%u images=%u", reinterpret_cast<void*>(state->swapchain), state->extent.width, state->extent.height, count);
+    APS5_LOG_OUT("Resize complete swapchain=%p extent=%ux%u images=%u", reinterpret_cast<void*>(state->swapchain), state->extent.width, state->extent.height, count);
 }
 
 void VulkanDevice::refreshSurfaceFormats() {
