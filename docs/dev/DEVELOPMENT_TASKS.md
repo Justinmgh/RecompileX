@@ -30,6 +30,26 @@ evidence or decision needed to continue in [Development status](DEVELOPMENT_STAT
   consequential architectural decision. Follow sandbox approvals and repository
   security controls at all times.
 
+## Mandatory remote-build preflight and minute conservation
+
+Codemagic has reduced the user's reported free monthly macOS allowance from
+500 to 250 minutes. Treat provider minutes as scarce. Before recommending any
+provider build:
+
+- Complete every locally feasible compile, regression test and strict warning
+  check; validate shell and Python scripts.
+- Audit platform-specific APIs, framework imports, direct and transitive linker
+  dependencies, generated build configuration and the complete downstream
+  packaging, integrity, provenance and artifact-delivery path.
+- Record platform-only checks that cannot run locally and the risks they leave
+  open. A Linux result does not establish an Apple SDK compile or link.
+- Name the smallest sufficient manual target and justify its expected time.
+- Obtain independent review and explicit user authorization before any
+  provider execution. Do not dispatch or retry builds automatically.
+
+This is a permanent gate for Codemagic, Bitrise, GitHub Actions and any other
+provider. Do not upload game files, device logs, SDK resources or credentials.
+
 ## Authorized Git recovery
 
 If standard Git transport fails at the managed proxy, use the sandbox's
@@ -87,7 +107,7 @@ reset or discard unique commits or edits to recover repository access.
   IPA nor its game binaries are changed by the tool. The user has physically
   confirmed the official icon and RecompileX display name inside LiveContainer.
 - **Official RecompileX website milestone complete.** The user confirms the live homepage renders official branding and the first gameplay milestone. Keep the existing converter, release assets, progress/history and input-mapper routes. Do not redeploy or pursue history caching/progress optimization absent a correctness issue. Cloud read-only checks of the five public routes were denied by outbound network policy; they are not independently confirmed in this session. See `docs/dev/WEBSITE.md`.
-- **P0 fully offline on-device Dreaming Sarah recompilation.** Continue phases A–D from the latest user prompt. Phase A's native challenge IPA packaging is implemented and its portable tests pass; the next step is a user-authorized manual RxProbe build and physical LiveContainer signing/execution validation. The Linux workspace has g++ and system zlib but no CMake or Xcode/iOS SDK; no remote build has been initiated. Preserve native ARM64 ahead-of-time code, C++ translation and the desktop pipeline. Never add JIT/interpreter/emulation or use precompiled Dreaming Sarah code for final acceptance. Record each device measurement and retain gameplay/presentation issues only where they block acceptance.
+- **P0 fully offline on-device Dreaming Sarah recompilation.** Continue phases A–D from the latest user prompt. Phase A's native challenge IPA packaging is implemented. The latest authorized RxProbe run compiled Objective-C++ and RxReference but failed at app linking because CoreGraphics was absent; its link command also warned about duplicate Objective-C runtime linkage. The source now explicitly links CoreGraphics and disables duplicate Clang Objective-C runtime autolinking, with generated-project/log checks. A portable preflight validates CMake framework linkage, runtime search paths, shell/Python, archive packaging and post-build IPA/ZIP/Mach-O provenance. Run `bash tools/ios/probe/test-host.sh` and repository convention checks before review. Linux has no Xcode/iOS SDK; do not claim the link correction is Apple-validated. Another remote RxProbe run requires the full preflight, independent review and separate explicit authorization. Preserve native ARM64 ahead-of-time code, C++ translation and the desktop pipeline. Never add JIT/interpreter/emulation or use precompiled Dreaming Sarah code for final acceptance. Record each device measurement and retain gameplay/presentation issues only where they block acceptance.
 - **Pages upstream release revision recovery implemented; independent real-asset preflight pending.** The user confirms the website is live. The release commit may be absent from the fork; `build_web.py` fetches the exact trusted AnyPS5 commit into a temporary bare repository, verifies its SHA and AST-parses only. Tests cover malformed revisions, fetch failure, mismatch and cleanup. Use `bash tools/preflight_pages.sh` in WSL for full local assembly. Cloud release/route requests were denied by proxy/network policy; no independent archive or route check is claimed.
 - **Third targeted AGC artifact (complete; physical test recorded).** The
   third user-started Codemagic build
@@ -129,7 +149,7 @@ reset or discard unique commits or edits to recover repository access.
   LiveContainer, and play. No PC, remote compilation, game upload, JIT,
   interpreter backend or conventional emulation. RxProbe phases A–D and the
   compiler/player architecture below define the staged implementation.
-- **RxProbe and signing evidence (Phase A P0, implementation corrected after failed build).** The user-authorized Codemagic build of `4cb646ec152fd65e9873f6b3e9218f32ed6fe1b4` failed under Xcode 26.6, SDK 26.5, ARM64 and iOS 18.0 on `UTType.data` and an out-of-scope `sender` in asynchronous share presentation. The user reports that the portable IPA archive compiled and `RxReference` linked. The source now uses `UTTypeData`, a main-thread share sheet anchored to the RxProbe view, explicit document-picker dismissal handling, and checked integer conversions in `Probe.cpp` and `IpaArchive.cpp`. Portable C++/Python regressions and strict conversion-warning checks pass. No iOS compile or physical packaging/signing/call validation has yet verified this correction. Next: a user-authorized manual RxProbe build, then validate a newly generated random challenge through Files export, LiveContainer signing/import and a native `_rx_probe` return equal to the recorded expected value. The interpreter remains a data diagnostic and cannot pass the acceptance check. Preserve all previous diagnostics.
+- **RxProbe and signing evidence (Phase A P0).** The prior Objective-C API/scope errors were fixed; the latest user-authorized Codemagic build successfully compiled Objective-C++ and linked `RxReference`, then failed at the final app link because CoreGraphics was missing. It also reported duplicate `-lobjc` linkage. CMake now links CoreGraphics and disables automatic Objective-C runtime linking; preflight validates generated Xcode settings and build-log diagnostics. A stdlib-only post-build verifier now covers ARM64/iPhoneOS Mach-O metadata, system framework/zlib dependencies, RxReference install name and app runpath, unsigned app/IPA layout, complete member hashes, ZIP integrity and commit/Xcode/SDK provenance. The portable test entry point runs strict integer-warning checks plus synthetic package/provenance regressions. This Linux workspace cannot validate Apple linker behavior. Next: run `tools/ios/probe/test-host.sh`, repository convention checks and independent review; only then consider the 30-minute RxProbe target with separate explicit user authorization. Physical acceptance still requires exporting a fresh random challenge, signing/importing through LiveContainer and observing native `_rx_probe` return the recorded value. The interpreter remains a data diagnostic and cannot pass the acceptance check. Preserve previous diagnostics and do not send game files, device logs or credentials to a provider.
 - **Codemagic native builds.** Keep the manual M2 workflows on trusted
   GitHub main. Preserve the original unsigned IPA and verified ZIP across
   providers. The ZIP resolves the reported Safari installation prompt. The

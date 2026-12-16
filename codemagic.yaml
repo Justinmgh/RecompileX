@@ -18,6 +18,7 @@ workflows:
     artifacts:
       - RxProbe-unsigned.ipa
       - RxProbe-unsigned.zip
+      - RxProbe-unsigned-manifest.json
   recompilex-ios-libraries:
     name: RecompileX iOS libraries
     instance_type: mac_mini_m2

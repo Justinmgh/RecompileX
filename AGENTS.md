@@ -23,6 +23,7 @@ AnyPS5 relinks PS5 executables into native Linux or Windows programs that run ag
 - Local compilation, local builds, synthetic experiments and local tests are authorized.
 - Routine validated commits and fast-forward pushes are authorized with `[skip ci]`, subject to workflow trigger checks.
 - Creating and modifying CI workflow definitions is authorized. Executing or dispatching CI workflows requires the user's explicit request.
+- **Mandatory remote-build preflight and minute conservation:** before recommending any provider build, run every locally feasible regression/build check; audit platform APIs, framework imports and linker dependencies; review the complete downstream packaging and artifact-delivery path; run strict compiler-warning checks; validate shell/Python; inspect generated build configuration where available; list unresolved platform-specific risks; select and justify the smallest sufficient target and expected build minutes; and obtain independent review plus explicit user authorization. Do not consume provider minutes for a diagnostic build when the same issue can be resolved or tested locally. Never initiate or dispatch a remote build under standing development authorization alone.
 - Update `docs/dev/DEVELOPMENT_STATUS.md` at meaningful milestones without treating those updates as stopping points.
 - Read `docs/dev/DEVELOPMENT_TASKS.md` and complete all actionable tasks before returning control.
 

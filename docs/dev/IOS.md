@@ -47,25 +47,50 @@ the packaged image and calls `_rx_probe`; only a native return matching the
 recorded challenge passes. The interpreter remains a data diagnostic and is
 not used in this packaged check.
 
-The portable C++ packager tests compile and pass on Linux. The user's
-authorized Codemagic build of `4cb646ec152fd65e9873f6b3e9218f32ed6fe1b4`
-reached iPhoneOS SDK 26.5 with Xcode 26.6, ARM64 and iOS 18.0, then failed in
-`Main.mm` because `UTType.data` is not an Objective-C API and the asynchronous
-share block referenced a `sender` outside its scope. The user reports that the
-portable IPA sources compiled and `RxReference` linked. The source correction
-uses `UTTypeData`, an iPad-safe share popover anchor on the RxProbe view, main
-thread presentation with document-picker dismissal handling, and checked
-integer-width conversions. This Linux workspace has g++ and system zlib but no
-CMake, Xcode or iOS SDK, so the corrected Objective-C++ app, UIKit flow and
-iOS link remain uncompiled here. The existing manual
-`.github/workflows/rx-probe.yml` and Codemagic RxProbe targets are still the
-smallest build paths. Do not run another build until the user authorizes it.
+The latest user-authorized Codemagic build reached final app linking under
+Xcode 26.6, iPhoneOS SDK 26.5, ARM64 and iOS 18.0 after Objective-C++ compiled
+and `RxReference` linked. It failed because `CGRectGetMidX` and
+`CGRectGetMidY` had no CoreGraphics link dependency. The same link command
+combined `-fobjc-link-runtime` and `-lobjc`, resulting in a duplicate-library
+warning. The CMake target now explicitly links CoreGraphics and disables the
+automatic Objective-C runtime link flag; generated Xcode settings and logs are
+checked for both conditions. The build pipeline also executes portable tests
+first and runs a complete unsigned artifact verifier after packaging. This
+Linux workspace has g++ and system zlib but no CMake, Xcode or iOS SDK, so the
+corrected Apple linker behavior and package have not been validated here.
+Run `tools/ios/probe/test-host.sh` and the required convention checks before
+independent review. The existing manual RxProbe workflow (30-minute maximum)
+is the smallest sufficient Xcode target, but requires separate explicit user
+authorization after review.
 
 Run the portable archive and probe entry points from the repository root with:
 
 ```bash
 tools/ios/probe/test-host.sh
 ```
+
+This is the required Linux/WSL pre-build check as well as the portable test
+entry point. It compiles the C++ sources with strict conversion warnings,
+checks shell/Python syntax, exercises synthetic artifact success/failure cases,
+and audits the source CMake/link/package configuration. On macOS, after CMake
+generates the Xcode project, inspect its effective target before building with:
+
+```bash
+python3 tools/ios/probe/preflight.py --root . --build-dir build-rx-probe
+```
+
+The `build-rx-probe.sh` workflow runs these checks itself before and after
+Xcode. It writes the Xcode log to `build-rx-probe/rxprobe-xcodebuild.log` and
+fails if either linker issue from the latest Codemagic log returns. Following
+a successful package, it verifies all app members and writes the provenance
+manifest. On macOS, the final generated-build/log check is:
+
+```bash
+python3 tools/ios/probe/preflight.py --root . --build-dir build-rx-probe \
+  --build-log build-rx-probe/rxprobe-xcodebuild.log
+```
+
+These local checks do not replace an Xcode link or a LiveContainer device test.
 
 This script builds in a temporary directory, runs the C++ template/package
 fixtures, checks malformed and streamed ZIP fixtures plus Python ZIP
@@ -220,11 +245,18 @@ expected M2/Xcode environment. The guard fails before submodule, dependency or
 build steps when these conditions do not match. No signing configuration,
 Apple credentials, game data or extra application framework is used.
 
-RxProbe calls the existing `tools/ios/build-rx-probe.sh`, which disables code
-signing, verifies the ARM64 app bundle and packages `RxProbe-unsigned.ipa`. It
-then calls the shared `tools/ios/package-unsigned-ipa.sh` helper to create
-`RxProbe-unsigned.zip`, validate the ZIP, and compare the enclosed IPA byte for
-byte with the original. Codemagic and GitHub Actions publish both files. For
+RxProbe calls `tools/ios/build-rx-probe.sh`, which first runs the portable host
+regression suite with strict `-Wconversion -Wsign-conversion -Werror` checks,
+Python compilation and shell syntax checks. It configures the Xcode project for
+ARM64/iOS 18.0, audits the generated project and CMake cache, builds unsigned,
+and verifies app architecture, bundle metadata and signing state. The
+`tools/ios/probe/verify_artifacts.py` stage then checks the complete app file
+set against the IPA, Mach-O architecture/platform/deployment/SDK metadata,
+framework dependencies and `@executable_path/Frameworks` runpath, ZIP CRC and
+path safety, byte-for-byte IPA preservation in the LiveContainer ZIP, and
+source/Xcode/SDK provenance. It writes `RxProbe-unsigned-manifest.json` with
+file sizes and SHA-256 digests. Codemagic and GitHub Actions publish the IPA,
+ZIP and manifest. For
 future unsigned IPA workflows on supported providers, call this shared helper
 and expose both the original IPA and matching ZIP as downloadable artifacts.
 On iPhone, download the ZIP in Safari and extract the IPA; opening the IPA URL
@@ -240,26 +272,38 @@ validates the ZIP and compares the enclosed IPA byte-for-byte with the source.
 The workflow exposes the existing PRX/runtime outputs, both player artifacts,
 configuration/build logs and the build summary as downloadable artifacts.
 
-Official Codemagic documentation lists 500 free M2 minutes per month on an
-individual personal account, reset on the first day of each month. Free minutes
-do not apply to Team accounts. The YAML schema permits at most 120 minutes per
-build; the libraries workflow uses this maximum and RxProbe is capped at 30
-minutes. Builds beyond the 500 free minutes can incur charges if billing is
-enabled, so check the account's current usage and billing state before future
-builds. Codemagic's Xcode 26.6 image page lists Xcode 26.6 (build 17F113),
+The user reports that Codemagic reduced its free monthly macOS allowance from
+500 to 250 minutes. Treat 250 as the current budget and verify the account's
+remaining balance and billing state before proposing a provider run. The YAML
+schema permits at most 120 minutes per build; the libraries workflow uses this
+maximum and RxProbe is capped at 30 minutes. Codemagic's Xcode 26.6 image page lists Xcode 26.6 (build 17F113),
 iOS 26.5, and an 8-core M2 with 12 GB RAM; its generic pricing table lists 8 GB for M2, so the workflow uses
 conservative parallelism. The target build requires Apple's LLVM/Clang shipped
 with Xcode; inspection found no iOS-target `find_package(LLVM)` requirement,
 so Homebrew LLVM is not installed unnecessarily.
 
-The user reports that the first RxProbe build completed successfully. That
-build's direct IPA download caused Safari on iPhone to invoke the installer.
-Both Codemagic workflows now use the shared player/IPA packaging helpers. A
-user can start **RxProbe unsigned IPA** (`rxprobe-unsigned-ipa`) from the
-Codemagic RecompileX app by clicking **Start new build**, selecting branch
-**main**, and starting the workflow. Download `RxProbe-unsigned.zip` on iPhone
-and extract the enclosed IPA; `RxProbe-unsigned.ipa` remains available as a
-separate artifact. The **RecompileX iOS libraries**
+The user reports that the latest authorized RxProbe build compiled
+Objective-C++ and linked `RxReference`, then failed at the final app link with
+unresolved `CGRectGetMidX` and `CGRectGetMidY`. The attached link command
+omitted CoreGraphics and combined `-fobjc-link-runtime` with `-lobjc`, producing
+a duplicate-library warning. CMake now explicitly links CoreGraphics and sets
+`CLANG_LINK_OBJC_RUNTIME=NO`; preflight inspects the generated project and
+rejects a recurrence in the captured build log. The build now runs portable
+strict-warning regressions first and verifies the complete unsigned app, IPA,
+LiveContainer ZIP and provenance manifest after packaging. Only local Linux
+validation has run for these changes. The CoreGraphics link correction,
+generated Xcode setting, duplicate-runtime fix and packaged IPA still need
+Xcode validation. A provider run requires the documented full preflight,
+independent review and explicit authorization.
+
+The previous successful RxProbe build's direct IPA download caused Safari on
+iPhone to invoke the installer. Both Codemagic workflows use the shared
+player/IPA packaging helpers. A user can start **RxProbe unsigned IPA**
+(`rxprobe-unsigned-ipa`) from the Codemagic RecompileX app by clicking **Start
+new build**, selecting branch **main**, and starting the workflow. Download
+`RxProbe-unsigned.zip` on iPhone and extract the enclosed IPA;
+`RxProbe-unsigned.ipa` and `RxProbe-unsigned-manifest.json` are separate
+artifacts. The **RecompileX iOS libraries**
 (`recompilex-ios-libraries`) workflow builds the libraries, runtime and
 `RxPlayer`, then publishes `RxPlayer-unsigned.ipa` and
 `RxPlayer-unsigned.zip` together with the PRX libraries and logs. This update

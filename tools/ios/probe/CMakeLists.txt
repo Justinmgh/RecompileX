@@ -28,12 +28,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
         XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "com.recompilex.RxProbe"
         XCODE_ATTRIBUTE_GENERATE_INFOPLIST_FILE YES
         XCODE_ATTRIBUTE_INFOPLIST_KEY_UIApplicationSceneManifest_Generation YES
+        XCODE_ATTRIBUTE_LD_RUNPATH_SEARCH_PATHS "@executable_path/Frameworks"
         XCODE_EMBED_FRAMEWORKS RxReference
         XCODE_EMBED_FRAMEWORKS_CODE_SIGN_ON_COPY YES
+        XCODE_ATTRIBUTE_CLANG_LINK_OBJC_RUNTIME NO
         XCODE_ATTRIBUTE_INFOPLIST_KEY_UILaunchScreen_Generation YES
         XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC YES
         OBJCXX_STANDARD 20)
-    target_link_libraries(RxProbe PRIVATE probe_image "-framework UIKit" "-framework Foundation" "-framework UniformTypeIdentifiers")
+    target_link_libraries(RxProbe PRIVATE probe_image "-framework UIKit" "-framework Foundation" "-framework UniformTypeIdentifiers" "-framework CoreGraphics")
 else()
     add_executable(probe_host Host.cpp)
     target_link_libraries(probe_host PRIVATE probe_image)

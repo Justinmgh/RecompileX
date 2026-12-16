@@ -12,6 +12,12 @@ includes=( -I"$repo_root/core/relinker/domain/include" -I"$repo_root/core/relink
 signature="$repo_root/core/relinker/elfpatcher/src/macos/MacOsCodeSignature.cpp"
 probe_sources=( "$script_dir/Probe.cpp" "$script_dir/Signature.cpp" "$script_dir/IpaArchive.cpp" "$signature" )
 
+bash -n "$repo_root/tools/ios/build-rx-probe.sh" "$repo_root/tools/ios/package-unsigned-ipa.sh"
+python3 -m py_compile "$script_dir/preflight.py" "$script_dir/test_preflight.py" "$script_dir/verify_artifacts.py" "$script_dir/test_verify_artifacts.py" "$script_dir/test_probe.py" "$script_dir/test_ipa_archive.py"
+python3 "$script_dir/preflight.py" --root "$repo_root"
+python3 "$script_dir/test_preflight.py"
+python3 "$script_dir/test_verify_artifacts.py"
+
 "$cxx" "${strict[@]}" "$script_dir/IpaArchive.cpp"
 "$cxx" "${strict[@]}" "${includes[@]}" "$script_dir/Probe.cpp"
 

@@ -13,9 +13,66 @@
 - Preserve LiveContainer compatibility and the shared IPA/ZIP artifact path. No game binaries, firmware, keys or private logs are included in the branding assets.
 - Preserve LiveContainer compatibility and the shared IPA/ZIP artifact path. No game files or device logs enter GitHub or provider artifacts.
 - **P0 — full offline on-device Dreaming Sarah recompilation.** The acceptance run must begin with original local PS5 files and finish with newly translated native ARM64 code, a linked Game.dylib, branded unsigned IPA export, LiveContainer signing/import and interactive gameplay with graphics/audio/controller input, all offline and without a computer. Existing physical gameplay uses a desktop-produced Game.dylib and is explicitly an intermediate control. No clean-device acceptance run has occurred.
-- **Phase A native IPA export implementation is ready for another build validation, but remains uncompiled on iOS and physically unvalidated.** The user-authorized Codemagic build of `4cb646ec152fd65e9873f6b3e9218f32ed6fe1b4` under Xcode 26.6, iPhoneOS SDK 26.5, ARM64 and iOS 18.0 failed in `Main.mm`: Objective-C did not expose `UTType.data`, and the asynchronous share-sheet block referenced an out-of-scope `sender`. The user reports that the portable IPA archive sources compiled and `RxReference` linked. The source now uses Objective-C `UTTypeData`, presents the share sheet on the main thread with the controller view as the iPhone/iPad popover anchor, and checks presentation lifecycle state. Checked integer conversions were added in the Mach-O generator and archive writer. Portable Linux regression and strict conversion-warning checks pass; the corrections themselves have not been compiled with Xcode or tested on device. No further build was initiated.
+- **Phase A native IPA export remains uncompiled on iOS and physically unvalidated.** In the latest user-authorized Codemagic run (Xcode 26.6, iPhoneOS SDK 26.5, ARM64/iOS 18.0), Objective-C++ compilation and RxReference linking completed; the final RxProbe link failed because CoreGraphics was not explicitly linked for `CGRectGetMidX`/`CGRectGetMidY`. The same link command included `-fobjc-link-runtime` and `-lobjc`, with an `ignoring duplicate libraries: '-lobjc'` warning. CMake now links CoreGraphics and sets `CLANG_LINK_OBJC_RUNTIME=NO`; generated-project and build-log preflight checks guard both corrections. The build script runs portable strict-warning regressions before Xcode and validates the complete app, IPA, LiveContainer ZIP and a source/Xcode/SDK provenance manifest after packaging. Linux checks cannot prove the Apple linker setting or artifact path. No new provider run was initiated.
+- **Mandatory remote-build conservation gate.** The user reports the free Codemagic macOS allowance is now 250 minutes/month, down from 500. `AGENTS.md`, this task file and `IOS.md` now require complete local tests, strict warnings, platform API/framework/link audit, downstream packaging review, generated-configuration checks where available, open risks, smallest-target justification, independent review and explicit user authorization before any remote run. Do not spend provider minutes to discover issues that can be caught locally.
 - Keep GitHub as the source and management platform; preserve manual GitHub-hosted macOS runner choices and security improvements. Codemagic remains the active manual provider. Bitrise is a promising long-term option after support confirmed ephemeral single-job VMs, repository scope and Xcode 26.6; its shared cache has no GitHub branch scoping. Do not integrate or activate it without separate instructions. WarpBuild is discontinued for personal GitHub accounts.
 - Keep this document current for Codex and the Game Troubleshooting and Development ChatGPT project. Keep raw logs and investigation notes out of the repository.
+
+### RxProbe build reliability audit
+
+The attached Codemagic log shows the latest user-authorized run reached final
+ARM64 application linking after Objective-C++ compilation and `RxReference`
+linking. It failed only at link time for `_CGRectGetMidX` and `_CGRectGetMidY`.
+The generated link command had UIKit, Foundation, UniformTypeIdentifiers,
+zlib and `-lobjc`, but no CoreGraphics. The source correction adds the
+CoreGraphics header and explicit framework dependency. The same command used
+`-fobjc-link-runtime` alongside `-lobjc` and emitted the duplicate-runtime
+warning. CMake now sets `CLANG_LINK_OBJC_RUNTIME=NO`; the preflight checks the
+generated Xcode value and scans the captured build log for a recurrence. This
+setting's effect still requires an Xcode build.
+
+Framework and system-library audit: `Main.mm` calls UIKit view-controller,
+document-picker, activity-sheet, scene and window APIs (`UIKit`); Foundation
+file, URL, plist, JSON, date, string and data APIs (`Foundation`);
+`UTTypeData` (`UniformTypeIdentifiers`); and `CGRectGetMidX`/`CGRectGetMidY`
+(`CoreGraphics`). `probe_image` and the archive code use zlib through `-lz`;
+ARC/Objective-C needs the system `libobjc.A.dylib`. `dlopen`, `dlsym`,
+`dlclose`, dispatch and `arc4random_uniform` resolve through the iOS system
+runtime. No third-party framework is added. `RxReference` has no external framework dependency;
+the Xcode target embeds it in `RxProbe.app/Frameworks`. CMake explicitly sets
+the app runpath to `@executable_path/Frameworks`. These APIs are available at
+the iOS 18.0 deployment target. The portable verifier checks the final ARM64
+Mach-O platform, minimum OS, SDK, linked UIKit/Foundation/
+UniformTypeIdentifiers/CoreGraphics/zlib/Objective-C runtime dependencies,
+framework install name and app runpath.
+
+The downstream build path is now gated end-to-end: portable C++ host tests and
+strict integer-conversion warning checks; Python compilation and shell syntax;
+CMake/Xcode target, SDK, architecture, framework, ARC and runpath settings;
+unsigned Xcode build; ARM64 and RxReference checks; scene/bundle metadata;
+signature/provision rejection; IPA creation and ZIP CRC; byte-for-byte
+LiveContainer ZIP check; then full app-vs-IPA member comparison and a JSON
+manifest containing commit, Xcode/SDK, load-command metadata and every app
+file's size/hash. Codemagic and GitHub artifact lists include that manifest.
+`bash tools/ios/probe/test-host.sh` passed, including five preflight regression
+cases and five synthetic artifact-verifier cases, all native host tests and
+the `-Wconversion -Wsign-conversion -Werror` checks. Explicit source preflight,
+shell syntax, Python compilation, `git diff --check` and the repository
+convention checker also passed. Running preflight against the attached failed
+build log reproduced both missing-CoreGraphics symbols, the duplicate
+`-lobjc` warning and the Xcode build-failed marker. The latest failed build did not
+reach IPA packaging, so downstream package verification is covered by
+synthetic fixtures until Xcode is available.
+
+Build conservation uses the user's reported 250 Codemagic macOS minutes/month.
+The Linux environment has no Xcode/iPhoneOS SDK, so the Objective-C++ source
+and Apple link settings cannot be compiled here. The smallest next validation
+target is the existing manual **RxProbe unsigned IPA** workflow, capped at 30
+minutes; no full libraries build, game build or remote run is required. This
+run is technically necessary to confirm CoreGraphics and Objective-C runtime
+link behavior, but must wait for independent review and explicit user
+authorization. No game files, private device logs or credentials enter that
+workflow.
 
 ### First gameplay and official branding milestone
 
@@ -168,9 +225,11 @@ but no phase has passed its full physical acceptance test. RxProbe retains the
 fresh random ARM64 Mach-O, validates an unsigned RxProbe template, embeds the
 challenge and integrity record, exports an unsigned IPA and LiveContainer ZIP
 through the iOS share sheet, and is prepared to call the packaged function
-after LiveContainer signing. This source has not yet been compiled with Xcode
-or run on an iPhone. The next milestone is a user-authorized manual RxProbe
-build and physical package/import/native-call test. Keep C++ as the reference
+after LiveContainer signing. The latest platform build compiled Objective-C++
+and RxReference but did not link the app; the corrected CoreGraphics and
+Objective-C runtime settings have not been compiled by Xcode. The next
+milestone is independent review and explicit authorization for the smallest
+manual RxProbe build, then physical package/import/native-call testing. Keep C++ as the reference
 translator, compare LLVM IR/direct ARM64 only as evidence warrants, and
 exclude compiler components from exported game IPAs. No JIT, interpreter or
 emulation is permitted.
@@ -195,15 +254,16 @@ streaming, checkpointed implementation before Phase B. Compiler licensing and
 redistribution must be reviewed before bundling LLVM or other toolchain code.
 iPhone memory, storage, thermal and battery budgets are unknown; collect
 measurements before selecting worker count or cache policy. The existing
-manual RxProbe workflow is still the smallest build target; the user-authorized
-Codemagic run of commit `4cb646ec152fd65e9873f6b3e9218f32ed6fe1b4` failed at
-the two documented Objective-C API/scope errors. The correction has not been
-rebuilt. This Cloud Linux environment has g++ and system zlib, but no CMake,
-Xcode or iOS SDK. `tools/ios/probe/test-host.sh` compiles and runs the portable
-archive, malformed ZIP, interoperability, generated-challenge packaging and
-prior probe tests without CMake; it also compiles `Probe.cpp` and
-`IpaArchive.cpp` with `-Wconversion -Wsign-conversion -Werror`. The corrected
-Objective-C++ app and its UIKit integration remain uncompiled here.
+manual RxProbe workflow remains the smallest target; the latest user-authorized
+Codemagic run failed only during final app linking on missing CoreGraphics
+symbols after Objective-C++ compilation and RxReference linking. This workspace
+has g++ and system zlib but no CMake, Xcode or iOS SDK. The portable test entry
+point compiles the archive/probe sources with `-Wconversion -Wsign-conversion
+-Werror`, runs malformed ZIP, interoperability, generated-challenge packaging
+and signature tests, validates the artifact verifier with synthetic app/IPA
+fixtures, checks shell/Python syntax, and tests preflight rejection cases. The
+CoreGraphics/Xcode Objective-C-runtime link corrections remain uncompiled
+here.
 
 | Task | Progress |
 | --- | --- |
@@ -214,8 +274,8 @@ Objective-C++ app and its UIKit integration remain uncompiled here.
 | Dreaming Sarah gameplay | First interactive gameplay with graphics, audio, sound effects and GameSir G8+ input is physically validated in tested scenes through LiveContainer on iPhone Duo. The fourth AGC relocation and fifth artifact's Vulkan/presentation milestones remain validated. A folded landscape launch followed by unfolding is the reported workaround for a possible unfolded-launch black screen; portrait startup previously produced an upper-left crop. Full playthrough, save/load persistence, repeated-launch stability and broader compatibility remain open. The old `RetainLocale` abort and `/savedata0/-saveindex` lookup are historical diagnostics, not the status of the newly reported gameplay session. |
 | Official RecompileX branding | The supplied README, logo, gameplay screenshots and icon master are integrated. The original AnyPS5 README and localized pages are archived under `docs/upstream`; native player and existing unsigned IPA workflows use RecompileX names/icons while preserving RxPlayer, app identifiers and binaries. A 1280x640 social preview is prepared. Remote repository description, topics and social-preview metadata remain pending because this session has no authenticated metadata-write tool. |
 | Native iOS player / build path | Codemagic retains the full manual fallback and separate manual AGC and libc PRX-only workflows. Pre-build provenance validation checks clean source, recursive pinned submodules (including committed `update = none` exclusions), target and SDK before compilation. Post-build manifest generation repeats provenance and verifies Mach-O metadata/hashes. |
-| Codemagic native builds | Five targeted AGC runs were user-started. The third exposed the fixed-address conflict; the fourth delivered a provenance-verified relocation PRX and was physically validated; the fifth reached a first rendered frame and loaded game resources. The user reports successful RxProbe ZIP download and standalone installation. The user-authorized RxProbe build of `4cb646ec152fd65e9873f6b3e9218f32ed6fe1b4` failed on the documented Objective-C API/scope errors; no build was initiated for the current correction. |
-| RxProbe and on-device export (current P0 Phase A) | Existing scene UI, bundled reference, and fresh ARM64 Mach-O generation remain physically validated; direct uninstalled `dlopen` previously failed with `code signature invalid` (errno 1). The user-authorized build of `4cb646ec152fd65e9873f6b3e9218f32ed6fe1b4` failed in Objective-C++ on `UTType.data` and an out-of-scope `sender`; user reports say the portable archive compiled and `RxReference` linked. Source corrections use `UTTypeData`, a view-anchored main-thread share sheet and checked integer conversions. Strict Linux conversion-warning checks and portable archive/probe tests pass. The correction remains uncompiled for iOS. Next: after independent review, a user-authorized manual RxProbe build; then package a fresh challenge, import/sign through LiveContainer and require the native `_rx_probe` call to return the recorded challenge. |
+| Codemagic native builds | Five targeted AGC runs were user-started. The third exposed the fixed-address conflict; the fourth delivered a provenance-verified relocation PRX and was physically validated; the fifth reached a first rendered frame and loaded game resources. The user reports successful RxProbe ZIP download and standalone installation. The latest user-authorized RxProbe build compiled Objective-C++ and linked RxReference, then failed on unresolved CoreGraphics rectangle functions and reported duplicate `-lobjc`; the source/config correction is pending Xcode validation. No new run has been initiated. |
+| RxProbe and on-device export (current P0 Phase A) | Existing scene UI, bundled reference, and fresh ARM64 Mach-O generation remain physically validated; direct uninstalled `dlopen` previously failed with `code signature invalid` (errno 1). Prior `UTType.data` and out-of-scope `sender` compiler errors were corrected and compiled in the latest run. That run failed at final link because CoreGraphics was absent and warned about duplicate Objective-C runtime linkage. CMake now links CoreGraphics and disables automatic duplicate runtime linkage. Portable preflight and post-package verification cover source, generated Xcode settings, unsigned app layout, Mach-O dependencies/runpath, ZIP integrity, member hashes and source/Xcode/SDK manifest. Run `tools/ios/probe/test-host.sh`; local Linux cannot validate Apple linking. A manual RxProbe build is justified as the smallest platform-specific check after independent review and explicit authorization. Then package a fresh challenge, import/sign through LiveContainer and require native `_rx_probe` to return the recorded challenge. |
 
 ### Vulkan instance negotiation and physical validation
 
@@ -895,8 +955,10 @@ Current official Codemagic documentation (docs repository revision
 `bd22d4a4d822de49181278a8ac799f2b3bedd6ee`) documents the root `codemagic.yaml`
 format, manual **Start new build** procedure, `mac_mini_m2`, stable Xcode 26.6
 (image build 17F113 with iOS 26.5), `max_build_duration` up to 120 minutes and
-500 monthly free M2 minutes for personal accounts. Those minutes reset on the
-first of the month and do not apply to Teams. The versioned Xcode image lists
+500 monthly free M2 minutes for personal accounts at the time of that older
+documentation review. The user subsequently reports the allowance is now 250
+minutes/month; use the lower current budget. The prior documentation states
+that minutes reset on the first of the month and do not apply to Teams. The versioned Xcode image lists
 an 8-core M2 with 12 GB RAM; the general pricing table reports 8 GB, so three
 compile jobs are a conservative setting. Apple Clang is the LLVM toolchain
 provided by Xcode. The iOS-target CMake configuration does not require a
@@ -1797,7 +1859,7 @@ Codemagic is the current third-party build provider and is configured for manual
 
 - PyYAML parsed `codemagic.yaml`; local structural checks confirmed exactly two independent workflows, `mac_mini_m2`, Xcode 26.6, ARM64/iOS 18.0, 30/120-minute limits, no `triggering` or `publishing` sections, scoped cache paths, and expected downloadable artifacts.
 - `bash -n` passed for both new Codemagic scripts and the shared iOS build scripts. The provider preflight rejected a synthetic webhook source before any network or build operation. The positive path requires the remote public `main` commit and Apple Silicon/Xcode 26.6, unavailable in this Linux workspace.
-- Official Codemagic docs were checked at docs repository revision `bd22d4a4d822de49181278a8ac799f2b3bedd6ee`: root YAML workflow format and manual dashboard build procedure; `mac_mini_m2`; stable Xcode 26.6 image (build 17F113, iOS 26.5); 120-minute maximum; and 500 free M2 minutes per month for personal accounts. Current docs specify reset on the first of each month and no free minutes on Team accounts. The versioned Xcode image lists M2 8-core/12-GB; the general pricing page says 8 GB, so the build is capped at three concurrent compile jobs.
+- Official Codemagic docs were checked at docs repository revision `bd22d4a4d822de49181278a8ac799f2b3bedd6ee`: root YAML workflow format and manual dashboard build procedure; `mac_mini_m2`; stable Xcode 26.6 image (build 17F113, iOS 26.5); 120-minute maximum; and, at that time, 500 free M2 minutes per month for personal accounts. The user later reports a 250-minute allowance; the lower figure is the active planning budget. The prior docs specify reset on the first of each month and no free minutes on Team accounts. The versioned Xcode image lists M2 8-core/12-GB; the general pricing page says 8 GB, so the build is capped at three concurrent compile jobs.
 - `python3 tools/check_conventions.py --base origin/main` passed. The required default `python3 tools/check_conventions.py` reports the ten separately documented pre-existing upstream convention errors; it found no new error, so no unrelated cleanup was made.
 - The official schema documentation links `https://codemagic.io/codemagic-schema.json`, but this environment's proxy rejected the schema download. The docs repository does not contain the schema. Local YAML/contract checks passed; Codemagic's dashboard YAML editor performs the documented frontend schema validation after publication. The schema excludes max duration, software-version availability and billing entitlement checks.
 - The initial configuration checks were local. The user later confirmed the Codemagic ZIP and standalone installation.

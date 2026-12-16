@@ -18,12 +18,16 @@ if [ "$target_arch" != arm64 ] || [ "$deployment_target" != 18.0 ]; then
     exit 1
 fi
 
-for tool in cmake xcodebuild xcrun; do
+for tool in cmake xcodebuild xcode-select xcrun python3 git zip unzip ditto awk tee grep; do
     if ! command -v "$tool" >/dev/null 2>&1; then
         echo "required build tool is missing: $tool" >&2
         exit 1
     fi
 done
+if [ ! -x /usr/libexec/PlistBuddy ]; then
+    echo "required Apple bundle metadata tool is missing: /usr/libexec/PlistBuddy" >&2
+    exit 1
+fi
 
 developer_dir=${DEVELOPER_DIR:-$(xcode-select -p)}
 if [ ! -d "$developer_dir/Platforms/iPhoneOS.platform" ]; then
@@ -32,20 +36,34 @@ if [ ! -d "$developer_dir/Platforms/iPhoneOS.platform" ]; then
 fi
 export DEVELOPER_DIR="$developer_dir"
 
+bash -n "$script_dir/build-rx-probe.sh" "$script_dir/package-unsigned-ipa.sh" "$script_dir/probe/test-host.sh"
+bash "$script_dir/probe/test-host.sh"
+python3 "$script_dir/probe/preflight.py" --root "$repo_root"
+
 ipa_path=${1:-"$repo_root/RxProbe-unsigned.ipa"}
 case "$ipa_path" in
     /*) ;;
     *) ipa_path="$(pwd)/$ipa_path" ;;
 esac
+case "$ipa_path" in
+    *.ipa) ;;
+    *) echo "RxProbe output path must end with .ipa: $ipa_path" >&2; exit 1 ;;
+esac
+zip_path="${ipa_path%.ipa}.zip"
+manifest_path="${ipa_path%.ipa}-manifest.json"
 mkdir -p "$(dirname -- "$ipa_path")"
-rm -f "$ipa_path"
+rm -f "$ipa_path" "$zip_path" "$manifest_path"
 
 printf 'Build host architecture: %s\n' "$host_arch"
 printf 'iOS target architecture: %s\n' "$target_arch"
 printf 'iOS deployment target: %s\n' "$deployment_target"
 printf 'Xcode developer directory: %s\n' "$DEVELOPER_DIR"
-xcodebuild -version
-printf 'iPhoneOS SDK: %s\n' "$(xcrun --sdk iphoneos --show-sdk-version)"
+xcode_version_output=$(xcodebuild -version)
+printf '%s\n' "$xcode_version_output"
+xcode_version=$(awk 'NR == 1 { print $2 }' <<<"$xcode_version_output")
+xcode_build=$(awk '$1 == "Build" && $2 == "version" { print $3; exit }' <<<"$xcode_version_output")
+sdk_version=$(xcrun --sdk iphoneos --show-sdk-version)
+printf 'iPhoneOS SDK: %s\n' "$sdk_version"
 
 cmake -S "$repo_root/tools/ios/probe" -B "$build_dir" -G Xcode \
     -DCMAKE_SYSTEM_NAME=iOS \
@@ -54,11 +72,23 @@ cmake -S "$repo_root/tools/ios/probe" -B "$build_dir" -G Xcode \
     -DCMAKE_OSX_DEPLOYMENT_TARGET="$deployment_target" \
     -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
 
+python3 "$script_dir/probe/preflight.py" --root "$repo_root" --build-dir "$build_dir"
+
+build_log="$build_dir/rxprobe-xcodebuild.log"
+set +e
 xcodebuild -project "$build_dir/RxProbe.xcodeproj" \
     -scheme RxProbe -configuration Release \
     -sdk iphoneos -destination 'generic/platform=iOS' \
     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= \
-    build
+    build 2>&1 | tee "$build_log"
+build_statuses=("${PIPESTATUS[@]}")
+set -e
+build_status=${build_statuses[0]}
+
+python3 "$script_dir/probe/preflight.py" --root "$repo_root" --build-dir "$build_dir" --build-log "$build_log" || exit 1
+if [ "$build_status" -ne 0 ]; then
+    exit "$build_status"
+fi
 
 app="$build_dir/Release-iphoneos/RxProbe.app"
 test -f "$app/Info.plist"
@@ -79,3 +109,10 @@ ditto "$app" "$package_dir/Payload/RxProbe.app"
 (cd "$package_dir" && zip -qry "$ipa_path" Payload)
 unzip -t "$ipa_path"
 bash "$script_dir/package-unsigned-ipa.sh" "$ipa_path"
+source_revision=$(git -C "$repo_root" rev-parse --verify 'HEAD^{commit}')
+python3 "$script_dir/probe/verify_artifacts.py" \
+    --app "$app" --ipa "$ipa_path" --zip "$zip_path" \
+    --source-revision "$source_revision" \
+    --xcode-version "$xcode_version" --xcode-build "$xcode_build" \
+    --sdk-version "$sdk_version" \
+    --output "$manifest_path"
