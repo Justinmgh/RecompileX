@@ -166,8 +166,8 @@ LiveContainer; preserve the direct IPA as the packaging template.
 
 Result: on December 16, 2026 this procedure passed on an iPhone Duo (iOS 27.3,
 LiveContainer) with the run 10 template: challenges 1239 and 13777 each
-returned `PASS`. Only 13777 ran in Airplane Mode; one more offline challenge
-completes acceptance. A packaged challenge continues to `dlopen` even when RxProbe
+returned `PASS`, and a third, 33277, did too. 13777 and 33277 ran entirely in
+Airplane Mode, which accepts Phase A. A packaged challenge continues to `dlopen` even when RxProbe
 cannot parse LiveContainer's re-signed code signature; the native return value
 decides the result.
 
