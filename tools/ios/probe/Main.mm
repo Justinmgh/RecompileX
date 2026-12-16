@@ -76,7 +76,7 @@ static std::atomic_bool packagingCancelled{false};
         }
     } catch (const std::exception& error) {
         [self report:[NSString stringWithFormat:@"Signature inspection failed — %s", error.what()]];
-        if (generated || packaged) return;
+        if (generated && !packaged) return;
     }
 
     [self report:@"Native dlopen"];

@@ -107,6 +107,38 @@ provisioning profile. Next gate: physical Phase A acceptance through
 LiveContainer (bundled reference returns 42; two fresh on-device challenges
 packaged, imported and returning their recorded values).
 
+**First physical Phase A attempt with run 9 (December 16, 2026, iPhone Duo,
+iOS 27.3, LiveContainer): packaging passed; the native return was never
+measured.**
+
+- The bundled `RxReference` returned 42 (`PASS`) on every launch.
+- Loading a freshly generated ad hoc dylib directly was refused by iOS (`code
+  signature invalid`, errno 1), as before. This is expected and is not the
+  acceptance path.
+- Challenges 52345 and 56837 were generated, embedded in the user's unsigned
+  run 9 template, and exported as IPA and LiveContainer ZIP. The exported files
+  were checked independently on Linux. Their SHA-256 values match the on-device
+  export records (IPAs `6865f0bc…f2d4` and `79fffe11…4056`, ZIPs
+  `18dc6e96…8899` and `e6c03274…e66b`). Each ZIP holds exactly its IPA. Each
+  packaged `RxProbe` executable is byte-identical to run 9's
+  (`9be979d5…7696`). Each `RxProbeChallenge.dylib` matches its recorded hash
+  and disassembles to `mov w0, #N; ret` for its challenge. The two packages
+  have distinct bundle identifiers.
+- Both packages installed through LiveContainer and launched. LiveContainer
+  re-signed each challenge dylib (the installed hashes differ from the
+  originals). RxProbe's signature inspector does not parse LiveContainer's
+  signature ("Unsupported CodeDirectory or hash scheme"). For packaged
+  challenges, `loadProbe` returned at that point, so `dlopen`, `dlsym` and the
+  native call never ran. The bundled reference continues past the same
+  inspection failure, which is why it still passed.
+
+Phase A is therefore neither accepted nor refuted. `Main.mm` now stops after a
+failed inspection only for an unpackaged generated image. A packaged challenge
+reports the inspection result and goes on to `dlopen`, so the native return
+value decides the result. This needs a new authorized RxProbe build. The
+physical retest must use that build's IPA as the template, because packaging
+copies the template's executable, which still has the early return in run 9.
+
 The final host entry-point run passed: 3 fresh-directory tests, 14 preflight
 tests, 10 artifact-verifier tests, 3 app-provenance tests, 4 recovery-archive
 tests and 2 package-helper tests, plus native archive/challenge fixtures and
