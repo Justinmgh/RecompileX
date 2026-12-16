@@ -59,6 +59,20 @@ manifest outputs; failure diagnostics also retain it when app compilation
 completed. The recovery archive is not an installable deliverable. The
 package-only helper can use it to revalidate and package without recompiling.
 
+**Independent review of `d75e2d51` (December 16, 2026).** `tools/ios/probe/test-host.sh`,
+which `build-rx-probe.sh` runs before configuring, failed one of its 36 tests on
+Linux: `test_rejects_tampered_ipa_and_unsigned_signature_files` rewrote the
+fixture IPA with bare member names, so Python gave every member mode `0600`, and
+the verifier reported a permission mismatch on whichever member the filesystem
+listed first. The test passed only where `RxProbe` was listed before
+`Info.plist`, so the outcome depended on directory order and could have stopped
+the provider build before compiling. The test now keeps each member's
+`ZipInfo`, so the tampered executable is the only difference, and asserts the
+permission mismatch separately. The verifier was correct and is unchanged. The
+full portable suite (36 Python tests, strict syntax checks, native archive and
+probe fixtures) passes with `g++` on Linux; Apple compilation, linking and
+packaging remain unverified until the authorized build.
+
 The final host entry-point run passed: 3 fresh-directory tests, 14 preflight
 tests, 10 artifact-verifier tests, 3 app-provenance tests, 4 recovery-archive
 tests and 2 package-helper tests, plus native archive/challenge fixtures and

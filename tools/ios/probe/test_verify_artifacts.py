@@ -168,16 +168,21 @@ class RxProbeArtifactVerificationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             app, ipa, wrapper = make_fixture(Path(directory))
             with zipfile.ZipFile(ipa) as archive:
-                entries = [(item.filename, archive.read(item)) for item in archive.infolist()]
+                entries = [(item, archive.read(item)) for item in archive.infolist()]
             with zipfile.ZipFile(ipa, "w", zipfile.ZIP_DEFLATED) as archive:
-                for name, data in entries:
-                    archive.writestr(name, data + b"tampered" if name.endswith("/RxProbe") else data,
+                for item, data in entries:
+                    archive.writestr(item, data + b"tampered" if item.filename.endswith("/RxProbe") else data,
                                       compress_type=zipfile.ZIP_DEFLATED)
-            with self.assertRaisesRegex(ValueError, "differs from the validated app bundle"):
+            with self.assertRaisesRegex(ValueError, "IPA member differs from the validated app bundle: Payload/RxProbe.app/RxProbe"):
                 verify_artifacts.verify_artifacts(app, ipa, wrapper, SOURCE_REVISION, "26.6", "17F113", "26.5")
             with zipfile.ZipFile(ipa, "w", zipfile.ZIP_DEFLATED) as archive:
-                for name, data in entries:
-                    archive.writestr(name, data, compress_type=zipfile.ZIP_DEFLATED)
+                for item, data in entries:
+                    archive.writestr(item.filename, data, compress_type=zipfile.ZIP_DEFLATED)
+            with self.assertRaisesRegex(ValueError, "IPA member permissions differ from the validated app bundle"):
+                verify_artifacts.verify_artifacts(app, ipa, wrapper, SOURCE_REVISION, "26.6", "17F113", "26.5")
+            with zipfile.ZipFile(ipa, "w", zipfile.ZIP_DEFLATED) as archive:
+                for item, data in entries:
+                    archive.writestr(item, data, compress_type=zipfile.ZIP_DEFLATED)
                 archive.writestr("Payload/RxProbe.app/_CodeSignature/CodeResources", b"signature")
             with self.assertRaisesRegex(ValueError, "file list differs"):
                 verify_artifacts.verify_artifacts(app, ipa, wrapper, SOURCE_REVISION, "26.6", "17F113", "26.5")
