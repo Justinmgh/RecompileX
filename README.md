@@ -1,45 +1,64 @@
-**English** | [Português (Brasil)](docs/user/README.pt-BR.md) | [Español](docs/user/README.es.md) | [Català](docs/user/README.ca.md) | [Français](docs/user/README.fr.md) | [Italiano](docs/user/README.it.md) | [简体中文](docs/user/README.zh-CN.md) | [Русский](docs/user/README.ru.md) | [Bahasa Indonesia](docs/user/README.id.md) | [Polski](docs/user/README.pl.md) | [日本語](docs/user/README.ja.md) | [தமிழ்](docs/user/README.ta.md) | [العربية](docs/user/README.ar.md) | [Ελληνικά](docs/user/README.el.md) | [Türkçe](docs/user/README.tr.md) | [עברית](docs/user/README.he.md) | [Deutsch](docs/user/README.de.md) | [Română](docs/user/README.ro.md)
+<p align="center"><img src="docs/assets/branding/recompilex-logo.webp" width="300" alt="RecompileX logo"></p>
+<h1 align="center">RecompileX</h1>
+<p align="center"><strong>Recompile locally. Play natively.</strong></p>
+<p align="center">An experimental native PS5-to-ARM64 game recompilation project targeting iOS, with demonstrated gameplay through LiveContainer and the goal of fully offline, on-device recompilation.</p>
 
-# About
+## About
 
-Tool for automatic executables porting to Linux and Windows.
+RecompileX builds on AnyPS5 to translate PS5 x86-64 game code into native ARM64 code and run it on iOS through RxPlayer and LiveContainer. Our goal is fully offline, on-device recompilation, with no game uploads, cloud compilation dependency or CPU interpreter backend.
 
-The relinker-only build runs on macOS, including Apple silicon.
+Today, conversion runs locally on a computer; the resulting native game executes on iOS. On-device compilation and packaging remain development objectives.
 
-[**Web converter**](https://boykopovar.github.io/AnyPS5/) - files stay on your device.
+## First playable title — Dreaming Sarah
 
-Includes a [relinker](core/relinker) that converts executable to the target system's native format and implementations of [system prx libraries](core/libs/prx) suitable for dynamic linking. No emulation or separate runtime process.
+On December 15, 2026, physical iPhone Duo testing demonstrated interactive gameplay, graphics, music, sound effects and GameSir G8+ controller input through LiveContainer.
 
-[**Discord**](https://discord.gg/x9naWVzC6A), [Usage](docs/user/USAGE.md), [Build instructions](docs/dev/BUILD.md), [Architecture](docs/dev/ARCHITECTURE.md), [Technical debt of the project](docs/dev/TechnicalDebt.md), [code style conventions](docs/dev/CONVENTIONS.md), [contributing](CONTRIBUTING.md)
+![Dreaming Sarah gameplay](docs/assets/gameplay/dreaming-sarah-gameplay.webp)
+![Dreaming Sarah main menu](docs/assets/gameplay/dreaming-sarah-menu.png)
 
-## Status
+| Title | Graphics | Audio | Controller | Status |
+| --- | --- | --- | --- | --- |
+| Dreaming Sarah (PPSA02929) | Working | Working | Working | Playable in tested scenes |
 
-[![libraries](https://boykopovar.github.io/AnyPS5/badge-libraries.svg)](https://boykopovar.github.io/AnyPS5/progress.html) [![RDNA2 reference shader forms decoded](https://boykopovar.github.io/AnyPS5/badge-shaders.svg)](https://boykopovar.github.io/AnyPS5/progress.html) [![gfx1013 reference shader forms decoded](https://boykopovar.github.io/AnyPS5/badge-shaders-gfx1013.svg)](https://boykopovar.github.io/AnyPS5/progress.html) [![implemented in 7 days](https://boykopovar.github.io/AnyPS5/badge-week.svg)](https://boykopovar.github.io/AnyPS5/history.html)
+Known issue: launching with the device unfolded may produce a black screen with audio. Launching closed in landscape before unfolding works in physical testing. Full playthrough, save/load persistence and broader compatibility remain to be validated.
 
-[![progress map](https://boykopovar.github.io/AnyPS5/progress.svg)](https://boykopovar.github.io/AnyPS5/progress.html)
+## Architecture
 
-[Progress history](https://boykopovar.github.io/AnyPS5/history.html)
+```text
+Local PS5 game files
+  -> AnyPS5-derived relinker
+  -> Static x86-64 to C++ translation
+  -> Native ARM64 compilation and linking
+  -> Game.dylib + native system libraries
+  -> RxPlayer / LiveContainer
+  -> Vulkan / MoltenVK / Metal presentation
+```
 
-<sub>* System libraries: percentage of the functions known to the project so far (declared in [core/libs/prx](core/libs/prx)), not of every PS5 system function. The total grows as more functions are declared.</sub>
+## Roadmap
 
-Unsupported or unexpected states throw a C++ exception, usually `std::runtime_error`. An exception that nothing catches prints its `what()` to stderr and ends the process.
+- [x] Native ARM64 game execution on iOS
+- [x] First interactive gameplay with audio and controller input
+- [ ] Generic display lifecycle fixes and sustained gameplay validation
+- [ ] Additional game compatibility and performance improvements
+- [ ] On-device extraction, relinking, translation, compilation and packaging
+- [ ] Integrated local game library and offline conversion experience
 
-The [shader recompiler](core/shader/recompiler/Recompiler.cpp) successfully produces SPIR-V (validated via [Spirv-Tools](3rdparty/SPIRV-Tools) when built with `ANYPS5_ENABLE_SPIRV_TOOLS`).
+## Documentation
 
-## Compatibility
+- [Development status](docs/dev/DEVELOPMENT_STATUS.md)
+- [Development tasks](docs/dev/DEVELOPMENT_TASKS.md)
+- [Recompiler](docs/dev/RECOMPILER.md)
+- [Build instructions](docs/dev/BUILD.md)
+- [Architecture](docs/dev/ARCHITECTURE.md)
+- [Input mapping](docs/user/INPUT_MAPPING.md)
+- [Contributing](CONTRIBUTING.md)
 
-Per-game status and test reports live in the [Game bring-up](https://github.com/boykopovar/AnyPS5/discussions/categories/game-bring-up) discussions, one thread per title.
+## Upstream credits
 
-## Input mapping
+RecompileX is a fork of [AnyPS5](https://github.com/boykopovar/AnyPS5) by boykopovar and its contributors. Their executable relinking, system library implementations and shader recompilation form the foundation of this project. RecompileX focuses on native ARM64 recompilation, iOS integration and the future on-device workflow. Upstream compatibility and progress statistics are not RecompileX compatibility claims. The original AnyPS5 README and translated versions are preserved in the [upstream documentation archive](docs/upstream/README.md).
 
-SDL-mapped game controllers are supported, including analog sticks and triggers. Keyboard and mouse controls can be configured with an `anyps5-input.ini` file. See [input mapping](docs/user/INPUT_MAPPING.md) for the supported devices and configuration format.
+## Disclaimer and license
 
-## Disclaimer
+This independent research and interoperability project is not affiliated with Sony or Apple. PlayStation and PS5 are trademarks of Sony Interactive Entertainment. Game screenshots are provided to document compatibility; game rights belong to their respective owners. No game binaries, firmware or cryptographic keys are distributed in this branding package. Users are responsible for lawful acquisition and use of game files.
 
-This project is intended for interoperability, research, preservation, and compatibility purposes. It does not include, distribute, or require copyrighted software, firmware, cryptographic keys, or proprietary libraries. Users are responsible for ensuring that any binaries used with this project are obtained and used in accordance with applicable laws and their respective license terms.
-
-AnyPS5 is an independent project and is not affiliated with, authorized or endorsed by Sony Interactive Entertainment. "PlayStation" and "PS5" are trademarks of Sony Interactive Entertainment Inc.
-
-## License
-
-This project is licensed under the GNU General Public License version 2 only.
+Licensed under [GNU General Public License version 2 only](LICENSE). Existing upstream copyright and third-party notices must be preserved.

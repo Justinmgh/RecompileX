@@ -101,6 +101,9 @@ downloads/
 *.bat
 *.jpg
 *.png
+!docs/assets/branding/*.png
+!docs/assets/gameplay/*.png
+!core/recompiler/player/AppIcons/*.png
 
 *.json
 !demo/web/i18n/*.json

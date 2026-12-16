@@ -2,6 +2,7 @@ import hashlib
 import json
 import os
 import pathlib
+import plistlib
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,7 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     from test_macho_inspect import fixture
     from macho_inspect import inspect
     from ipa_compatibility import LIBC_ADDITIVE_EXPORTS
+    from recompilex_branding import ICON_FILES
     baseline_prx = fixture(install="@rpath/libSceAgcDriver.prx", symbol="_sceAgcCreateShader")
     relocation_exports = ("_9M1E1rWbprA", "_B5UaduP2azc")
     target_exports = ("_sceAgcCreateShader", *relocation_exports)
@@ -67,11 +69,22 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     target_manifest_path.write_text(json.dumps(target_manifest), encoding="utf-8")
     replacement_path = work / "libSceAgcDriver.prx"
     replacement_path.write_bytes(target_prx)
-    original_members = {"Payload/Dreaming.app/RxPlayer": b"player", "Payload/Dreaming.app/Frameworks/Game.dylib": b"game", "Payload/Dreaming.app/Frameworks/libSceAgcDriver.prx": baseline_prx, "Payload/Dreaming.app/Frameworks/libSceUserService.prx": auxiliary_prx, "Payload/Dreaming.app/Frameworks/librx_runtime.dylib": b"runtime", "Payload/Dreaming.app/Frameworks/libMoltenVK.dylib": b"moltenvk", manifest_path: json.dumps(baseline_manifest).encode()}
+    app_info_path = "Payload/Dreaming.app/Info.plist"
+    original_members = {app_info_path: plistlib.dumps({"CFBundleExecutable": "RxPlayer", "CFBundleIdentifier": "com.recompilex.player", "CFBundleName": "RxPlayer", "CFBundleDisplayName": "RxPlayer"}), "Payload/Dreaming.app/RxPlayer": b"player", "Payload/Dreaming.app/Frameworks/Game.dylib": b"game", "Payload/Dreaming.app/Frameworks/libSceAgcDriver.prx": baseline_prx, "Payload/Dreaming.app/Frameworks/libSceUserService.prx": auxiliary_prx, "Payload/Dreaming.app/Frameworks/librx_runtime.dylib": b"runtime", "Payload/Dreaming.app/Frameworks/libMoltenVK.dylib": b"moltenvk", manifest_path: json.dumps(baseline_manifest).encode()}
     with zipfile.ZipFile(ipa_path, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, content in original_members.items():
             archive.writestr(name, content)
     environment = dict(os.environ)
+    unbranded_ipa = ipa_path
+    ipa_path = work / "Dreaming-RecompileX-branded.ipa"
+    branding_zip = work / "Dreaming-RecompileX-branded.zip"
+    branding_result = subprocess.run([sys.executable, str(root / "tools/ios/brand-unsigned-ipa.py"), "--ipa", str(unbranded_ipa), "--output", str(ipa_path), "--zip-output", str(branding_zip)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if branding_result.returncode != 0:
+        sys.exit(f"targeted replacement branding fixture failed: {branding_result.stdout}\n{branding_result.stderr}")
+    with zipfile.ZipFile(ipa_path) as archive:
+        original_members = {name: archive.read(name) for name in archive.namelist()}
+    if not set(f"Payload/Dreaming.app/{name}" for name in ICON_FILES).issubset(original_members):
+        sys.exit("branding utility did not add its icon files before targeted replacement")
     result = subprocess.run([sys.executable, str(script), "--ipa", str(ipa_path), "--target-manifest", str(target_manifest_path), "--replacement", str(replacement_path), "--output", str(output_path), "--repository", str(provenance_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if result.returncode != 0:
         sys.exit(f"repack fixture failed: {result.stdout}\n{result.stderr}")

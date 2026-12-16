@@ -13,7 +13,7 @@
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>RxPlayer</string>
+    <string>RecompileX</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -24,6 +24,58 @@
     </array>
     <key>CFBundleVersion</key>
     <string>1</string>
+    <key>CFBundleIcons</key>
+    <dict>
+        <key>CFBundlePrimaryIcon</key>
+        <dict>
+            <key>CFBundleIconFiles</key>
+            <array>
+                <string>RecompileXIcon-60@2x</string>
+                <string>RecompileXIcon-76@2x</string>
+                <string>RecompileXIcon-20</string>
+                <string>RecompileXIcon-20@2x</string>
+                <string>RecompileXIcon-20@3x</string>
+                <string>RecompileXIcon-29</string>
+                <string>RecompileXIcon-29@2x</string>
+                <string>RecompileXIcon-29@3x</string>
+                <string>RecompileXIcon-40</string>
+                <string>RecompileXIcon-40@2x</string>
+                <string>RecompileXIcon-40@3x</string>
+                <string>RecompileXIcon-60@3x</string>
+                <string>RecompileXIcon-76</string>
+                <string>RecompileXIcon-83.5@2x</string>
+                <string>RecompileXIcon-1024</string>
+            </array>
+            <key>UIPrerenderedIcon</key>
+            <false/>
+        </dict>
+    </dict>
+    <key>CFBundleIcons~ipad</key>
+    <dict>
+        <key>CFBundlePrimaryIcon</key>
+        <dict>
+            <key>CFBundleIconFiles</key>
+            <array>
+                <string>RecompileXIcon-60@2x</string>
+                <string>RecompileXIcon-76@2x</string>
+                <string>RecompileXIcon-20</string>
+                <string>RecompileXIcon-20@2x</string>
+                <string>RecompileXIcon-20@3x</string>
+                <string>RecompileXIcon-29</string>
+                <string>RecompileXIcon-29@2x</string>
+                <string>RecompileXIcon-29@3x</string>
+                <string>RecompileXIcon-40</string>
+                <string>RecompileXIcon-40@2x</string>
+                <string>RecompileXIcon-40@3x</string>
+                <string>RecompileXIcon-60@3x</string>
+                <string>RecompileXIcon-76</string>
+                <string>RecompileXIcon-83.5@2x</string>
+                <string>RecompileXIcon-1024</string>
+            </array>
+            <key>UIPrerenderedIcon</key>
+            <false/>
+        </dict>
+    </dict>
     <key>GCSupportedGameControllers</key>
     <array>
         <dict>

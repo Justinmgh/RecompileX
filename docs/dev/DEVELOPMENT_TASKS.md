@@ -40,68 +40,51 @@ reset or discard unique commits or edits to recover repository access.
 
 ## Current tasks
 
-- **P0 native player and Dreaming Sarah proof of concept.** The fifth targeted
-  AGC artifact is installed and physically tested through LiveContainer on
-  iOS 27.3. The first launch rendered the Ratalaika Games publisher splash
-  across the display. Mark the first rendered frame, successful Vulkan
-  instance/device/surface/swapchain initialization, and functional graphics
-  presentation as physically validated milestones. The game then loaded
-  textures, audio, menu graphics and fonts and reached `----END C2 BOOT----`.
-  AGC memory relocation and earlier guest-memory, formatting and save-data
-  fixes remain validated. Startup now aborts on thread 9 when a guest indirect
-  call targets libc's internal
-  `(anonymous namespace)::RetainLocale(GuestLocale::Facet*)` at offset
-  `0x118b1c`; the call from guest module offset `0x534aa9` has no registered
-  guest bridge and reaches `rx::UnknownTarget`. The missing
-  `/savedata0/-saveindex` is a separate post-boot file lookup: save-data mount
-  and unmount succeeded, and the log provides no causal link to the callback
-  crash. Investigate it separately. Locale facet retain/release/destruction and
-  guest-visible vtable callbacks now have exact typed bridge registrations;
-  arbitrary host addresses remain rejected. The ABI regression calls locale
-  lifetime operations through `rx::CallGuestFunction`. The immediate fix is
-  isolated to `libc.prx` and its declared dependencies; `Game.dylib`, the
-  player and full library set do not need rebuilding. Preserve source
-  provenance, exact architecture, dependencies, exports, hashes and IPA member
-  checks. No remote build may be initiated from this session.
+- **P0 native Dreaming Sarah gameplay (first gameplay milestone achieved).**
+  The user reports that physical iPhone Duo testing on December 15, 2026,
+  demonstrated interactive Dreaming Sarah gameplay through LiveContainer with
+  graphics, music, sound effects and GameSir G8+ controller input. Treat the
+  first interactive scenes as physically validated; full playthrough,
+  save/load persistence, repeated-launch stability and broader compatibility
+  remain open. The supplied screenshots show gameplay and the main menu.
+  The fifth targeted AGC artifact's first rendered frame, Vulkan
+  instance/device/surface/swapchain initialization and functional presentation
+  remain validated. Earlier guest-memory, formatting, save-data and AGC
+  relocation corrections remain validated.
 
-  The first launch displayed full screen, while later launches displayed the
-  game in the upper-left with unused black space. The supplied log records an
-  SDL UIKit appearance-transition warning, a requested `1920x1080` presentation
-  window, a `1398x2034` drawable/swapchain with MoltenVK content scale 3.0, and
-  guest output `3840x2160` mapped to `466x262`. These values do not establish
-  which UIKit, drawable, swapchain or game viewport state changes across
-  launches. The current local diagnostics record SDL logical/drawable sizes
-  and effective screen scale/orientation, window lifecycle events, Vulkan surface
-  extent/transform, and presentation viewport/scissor/fit rectangle. SDL's
-  SDL2 submodule is uninitialized locally; its pinned source at
-  `74be4c2836da0940f0144d0d97852606f9ab11e9` was inspected through GitHub.
-  That implementation creates its UIKit window with `initWithFrame:` rather
-  than a `UIWindowScene`, observes UIApplication lifecycle notifications,
-  updates the Metal drawable on view layout using `UIScreen.nativeScale`, and
-  emits SDL resize events from `viewDidLayoutSubviews`. The RxPlayer plist
-  supports both landscape orientations and has no scene manifest. This source
-  audit identifies a LiveContainer scene/lifecycle interaction to measure, but
-  it does not prove it caused the crop. The user has since confirmed that
-  holding the iPhone in landscape before launching the existing fifth AGC IPA
-  produces centered fullscreen rendering; launching in portrait produced the
-  upper-left crop. Record landscape-before-launch as a validated workaround,
-  with root cause still open. Defer more graphics builds until the libc fix is
-  physically tested; then collect a diagnostic log across repeated launches
-  and orientation transitions if needed. Do not hardcode device dimensions or
-  change aspect-ratio handling without evidence. Keep the duplicate SDL
-  Objective-C classes as a separate issue.
+  **Known display issue:** launching with the iPhone unfolded may produce a
+  black screen with audio. Launching closed in landscape before unfolding is
+  the reported workaround. An earlier portrait launch rendered in the upper
+  left; landscape-before-launch restored centered fullscreen. Preserve both
+  reports and investigate the lifecycle root cause without hardcoded device
+  dimensions. Earlier crash logs record an unbridged libc
+  `(anonymous namespace)::RetainLocale(GuestLocale::Facet*)` callback at offset
+  `0x118b1c` and a separate `/savedata0/-saveindex` miss. Those are prior
+  diagnostics, not the status of the newly reported gameplay session. Keep the
+  exact typed guest bridge validation and resume that trace if the abort
+  reappears. Do not modify gameplay logic for the branding task.
 
-  The user-initiated fifth AGC artifact proves the earlier Vulkan portability
-  negotiation correction: on this device the loader reports
-  `VK_KHR_portability_enumeration` unavailable, the app leaves it disabled,
-  MoltenVK still creates a Vulkan instance, and presentation proceeds. Preserve
-  this physically validated behavior. The new locale fix requires only a
-  targeted libc build/replacement. A later diagnostics run also needs the
-  changed VideoOut and AGC binaries; do not rebuild `Game.dylib` for either
-  investigation. Defer that graphics build until the locale correction is
-  physically tested. CMake, Ninja and Vulkan headers are unavailable in this
-  workspace. Run all independent Python checks and available compiler syntax
-  checks, then record device validation as pending.
+  The first gameplay milestone advances the next P0 to fully offline
+  on-device native recompilation. Preserve native ARM64 recompilation,
+  LiveContainer compatibility, C++ as the reference backend and the Linux
+  conversion pipeline. Do not add JIT, an interpreter backend or conventional
+  emulation. Do not initiate a remote build.
+
+- **Official RecompileX branding.** The user-provided branding archive is
+  authoritative. The supplied README, logo, AppIcon master and genuine
+  Dreaming Sarah screenshots are integrated; the original AnyPS5 README and
+  its 17 translations are archived under `docs/upstream`. The native RxPlayer
+  build retains the `RxPlayer` executable and bundle ID while adding the
+  RecompileX display name and iPhone/iPad icon metadata. The local unsigned-IPA
+  branding tool produces a separate IPA and LiveContainer ZIP, rejects signed
+  input and verifies existing member hashes. Tests cover 414 PRXs and preserve
+  `Game.dylib`, runtime, resources, manifest, entitlements and branding through
+  conversion and targeted PRX replacement. The 1280x640 social preview is
+  prepared. GitHub repository settings could not be changed: the connector
+  reports admin permission but has no About/topics/social-preview update tool,
+  and `gh repo edit` returned HTTP 403. The copy-ready description is in the
+  README. See the exact WSL command in `docs/dev/IOS.md`; neither the original
+  IPA nor its game binaries are changed by the tool.
 - **Third targeted AGC artifact (complete; physical test recorded).** The
   third user-started Codemagic build
   compiled, linked and NID-patched one library with zero failed steps. Its
@@ -127,15 +110,16 @@ reset or discard unique commits or edits to recover repository access.
   next issue at that time was Vulkan instance creation; the fifth artifact
   later validated Vulkan initialization and rendered the first frame.
   Preserve this artifact and do not initiate another provider build.
-- **Fifth targeted AGC artifact (first frame and presentation physically validated).** The user reports the Ratalaika Games publisher splash filled the display on first launch through LiveContainer on iOS 27.3. The log confirms that the loader omitted the unsupported portability enumeration extension, MoltenVK still created the instance/device and a three-image swapchain, and the game rendered. Textures, audio resources, menu graphics and fonts loaded through the end of C2 boot. A later launch showed the game in the upper-left with black space. The new locale callback crash follows save-data access and is the current gameplay blocker; the sizing inconsistency remains open.
+- **Fifth targeted AGC artifact (first frame, Vulkan and presentation physically validated).** The user reports the Ratalaika Games publisher splash filled the display on first launch through LiveContainer on iOS 27.3. The loader omitted unsupported portability enumeration; MoltenVK created the instance/device and a three-image swapchain. Textures, audio resources, menu graphics and fonts loaded through C2 boot. The user later confirmed interactive gameplay through LiveContainer. Preserve the unfolded-launch black-screen report, the portrait upper-left crop and the closed-landscape-before-unfolding workaround. The older libc locale callback crash and missing save-index observation remain historical diagnostics, not the status of the newly confirmed gameplay session.
 - **Linux Mach-O inspector hardening (complete).** Regression coverage validates
   platform identifiers, load-command conflicts, export trie and symbol
   handling, CPU/file types, universal bounds and version normalization against
   malformed fixtures and a local real AGC PRX. Preserve IPA
   compatibility/integrity checks and never commit the PRX or downloaded
   archive.
-- **Next P0 — fully on-device native recompilation.** Start only after the
-  user confirms Dreaming Sarah is playable. The intended offline flow is:
+- **Next P0 — fully on-device native recompilation.** The user has now
+  confirmed interactive Dreaming Sarah gameplay in tested scenes. Begin the
+  intended offline flow in order:
   choose a local PS5 game, recompile x86-64 to native ARM64, link against
   RecompileX libraries, export an unsigned IPA, import/sign through
   LiveContainer, and play. No PC, remote compilation, game upload, JIT,
@@ -160,7 +144,7 @@ reset or discard unique commits or edits to recover repository access.
   execution remains user initiated.
 - **iOS libraries and Dreaming Sarah.** The fifth targeted AGC artifact is
   physically validated for first-frame rendering and Vulkan presentation.
-  The locale callback fix belongs in `libc.prx`; the manual
+  The earlier locale callback fix belongs in `libc.prx`; the manual
   `recompilex-libc-library` Codemagic workflow builds `libs_libc` and its
   declared dependencies, skips unrelated FFmpeg only in this guarded targeted
   mode, verifies recursive source/submodule provenance before compilation and
@@ -171,8 +155,11 @@ reset or discard unique commits or edits to recover repository access.
   Replacing libc does not rebuild `Game.dylib` or the full player. Existing
   AGC and libc replacement records are checked in sequence; a previous entry
   for a library is validated against the current IPA by its latest record.
-  The original unsigned IPA must remain untouched. Physical locale validation
-  remains pending a user-started targeted build and LiveContainer test.
+  The original unsigned IPA must remain untouched. The user later confirmed
+  interactive Dreaming Sarah gameplay, but did not identify the exact libc
+  artifact revision used in that session. Keep the earlier callback crash as a
+  historical diagnostic and do not claim artifact-specific physical
+  validation without that provenance.
 
   The fullscreen diagnostics touch `libSceVideoOut.prx` and
   `libSceAgcDriver.prx`; they are separate from the libc crash fix. A device
@@ -197,9 +184,10 @@ reset or discard unique commits or edits to recover repository access.
   The replacement policy now permits only those four names for libc and still
   rejects all other additions and removals. Regression tests cover them and
   retain the sequential AGC recovery flow. No artifact modification, build or
-  full game recompilation is needed. The user should rerun the existing WSL
-  libc replacement command. Physical locale callback validation and playable
-  gameplay remain the immediate goal. Holding the iPhone in landscape before
+  full game recompilation is needed. The user can rerun the existing WSL libc
+  replacement command if needed. Interactive gameplay is now physically
+  validated in tested scenes; exact locale artifact provenance, full playthrough
+  and save/load coverage remain open. Holding the iPhone in landscape before
   launch remains the validated fullscreen workaround.
 - **WSL local IPA replacement.** The user's WSL checkout is `$HOME/RecompileX`;
   the original unsigned IPA is `/mnt/c/Games/converted/PPSA02929.ipa`. Preserve

@@ -6,6 +6,36 @@ RecompileX is a fork of AnyPS5 that aims to run PS5 games natively on an iPhone.
 2. **A static recompiler** that turns the game's x86-64 code into ARM64 when it is converted, and small bridges where recompiled code calls a library, since the two follow different calling conventions (System V x86-64 and AAPCS64). How it works and where it stands: [RECOMPILER](RECOMPILER.md).
 3. **An iOS app** that holds the recompiled game and the libraries, with the game's data imported on the device.
 
+## Brand an existing unsigned IPA
+
+The RecompileX artwork can be applied to the known-good Dreaming Sarah IPA
+without compiling native code or changing game data. The tool updates only
+`Info.plist` and adds icon PNGs; it verifies the ZIP and checks every existing
+member hash before writing a separate IPA. Game code, runtime libraries, all
+414 PRXs, game resources and build manifests remain byte-for-byte unchanged.
+Signed or provisioned apps are rejected because changing their app metadata
+would invalidate the signature. The utility then calls the shared unsigned-IPA
+packager to produce the ZIP used for LiveContainer import.
+
+On WSL, keep the original IPA and choose a new output path:
+
+```bash
+cd "$HOME/RecompileX"
+INPUT=/mnt/c/Games/converted/PPSA02929-agc-vulkan-e7c4084fd565.ipa
+OUTPUT=/mnt/c/Games/converted/PPSA02929-agc-vulkan-recompilex.ipa
+test -f "$INPUT"
+test ! -e "$OUTPUT" && test ! -e "${OUTPUT%.ipa}.zip"
+python3 tools/ios/brand-unsigned-ipa.py --ipa "$INPUT" --output "$OUTPUT"
+```
+
+The matching LiveContainer ZIP is written to
+`/mnt/c/Games/converted/PPSA02929-agc-vulkan-recompilex.zip`. If the latest
+physically tested IPA has a different filename, set `INPUT` to that file and
+keep `OUTPUT` separate. The branding metadata uses Apple's standard
+`CFBundleIcons` and `CFBundleIconFiles` entries; LiveContainer's current
+packaging path rewrites the first 60-point icon entry and the iPad 76-point
+entry, both of which are present in the generated icon set.
+
 ## Stage 1: the libraries
 
 ### Building

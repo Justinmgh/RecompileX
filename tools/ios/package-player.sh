@@ -11,6 +11,15 @@ app="$build/core/recompiler/RxPlayer.app"
 [ -x "$app/RxPlayer" ] || { echo "missing $app/RxPlayer" >&2; exit 1; }
 [ -f "$build/core/recompiler/librx_runtime.dylib" ] || { echo "missing librx_runtime.dylib" >&2; exit 1; }
 [ -f "$moltenvk" ] || { echo "missing $moltenvk" >&2; exit 1; }
+display_name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Info.plist")
+bundle_executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
+[ "$display_name" = "RecompileX" ] || { echo "unexpected app display name in $app/Info.plist" >&2; exit 1; }
+[ "$bundle_executable" = "RxPlayer" ] || { echo "unexpected app executable in $app/Info.plist" >&2; exit 1; }
+icon_names=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconFiles' "$app/Info.plist")
+printf '%s\n' "$icon_names" | grep -Fq 'RecompileXIcon-60@3x' || { echo "missing RecompileX icon metadata in $app/Info.plist" >&2; exit 1; }
+for icon in "$script_dir/../../core/recompiler/player/AppIcons"/*.png; do
+    [ -f "$app/$(basename "$icon")" ] || { echo "missing app icon $(basename "$icon")" >&2; exit 1; }
+done
 prx_count=$(find "$build/core/libs/libs" -type f -name '*.prx' -print | wc -l | tr -d ' ')
 [ "$prx_count" -gt 0 ] || { echo "no iOS PRX libraries were built" >&2; exit 1; }
 
