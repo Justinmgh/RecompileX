@@ -1,5 +1,8 @@
 #include "prx/libSceAgcDriver/Execution/include/VulkanDevice.hpp"
+#include "prx/libSceAgcDriver/Execution/include/InstanceExtensionNegotiation.hpp"
 #include "VulkanTestDevice.hpp"
+#include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -25,6 +28,17 @@ void Require(const bool condition, const std::string& message) {
 
 int main() {
     try {
+        const std::array<std::string_view, 2> requiredExtensions{"VK_KHR_surface", "VK_EXT_metal_surface"};
+        const std::array<std::string_view, 2> optionalExtensions{"VK_EXT_swapchain_colorspace", "VK_KHR_portability_enumeration"};
+        const std::array<std::string_view, 4> availableWithPortability{"VK_KHR_surface", "VK_EXT_metal_surface", "VK_EXT_swapchain_colorspace", "VK_KHR_portability_enumeration"};
+        const auto withPortability = AgcDriver::VulkanInternal::PlanInstanceExtensions(requiredExtensions, optionalExtensions, availableWithPortability, "VK_KHR_portability_enumeration");
+        Require(withPortability.enabled.size() == 4 && withPortability.unavailableRequired.empty() && withPortability.unavailableOptional.empty() && withPortability.enumeratePortability, "available portability enumeration was not enabled with its instance flag request");
+        const std::array<std::string_view, 3> availableWithoutPortability{"VK_KHR_surface", "VK_EXT_metal_surface", "VK_EXT_swapchain_colorspace"};
+        const auto withoutPortability = AgcDriver::VulkanInternal::PlanInstanceExtensions(requiredExtensions, optionalExtensions, availableWithoutPortability, "VK_KHR_portability_enumeration");
+        Require(withoutPortability.enabled.size() == 3 && withoutPortability.unavailableRequired.empty() && withoutPortability.unavailableOptional.size() == 1 && withoutPortability.unavailableOptional[0] == "VK_KHR_portability_enumeration" && !withoutPortability.enumeratePortability, "unavailable portability enumeration was requested for instance creation");
+        const std::array<std::string_view, 1> incompleteAvailable{"VK_KHR_surface"};
+        const auto missingRequired = AgcDriver::VulkanInternal::PlanInstanceExtensions(requiredExtensions, optionalExtensions, incompleteAvailable, "VK_KHR_portability_enumeration");
+        Require(missingRequired.unavailableRequired.size() == 1 && missingRequired.unavailableRequired[0] == "VK_EXT_metal_surface", "an unavailable required window extension was not reported");
         const auto surfaceWarning = AgcDriver::SoftwareFallbackWarning(VK_PHYSICAL_DEVICE_TYPE_CPU, "llvmpipe", "Hardware GPU", AgcDriver::PresentationRejection::NoSurfaceQueue, false);
         Require(surfaceWarning.find("llvmpipe") != std::string::npos && surfaceWarning.find("Hardware GPU") != std::string::npos && surfaceWarning.find("cannot present to this window") != std::string::npos, "the software fallback warning omitted the selected device, rejected GPU or surface reason");
         const auto extensionWarning = AgcDriver::SoftwareFallbackWarning(VK_PHYSICAL_DEVICE_TYPE_CPU, "llvmpipe", "Hardware GPU", AgcDriver::PresentationRejection::MissingSwapchain, false);

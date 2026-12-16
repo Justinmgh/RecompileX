@@ -1,12 +1,12 @@
 # RecompileX development status
 
-**2026-12-15 · fourth targeted AGC artifact verified · additive-export replacement compatibility implemented · original IPA comparison and device validation pending**
+**2026-12-16 · fourth targeted AGC artifact installed and physically validated · Vulkan initialization is the current blocker**
 
 ## Current development objectives
 
-- Current P0 is playable native Dreaming Sarah gameplay through LiveContainer. The user-reported iOS 27.3 run reached AGC shader creation after successful guest arena setup, direct mapping, save-data search/mount/unmount and guest formatting.
+- Current P0 is playable native Dreaming Sarah gameplay through LiveContainer. On iOS 27.3, the fourth targeted artifact now relocates AGC memory successfully, then reaches shader registration and Vulkan device creation.
 
-- The latest physical run confirms the earlier fixed-address implementation reached `MapDriverMemory()` and then aborted on thread 13. The requested `0xee0000000` lies inside the guest arena's intentionally excluded system interval `[0x7ffffc000, 0x1000000000)`, and the allocator's `overlapHost` diagnostic combines host mappings with that interval. The fourth targeted Codemagic build now contains the runtime-relocated AGC driver. Its PRX and manifest hashes, iPhoneOS metadata, ABI exports and dependencies were independently verified. The replacement utility permits only the two added relocation-helper exports while rejecting removals and unknown additions. The original IPA is not mounted in this workspace, so actual IPA comparison/replacement and physical gameplay validation remain pending.
+- The user successfully repackaged the fourth artifact, installed it and tested it through LiveContainer. Device diagnostics report `mapping request=relocatable-guest`, selected address `0x7000400000`, size and alignment `0x200000`, and `overlapHost=0`. Previous guest memory, formatting and save-data fixes remain effective. The new crash is `EXC_CRASH/SIGABRT` on thread 12 in `AgcDriver::check` during `VulkanDevice` construction, called by `Driver::RegisterShader` / `sceAgcCreateShader`. The loader loads; MoltenVK 1.4.2 detects the Apple A20 Pro and Metal 4.0. With `window=0x0`, instance creation reports `VK_ERROR_EXTENSION_NOT_PRESENT` for `VK_KHR_portability_enumeration`. The current source adds supported-only instance extension negotiation and conditional portability flags, plus diagnostics for device extensions, queue candidates, core features and the feature chain. A regression covers portability enumeration present and absent. Local CMake/Ninja and Vulkan headers are unavailable here, so full AGC compilation/CTest and physical validation of this Vulkan correction remain pending.
 - Once the user confirms playability, shift P0 to the staged fully offline on-device native recompilation roadmap recorded below. Preserve the C++ reference backend, Linux conversion pipeline and separate RxPlayer.
 - Preserve LiveContainer compatibility and the shared IPA/ZIP artifact path. No game files or device logs enter GitHub or provider artifacts.
 - Keep RecompileX a native recompilation project. Preserve C++ as the reference backend, compare LLVM IR and direct ARM64 generation, and pursue fully offline on-device Mach-O generation, supported signing and loading, and LiveContainer compatibility. Investigate native execution thoroughly before drawing conclusions about platform limits.
@@ -39,16 +39,51 @@ checkpoints and cancellation on the physical iPhone before optimization.
 | Actions security | All 29 workflow files audited. Third-party action refs are pinned to full commit SHAs; checkout token persistence is disabled; both iOS manual build jobs are limited to `main`. Preserve these changes. Bitrise support has confirmed ephemeral single-job VMs, repository scoping, Xcode 26.6 and a shared cache without branch scoping; no integration is authorized. |
 | Selectable GitHub-hosted macOS runners | Both manual workflows retain macos-15, macos-26, macos-15-intel and macos-26-intel; macos-15 remains the default. Actual macOS/Xcode jobs remain unverified. |
 | P0 ARM64 guest va_list formatting crash | Explicit guest formatting and scanning paths read the PS5 SysV argument record. Mixed register/stack tests pass locally. Rebuild the iOS libraries and retest on device. |
-| Dreaming Sarah native gameplay P0 | The third targeted AGC artifact was installed and physically tested; the run confirmed save-data operations and entered `sceAgcCreateShader`, where the fixed-address conflict aborted. The fourth artifact contains the relocation fix and has a verified manifest. Its two additional NIDs are accepted narrowly by the local replacement tool; the original IPA comparison and LiveContainer retest remain pending. Preserve `Game.dylib` and all unrelated IPA members. Duplicate SDL Objective-C class warnings are tracked separately. |
+| Dreaming Sarah native gameplay P0 | The fourth targeted PRX was safely repackaged, installed and physically tested through LiveContainer. Its AGC allocation selects `0x7000400000` with `overlapHost=0`; the memory relocation fix is validated. Startup now fails during Vulkan instance creation because the constructor requests unavailable `VK_KHR_portability_enumeration`. The current correction keeps unsupported optional extensions disabled and enables the portability flag only when advertised. Full local C++ build and iOS validation remain pending. Preserve `Game.dylib` and all unrelated IPA members. Duplicate SDL Objective-C class warnings are tracked separately. |
 | Native iOS player / build path | Codemagic retains the full manual fallback and separate manual AGC PRX-only workflow. Pre-build provenance validation now checks clean source, recursive pinned submodules (including committed `update = none` exclusions), target and SDK before host tools/compilation. Post-build manifest generation repeats provenance and verifies Mach-O metadata/hashes. |
-| Codemagic native builds | User reports successful RxProbe ZIP download and standalone installation. Four targeted AGC runs were user-started. The third produced the physically tested fixed-address PRX; the fourth produced the runtime-relocated PRX and complete manifest, independently verified from the attached archive. No remote build was initiated in this session. |
+| Codemagic native builds | User reports successful RxProbe ZIP download and standalone installation. Four targeted AGC runs were user-started. The third produced the PRX that exposed the fixed-address conflict. The fourth produced a provenance-verified runtime-relocated PRX, was repackaged, installed and physically tested; relocation succeeded. No remote build was initiated in this session. |
 | RxProbe controls and LiveContainer (deprioritized) | User reports scene UI works through LiveContainer, bundled reference returns 42, and generated native dylib/hash diagnostics succeed. Generated dylib `dlopen` still fails with errno 1; unsigned IPA export is now the preferred next experiment. |
+
+### Vulkan instance initialization follow-up
+
+The failure occurs before physical-device and device creation. The Apple path
+unconditionally appended `VK_KHR_portability_enumeration` and set
+`VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR`; the reported instance
+provider does not advertise that extension. The constructor now enumerates
+instance extensions in headless and windowed modes, keeps SDL surface
+extensions required, and enables swapchain color-space and portability
+enumeration only when advertised. The portability flag follows the same
+availability decision. If Apple exposes no usable device without portability
+enumeration, startup now reports that prerequisite explicitly.
+
+The subsequent selection path requires Vulkan 1.1 and a graphics-plus-compute
+queue. Swapchain availability and surface support are checked only when a
+presentation window exists; the current iOS path is headless. Device-extension
+availability is logged and every extension selected for `vkCreateDevice` is
+preflighted before creation. The existing MoltenVK portability-subset query and
+feature chain remain intact. Required BDA, 8-bit storage, `shaderInt64`,
+independent blend, anisotropy, BC compression, and vertex/fragment storage and
+atomic support have not been weakened. Core feature availability and enablement,
+the selected extension feature summary, queue candidates, and pNext feature
+structure types are now logged. Optional graphics capabilities remain
+conditional on their extension and queried feature support; presentation
+requirements remain conditional on a real window.
+
+The correction is limited to `VulkanDevice.cpp`, an internal extension planner
+header and `DeviceSelection.cpp` regression coverage, all within the
+`libSceAgcDriver.prx` target. The test covers portability enumeration present,
+absent, and a missing required surface extension. GCC 14.2 compiled and ran a
+standalone check of those planner cases successfully. The normal
+`DeviceSelection` CTest entry and complete AGC build cannot run in this
+workspace: CMake, Ninja and the Vulkan-Headers submodule are unavailable. No
+remote build was initiated. A user-started targeted AGC build and LiveContainer
+test remain necessary to verify MoltenVK behavior on iOS.
 
 ## Environment configuration and limitations
 
 | Component | Verified configuration |
 | --- | --- |
-| Linux x86-64 | Debian 13 amd64; Git and Python 3.12 are available. CMake/Ninja/LLVM/Vulkan packages remain unavailable because elevated apt metadata refresh was denied by environment permissions. Python artifact/manifest tests run independently. |
+| Linux x86-64 | Debian 13 amd64; Git, Python 3.12 and GCC 14.2 are available. CMake, Ninja and Vulkan headers are absent in this workspace. The portability negotiation helper compiled with GCC 14.2 and its standalone present/absent/missing-required cases passed; full AGC build and CTest cannot run here. |
 | macOS workflow builds | This workspace is Linux and has no Xcode or Apple SDK. Workflow parsing and synthetic setup checks do not verify hosted macOS builds. The first Codemagic RxProbe build success is user-reported; no new remote build was started for the native-player update. |
 | Provider documentation and account | Codemagic YAML, Xcode 26.6 image, M2 machine and pricing facts were checked against current official docs. The user reports that the personal account is connected to RecompileX and Test_Madeira-PATCHED. Bitrise support confirmed single-job ephemeral VMs, destruction after each job, repository-scoped runners and Xcode 26.6; shared cache branch scoping is absent. It is promising but remains inactive. |
 | GitHub security settings | The user reports selecting approval for all external contributors, read-only default workflow permissions, and disabling Actions from creating or approving pull requests. The Actions settings endpoint is unavailable to the connected GitHub API, so these choices were not independently verified. GitHub API metadata shows `main` has no branch protection and no repository ruleset. |
@@ -869,9 +904,14 @@ installer was attempted with elevated tool access but exited with `sudo is
 required`; this container remains the unprivileged `agent` user with no sudo.
 The required-function overlap check could not query GitHub GraphQL because the
 proxy denied its connection (`socket: operation not permitted`). The fourth
-Codemagic targeted PRX is now available and verified. Physical LiveContainer
-retesting must confirm that the new allocation reaches shader creation,
-rendering and functional input.
+Codemagic targeted PRX was repackaged, installed and physically tested through
+LiveContainer. Device logs confirm relocatable guest memory at `0x7000400000`,
+2 MiB size/alignment and `overlapHost=0`. Startup progresses into shader
+registration and then fails while creating the Vulkan instance because
+`VK_KHR_portability_enumeration` is unavailable. The current source correction
+negotiates advertised extensions and conditionally sets the portability flag;
+shader compilation, rendering and functional input remain pending the next
+user-run validation.
 
 ### Targeted replacement ABI and ownership review
 
@@ -879,8 +919,10 @@ The third targeted AGC artifact was installed and physically tested. That
 completed run confirmed save-data discovery/mount/unmount and entry into
 `sceAgcCreateShader`, then exposed the fixed `0xee0000000` mapping failure on
 thread 13. The fourth artifact from `1665abf6010f38176fbd21bbae5ad5d65d267c79`
-contains the relocation implementation and has been independently verified;
-physical testing of this artifact remains pending.
+contains the relocation implementation and was independently verified,
+repackaged and physically tested; its mapped allocation now succeeds at
+`0x7000400000`. The current blocker is Vulkan instance creation, not AGC memory
+relocation.
 
 `shader_recompiler_agc_driver` is a CMake `STATIC` target. CMake links it
 `PRIVATE` into `libSceAgcDriver`, which is the target PRX. `GuestContext` is
@@ -1132,9 +1174,11 @@ points pass. The actual fourth PRX also passed export-trie, stripped-binary,
 manifest-hash and Mach-O metadata checks. Direct comparison with the third
 artifact confirms 7,287 unchanged exports, the two known additions, 21
 unchanged dependencies and identical platform/SDK/install-name metadata. The
-original Dreaming Sarah IPA is not mounted in this workspace, so its actual
-export comparison and replacement remain pending in WSL. The fourth artifact
-was user-built through Codemagic; no remote build was started in this session.
+original Dreaming Sarah IPA is not mounted in this workspace. The user reports
+that it was successfully repackaged with the fourth PRX, installed and
+physically tested; the device diagnostics validate the AGC relocation. The
+fourth artifact was user-built through Codemagic; no remote build was started
+in this session.
 The targeted workflow, manifest tools and IPA replacement utilities were
 fast-forward published as `1fa8ab6f115490467d95480d54724271ef57e594`
 (`feat(ios): add targeted AGC rebuild workflow [skip ci]`). GitHub reported no
@@ -1448,15 +1492,14 @@ still exits 1 with the same ten findings against upstream.
    checks C, C++, Objective-C, Objective-C++ target triples plus UIKit before
    compilation. A macOS/Xcode run must still verify the real SDK and compile
    commands end to end.
-2. The fourth relocation PRX and complete manifest are available and validated.
-   The original IPA is outside this workspace. Run the documented WSL export
-   comparison and PRX-only replacement using the fourth artifact's own hash
-   and manifest; this keeps the original IPA unchanged.
-3. The latest physical-device run tested the previous fixed-address artifact
-   and aborted before shader creation completed. Install the repackaged fourth
-   artifact and verify mapping, shader creation, rendering and functional input
-   through LiveContainer. Only user-confirmed playable gameplay completes this
-   P0.
+2. The fourth relocation PRX and complete manifest were validated and used to
+   replace the AGC library in the existing IPA; the original IPA was preserved.
+   Its physical test confirms relocatable mapping with `overlapHost=0`, then
+   reports unavailable Vulkan portability enumeration at instance creation.
+3. Validate the Vulkan extension-negotiation correction locally, then include
+   it in a user-initiated targeted AGC build. Test shader creation, rendering
+   and functional input through LiveContainer. Only user-confirmed playable
+   gameplay completes this P0.
 4. Investigate duplicate SDL Objective-C class warnings separately, including
    class ownership/linkage and possible effects; they were not implicated by
    the prior MapDriverMemory exception.
@@ -1472,12 +1515,12 @@ still exits 1 with the same ten findings against upstream.
    builds. The runner dropdown still defaults to macos-15; user-started
    workflow_dispatch runs are required for end-to-end verification.
 9. The user confirmed the RxProbe ZIP worked on iPhone. Four targeted AGC
-    builds were user-started; the third was physically tested and exposed the
-    fixed-address conflict, and the fourth successfully built the relocation
-    implementation with a complete manifest. The fourth artifact's IPA
-    replacement and physical test remain pending. The full Codemagic iOS
-    libraries/player workflow has not been tested from this workspace. No
-    build was dispatched here.
+    builds were user-started; the third exposed the fixed-address conflict.
+    The fourth successfully built the relocation implementation with a
+    complete manifest, was repackaged and physically confirmed relocatable
+    mapping. The current Vulkan correction needs a targeted build and physical
+    validation. The full Codemagic iOS libraries/player workflow has not been
+    tested from this workspace. No build was dispatched here.
 10. Bitrise support confirmed single-job ephemeral VMs, full VM destruction,
     repository-scoped runners, Xcode 26.6 and a shared cache without GitHub
     branch scoping. It is promising but inactive; do not implement or activate

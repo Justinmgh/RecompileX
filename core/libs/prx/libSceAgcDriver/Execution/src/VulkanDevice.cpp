@@ -21,6 +21,7 @@
 #include "prx/libSceAgcDriver/Graphics/include/PipelineLibrary.hpp"
 #include "prx/libSceAgcDriver/Graphics/include/DeferredDestruction.hpp"
 #include "prx/libSceAgcDriver/Execution/include/VulkanDevice.hpp"
+#include "prx/libSceAgcDriver/Execution/include/InstanceExtensionNegotiation.hpp"
 #include "prx/libSceAgcDriver/Graphics/include/MemoryAccounting.hpp"
 #include "prx/libSceAgcDriver/Execution/include/Float16ConversionProbe.hpp"
 #include "prx/libSceAgcDriver/Execution/include/Float16NanProbe.hpp"
@@ -1681,31 +1682,47 @@ VulkanDevice::VulkanDevice(const PresentationWindow* window, bool compileOnly) :
     application.apiVersion = VK_API_VERSION_1_1;
     VkInstanceCreateInfo create{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
     create.pApplicationInfo = &application;
-    std::vector<const char*> instanceExtensions;
+    std::vector<std::string_view> requiredInstanceExtensions;
+    std::vector<std::string_view> optionalInstanceExtensions;
     if (window != nullptr) {
         APS5_LOG_OUT("Presentation window context=%p extent=%ux%u extensions=%zu", window->context, window->width, window->height, window->extensions.size());
         require(window->context && window->createSurface && window->getDrawableSize && window->width && window->height, "invalid window descriptor");
-        instanceExtensions.assign(window->extensions.begin(), window->extensions.end());
-        std::uint32_t availableCount = 0;
-        const auto enumerateExtensions = state->InstanceFunction<PFN_vkEnumerateInstanceExtensionProperties>("vkEnumerateInstanceExtensionProperties");
-        check(enumerateExtensions(nullptr, &availableCount, nullptr), "vkEnumerateInstanceExtensionProperties");
-        std::vector<VkExtensionProperties> available(availableCount);
-        check(enumerateExtensions(nullptr, &availableCount, available.data()), "vkEnumerateInstanceExtensionProperties");
-        for (const auto* name : instanceExtensions) {
+        for (const auto* name : window->extensions) {
             require(name != nullptr, "null instance extension");
-            if (std::none_of(available.begin(), available.end(), [&](const auto& item) { return std::strcmp(item.extensionName, name) == 0; })) {
-                throw std::runtime_error(std::string("Vulkan presentation: required instance extension missing: ") + name);
-            }
+            requiredInstanceExtensions.emplace_back(name);
         }
-        if (std::any_of(available.begin(), available.end(), [](const auto& item) { return std::strcmp(item.extensionName, VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME) == 0; })) {
-            instanceExtensions.push_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
-            state->swapchainColorSpaces = true;
-        }
+        optionalInstanceExtensions.emplace_back(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
     }
 #ifdef __APPLE__
-    instanceExtensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
-    create.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+    optionalInstanceExtensions.emplace_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
 #endif
+    std::uint32_t availableInstanceExtensionCount = 0;
+    const auto enumerateInstanceExtensions = state->InstanceFunction<PFN_vkEnumerateInstanceExtensionProperties>("vkEnumerateInstanceExtensionProperties");
+    check(enumerateInstanceExtensions(nullptr, &availableInstanceExtensionCount, nullptr), "vkEnumerateInstanceExtensionProperties");
+    std::vector<VkExtensionProperties> availableInstanceExtensions(availableInstanceExtensionCount);
+    check(enumerateInstanceExtensions(nullptr, &availableInstanceExtensionCount, availableInstanceExtensions.data()), "vkEnumerateInstanceExtensionProperties");
+    std::vector<std::string_view> availableInstanceExtensionNames;
+    availableInstanceExtensionNames.reserve(availableInstanceExtensions.size());
+    for (const auto& extension : availableInstanceExtensions) availableInstanceExtensionNames.emplace_back(extension.extensionName);
+    const auto instanceExtensionPlan = AgcDriver::VulkanInternal::PlanInstanceExtensions(requiredInstanceExtensions, optionalInstanceExtensions, availableInstanceExtensionNames, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
+    const auto logInstanceExtensions = [](const char* category, const std::vector<std::string_view>& names) {
+        APS5_LOG_OUT("Vulkan instance extensions %s count=%zu", category, names.size());
+        for (const auto name : names) APS5_LOG_OUT("Vulkan instance extension %s=%.*s", category, static_cast<int>(name.size()), name.data());
+    };
+    logInstanceExtensions("required", requiredInstanceExtensions);
+    logInstanceExtensions("optional", optionalInstanceExtensions);
+    logInstanceExtensions("available", availableInstanceExtensionNames);
+    logInstanceExtensions("enabled", instanceExtensionPlan.enabled);
+    logInstanceExtensions("unavailable-required", instanceExtensionPlan.unavailableRequired);
+    logInstanceExtensions("unavailable-optional", instanceExtensionPlan.unavailableOptional);
+    if (!instanceExtensionPlan.unavailableRequired.empty()) {
+        throw std::runtime_error("Vulkan presentation: required instance extension missing: " + std::string(instanceExtensionPlan.unavailableRequired.front()));
+    }
+    state->swapchainColorSpaces = std::find(instanceExtensionPlan.enabled.begin(), instanceExtensionPlan.enabled.end(), VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME) != instanceExtensionPlan.enabled.end();
+    if (instanceExtensionPlan.enumeratePortability) create.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+    std::vector<const char*> instanceExtensions;
+    instanceExtensions.reserve(instanceExtensionPlan.enabled.size());
+    for (const auto name : instanceExtensionPlan.enabled) instanceExtensions.push_back(name.data());
     create.enabledExtensionCount = static_cast<std::uint32_t>(instanceExtensions.size());
     create.ppEnabledExtensionNames = instanceExtensions.empty() ? nullptr : instanceExtensions.data();
     const VkResult instanceResult = state->InstanceFunction<PFN_vkCreateInstance>("vkCreateInstance")(&create, nullptr, &state->instance);
@@ -1794,13 +1811,19 @@ VulkanDevice::VulkanDevice(const PresentationWindow* window, bool compileOnly) :
         bool graphicsCompute = false;
         bool presentable = false;
         for (std::uint32_t i = 0; i < families; ++i) {
-            if (queues[i].queueCount != 0 && (queues[i].queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) == (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) {
+            const bool queueGraphicsCompute = queues[i].queueCount != 0 && (queues[i].queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT)) == (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT);
+            bool queuePresentSupported = window == nullptr;
+            if (queueGraphicsCompute && window != nullptr && swapchain) {
+                VkBool32 supported = VK_FALSE;
+                check(state->InstanceFunction<PFN_vkGetPhysicalDeviceSurfaceSupportKHR>("vkGetPhysicalDeviceSurfaceSupportKHR")(physical, i, state->surface, &supported), "vkGetPhysicalDeviceSurfaceSupportKHR");
+                queuePresentSupported = supported == VK_TRUE;
+            }
+            APS5_LOG_OUT("Vulkan queue candidate device=%s family=%u count=%u flags=0x%x graphicsCompute=%u swapchain=%u presentSupported=%u", properties.deviceName, i, queues[i].queueCount, queues[i].queueFlags, queueGraphicsCompute ? 1u : 0u, swapchain ? 1u : 0u, queuePresentSupported ? 1u : 0u);
+            if (queueGraphicsCompute) {
                 graphicsCompute = true;
                 if (window != nullptr) {
                     if (!swapchain) continue;
-                    VkBool32 supported = VK_FALSE;
-                    check(state->InstanceFunction<PFN_vkGetPhysicalDeviceSurfaceSupportKHR>("vkGetPhysicalDeviceSurfaceSupportKHR")(physical, i, state->surface, &supported), "vkGetPhysicalDeviceSurfaceSupportKHR");
-                    if (!supported) continue;
+                    if (!queuePresentSupported) continue;
                 }
                 presentable = true;
                 selected = physical;
@@ -1824,6 +1847,9 @@ VulkanDevice::VulkanDevice(const PresentationWindow* window, bool compileOnly) :
         throw std::runtime_error(std::string("Vulkan: no usable device whose name contains ANYPS5_GPU=\"") + requestedName + "\"; devices: " + candidateNames);
     }
     if (selected == VK_NULL_HANDLE) {
+#ifdef __APPLE__
+        if (!instanceExtensionPlan.enumeratePortability) throw VulkanUnavailable("Vulkan: no usable device; VK_KHR_portability_enumeration is unavailable and portability devices may not be enumerated");
+#endif
         throw VulkanUnavailable(window ? "Vulkan: no Vulkan 1.1 device with graphics, compute and swapchain presentation" : "Vulkan: no Vulkan 1.1 graphics and compute queue");
     }
     APS5_LOG_OUT("Physical device selected physical=%p queueFamily=%u", reinterpret_cast<void*>(selected), family);
@@ -1857,6 +1883,8 @@ VulkanDevice::VulkanDevice(const PresentationWindow* window, bool compileOnly) :
     check(enumerateDeviceExtensions(selected, nullptr, &extensionCount, nullptr), "vkEnumerateDeviceExtensionProperties");
     std::vector<VkExtensionProperties> availableExtensions(extensionCount);
     check(enumerateDeviceExtensions(selected, nullptr, &extensionCount, availableExtensions.data()), "vkEnumerateDeviceExtensionProperties");
+    APS5_LOG_OUT("Vulkan device extensions available count=%zu", availableExtensions.size());
+    for (const auto& extension : availableExtensions) APS5_LOG_OUT("Vulkan device extension available=%s", extension.extensionName);
     const auto hasExtension = [&](const char* name) { return std::any_of(availableExtensions.begin(), availableExtensions.end(), [&](const auto& item) { return std::strcmp(item.extensionName, name) == 0; }); };
     VkDriverId driverId{};
     if (hasExtension(VK_KHR_DRIVER_PROPERTIES_EXTENSION_NAME)) {
@@ -2871,6 +2899,94 @@ VulkanDevice::VulkanDevice(const PresentationWindow* window, bool compileOnly) :
             state->bindlessImages = true;
         }
     }
+    std::vector<const char*> enabledDeviceExtensions;
+    std::vector<std::string_view> requestedDeviceExtensionNames;
+    std::vector<std::string_view> unavailableDeviceExtensionNames;
+    for (const auto* name : deviceExtensions) {
+        const std::string_view extensionName(name);
+        if (std::find(requestedDeviceExtensionNames.begin(), requestedDeviceExtensionNames.end(), extensionName) != requestedDeviceExtensionNames.end()) continue;
+        requestedDeviceExtensionNames.push_back(extensionName);
+        if (hasExtension(name)) enabledDeviceExtensions.push_back(name);
+        else unavailableDeviceExtensionNames.push_back(extensionName);
+    }
+    APS5_LOG_OUT("Vulkan device extensions requested count=%zu", requestedDeviceExtensionNames.size());
+    for (const auto name : requestedDeviceExtensionNames) APS5_LOG_OUT("Vulkan device extension requested=%.*s", static_cast<int>(name.size()), name.data());
+    APS5_LOG_OUT("Vulkan device extensions enabled count=%zu", enabledDeviceExtensions.size());
+    for (const auto* name : enabledDeviceExtensions) APS5_LOG_OUT("Vulkan device extension enabled=%s", name);
+    APS5_LOG_OUT("Vulkan device extensions unavailable count=%zu", unavailableDeviceExtensionNames.size());
+    for (const auto name : unavailableDeviceExtensionNames) APS5_LOG_OUT("Vulkan device extension unavailable=%.*s", static_cast<int>(name.size()), name.data());
+    if (!unavailableDeviceExtensionNames.empty()) {
+        throw std::runtime_error("Vulkan device: requested extension is unavailable: " + std::string(unavailableDeviceExtensionNames.front()));
+    }
+    deviceInfo.enabledExtensionCount = static_cast<std::uint32_t>(enabledDeviceExtensions.size());
+    deviceInfo.ppEnabledExtensionNames = enabledDeviceExtensions.empty() ? nullptr : enabledDeviceExtensions.data();
+    struct CoreFeatureStatus {
+        std::string_view name;
+        VkBool32 available;
+        VkBool32 enabled;
+    };
+    const std::array coreFeatureStatuses{
+        CoreFeatureStatus{"robustBufferAccess", available.robustBufferAccess, enabled.robustBufferAccess},
+        CoreFeatureStatus{"fullDrawIndexUint32", available.fullDrawIndexUint32, enabled.fullDrawIndexUint32},
+        CoreFeatureStatus{"imageCubeArray", available.imageCubeArray, enabled.imageCubeArray},
+        CoreFeatureStatus{"independentBlend", available.independentBlend, enabled.independentBlend},
+        CoreFeatureStatus{"geometryShader", available.geometryShader, enabled.geometryShader},
+        CoreFeatureStatus{"tessellationShader", available.tessellationShader, enabled.tessellationShader},
+        CoreFeatureStatus{"sampleRateShading", available.sampleRateShading, enabled.sampleRateShading},
+        CoreFeatureStatus{"dualSrcBlend", available.dualSrcBlend, enabled.dualSrcBlend},
+        CoreFeatureStatus{"logicOp", available.logicOp, enabled.logicOp},
+        CoreFeatureStatus{"multiDrawIndirect", available.multiDrawIndirect, enabled.multiDrawIndirect},
+        CoreFeatureStatus{"drawIndirectFirstInstance", available.drawIndirectFirstInstance, enabled.drawIndirectFirstInstance},
+        CoreFeatureStatus{"depthClamp", available.depthClamp, enabled.depthClamp},
+        CoreFeatureStatus{"depthBiasClamp", available.depthBiasClamp, enabled.depthBiasClamp},
+        CoreFeatureStatus{"fillModeNonSolid", available.fillModeNonSolid, enabled.fillModeNonSolid},
+        CoreFeatureStatus{"depthBounds", available.depthBounds, enabled.depthBounds},
+        CoreFeatureStatus{"wideLines", available.wideLines, enabled.wideLines},
+        CoreFeatureStatus{"largePoints", available.largePoints, enabled.largePoints},
+        CoreFeatureStatus{"alphaToOne", available.alphaToOne, enabled.alphaToOne},
+        CoreFeatureStatus{"multiViewport", available.multiViewport, enabled.multiViewport},
+        CoreFeatureStatus{"samplerAnisotropy", available.samplerAnisotropy, enabled.samplerAnisotropy},
+        CoreFeatureStatus{"textureCompressionETC2", available.textureCompressionETC2, enabled.textureCompressionETC2},
+        CoreFeatureStatus{"textureCompressionASTC_LDR", available.textureCompressionASTC_LDR, enabled.textureCompressionASTC_LDR},
+        CoreFeatureStatus{"textureCompressionBC", available.textureCompressionBC, enabled.textureCompressionBC},
+        CoreFeatureStatus{"occlusionQueryPrecise", available.occlusionQueryPrecise, enabled.occlusionQueryPrecise},
+        CoreFeatureStatus{"pipelineStatisticsQuery", available.pipelineStatisticsQuery, enabled.pipelineStatisticsQuery},
+        CoreFeatureStatus{"vertexPipelineStoresAndAtomics", available.vertexPipelineStoresAndAtomics, enabled.vertexPipelineStoresAndAtomics},
+        CoreFeatureStatus{"fragmentStoresAndAtomics", available.fragmentStoresAndAtomics, enabled.fragmentStoresAndAtomics},
+        CoreFeatureStatus{"shaderTessellationAndGeometryPointSize", available.shaderTessellationAndGeometryPointSize, enabled.shaderTessellationAndGeometryPointSize},
+        CoreFeatureStatus{"shaderImageGatherExtended", available.shaderImageGatherExtended, enabled.shaderImageGatherExtended},
+        CoreFeatureStatus{"shaderStorageImageExtendedFormats", available.shaderStorageImageExtendedFormats, enabled.shaderStorageImageExtendedFormats},
+        CoreFeatureStatus{"shaderStorageImageMultisample", available.shaderStorageImageMultisample, enabled.shaderStorageImageMultisample},
+        CoreFeatureStatus{"shaderStorageImageReadWithoutFormat", available.shaderStorageImageReadWithoutFormat, enabled.shaderStorageImageReadWithoutFormat},
+        CoreFeatureStatus{"shaderStorageImageWriteWithoutFormat", available.shaderStorageImageWriteWithoutFormat, enabled.shaderStorageImageWriteWithoutFormat},
+        CoreFeatureStatus{"shaderUniformBufferArrayDynamicIndexing", available.shaderUniformBufferArrayDynamicIndexing, enabled.shaderUniformBufferArrayDynamicIndexing},
+        CoreFeatureStatus{"shaderSampledImageArrayDynamicIndexing", available.shaderSampledImageArrayDynamicIndexing, enabled.shaderSampledImageArrayDynamicIndexing},
+        CoreFeatureStatus{"shaderStorageBufferArrayDynamicIndexing", available.shaderStorageBufferArrayDynamicIndexing, enabled.shaderStorageBufferArrayDynamicIndexing},
+        CoreFeatureStatus{"shaderStorageImageArrayDynamicIndexing", available.shaderStorageImageArrayDynamicIndexing, enabled.shaderStorageImageArrayDynamicIndexing},
+        CoreFeatureStatus{"shaderClipDistance", available.shaderClipDistance, enabled.shaderClipDistance},
+        CoreFeatureStatus{"shaderCullDistance", available.shaderCullDistance, enabled.shaderCullDistance},
+        CoreFeatureStatus{"shaderFloat64", available.shaderFloat64, enabled.shaderFloat64},
+        CoreFeatureStatus{"shaderInt64", available.shaderInt64, enabled.shaderInt64},
+        CoreFeatureStatus{"shaderInt16", available.shaderInt16, enabled.shaderInt16},
+        CoreFeatureStatus{"shaderResourceResidency", available.shaderResourceResidency, enabled.shaderResourceResidency},
+        CoreFeatureStatus{"shaderResourceMinLod", available.shaderResourceMinLod, enabled.shaderResourceMinLod},
+        CoreFeatureStatus{"sparseBinding", available.sparseBinding, enabled.sparseBinding},
+        CoreFeatureStatus{"sparseResidencyBuffer", available.sparseResidencyBuffer, enabled.sparseResidencyBuffer},
+        CoreFeatureStatus{"sparseResidencyImage2D", available.sparseResidencyImage2D, enabled.sparseResidencyImage2D},
+        CoreFeatureStatus{"sparseResidencyImage3D", available.sparseResidencyImage3D, enabled.sparseResidencyImage3D},
+        CoreFeatureStatus{"sparseResidency2Samples", available.sparseResidency2Samples, enabled.sparseResidency2Samples},
+        CoreFeatureStatus{"sparseResidency4Samples", available.sparseResidency4Samples, enabled.sparseResidency4Samples},
+        CoreFeatureStatus{"sparseResidency8Samples", available.sparseResidency8Samples, enabled.sparseResidency8Samples},
+        CoreFeatureStatus{"sparseResidency16Samples", available.sparseResidency16Samples, enabled.sparseResidency16Samples},
+        CoreFeatureStatus{"sparseResidencyAliased", available.sparseResidencyAliased, enabled.sparseResidencyAliased},
+        CoreFeatureStatus{"variableMultisampleRate", available.variableMultisampleRate, enabled.variableMultisampleRate},
+        CoreFeatureStatus{"inheritedQueries", available.inheritedQueries, enabled.inheritedQueries}
+    };
+    for (const auto& feature : coreFeatureStatuses) {
+        APS5_LOG_OUT("Vulkan core feature name=%.*s available=%u enabled=%u unavailable=%u", static_cast<int>(feature.name.size()), feature.name.data(), feature.available ? 1u : 0u, feature.enabled ? 1u : 0u, feature.available ? 0u : 1u);
+    }
+    APS5_LOG_OUT("Vulkan selected feature support meshShader=%u fragmentShaderBarycentric=%u shaderTerminateInvocation=%u fragmentShaderPixelInterlock=%u shaderClock=%u demoteToHelperInvocation=%u descriptorIndexing=%u runtimeDescriptorArray=%u portabilitySubset=%u", state->meshShader ? 1u : 0u, state->fragmentShaderBarycentric ? 1u : 0u, state->shaderTerminateInvocation ? 1u : 0u, state->fragmentShaderPixelInterlock ? 1u : 0u, state->shaderClock ? 1u : 0u, state->demoteToHelperInvocation ? 1u : 0u, state->descriptorIndexing ? 1u : 0u, state->runtimeDescriptorArray ? 1u : 0u, portabilitySubset ? 1u : 0u);
+    for (auto feature = reinterpret_cast<const VkBaseInStructure*>(&bdaFeatures); feature != nullptr; feature = feature->pNext) APS5_LOG_OUT("Vulkan feature chain requested sType=%u", static_cast<unsigned>(feature->sType));
     deviceInfo.pNext = &bdaFeatures;
     auto shaderProfile = std::make_unique<const ShaderDeviceProfile>(buildTarget(), deviceInfo, state->properties.limits);
     check(state->InstanceFunction<PFN_vkCreateDevice>("vkCreateDevice")(selected, &deviceInfo, nullptr, &state->device), "vkCreateDevice");

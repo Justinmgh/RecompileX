@@ -40,42 +40,37 @@ reset or discard unique commits or edits to recover repository access.
 
 ## Current tasks
 
-- **P0 native player and Dreaming Sarah proof of concept.** The iOS 27.3
-  LiveContainer run reaches savedata discovery, SAVEDATA00 mount/unmount and
-  `sceAgcCreateShader`; prior guest arena and variadic-argument fixes remain
-  effective. The latest report is `EXC_CRASH/SIGABRT` on thread 13 in
-  `MapDriverMemory()`. It requests `0xee0000000` for 2 MiB at 2 MiB alignment,
-  then the arena returns `0x7000400000`. `0xee0000000` lies inside the arena's
-  deliberately excluded interval `[0x7ffffc000, 0x1000000000)`. The logged
-  `overlapHost=1` combines host mappings with this reserved interval, so it
-  does not establish whether those exact pages also have an OS mapping.
-  Source inspection confirms that the prior Apple address was a host-side
-  relocation assumption: shader table-call constants already pass through
-  `RetargetPs5DriverMemory`, and the static-table API returns the driver's
-  mapped table pointer. The current source now allocates the 2 MiB AGC block
-  from the guest arena at 2 MiB alignment, initializes the FS table and
-  routines relative to that address, and rebases PS5 driver pointers in shader
-  instructions and copied user-data registers to the runtime allocation. The
-  prepared invocation owns copied user data, so guest register storage is not
-  modified and relocated spans remain valid. This preserves guest/host pointer
-  identity and avoids replacing any occupied mapping. The third targeted
-  artifact was installed and physically tested; its diagnostics exposed the
-  fixed-address conflict before shader creation completed. The fourth targeted
-  build from `1665abf6010f38176fbd21bbae5ad5d65d267c79` completed and its
-  archive, manifest and PRX hash were independently verified. Local replacement
-  tooling now accepts only its two additive relocation-helper NIDs while
-  requiring every baseline export to remain present. Physical validation of
-  this fourth artifact is pending. Regression assertions cover
-  the reserved base, alignment, full-range accessibility, runtime and boundary
-  translation, user-data pointer bounds and consistency, FS-table consistency,
-  and literal plus user-data-sourced shader table dispatch. Production changes
-  are confined to `libSceAgcDriver`; the targeted workflow can rebuild only
-  `libSceAgcDriver.prx`. Reuse the existing
-  `Game.dylib` and other compatible IPA members. Local CMake/Vulkan execution
-  and physical validation are pending. The fourth user-started Codemagic build
-  has completed; install its repackaged PRX through LiveContainer before
-  marking the fix complete. Preserve
-  input, audio, UIKit/SDL functionality and earlier memory fixes. Duplicate
+- **P0 native player and Dreaming Sarah proof of concept.** The fourth targeted
+  AGC artifact was repackaged, installed and physically tested through
+  LiveContainer on iOS 27.3. It confirms the general AGC relocation fix:
+  `MapDriverMemory()` requests relocatable guest memory, selects
+  `0x7000400000`, allocates 2 MiB at 2 MiB alignment and reports
+  `overlapHost=0`. Earlier guest-memory, formatting and save-data fixes remain
+  effective. Startup now reaches `Driver::RegisterShader` and Vulkan device
+  construction, then aborts on thread 12 during `vkCreateInstance` with
+  `VK_ERROR_EXTENSION_NOT_PRESENT` for
+  `VK_KHR_portability_enumeration`. The loader is present; MoltenVK 1.4.2
+  detects the Apple A20 Pro and Metal 4.0. The headless constructor reports
+  `window=0x0`. The previous source unconditionally requested portability
+  enumeration on Apple, including when the loader did not advertise the
+  extension. The correction now negotiates instance extensions from the
+  loader's advertised set: window surface extensions remain required,
+  swapchain color space and portability enumeration are optional, and the
+  portability instance flag is set only when its extension is enabled.
+  Required device extensions, feature support, graphics/compute queue
+  selection and presentation checks remain intact. Requested, available,
+  enabled and unavailable extensions and core feature support are logged;
+  regression coverage exercises portability present and absent plus missing
+  required surface extensions. Audit of subsequent headless device selection
+  and presentation requirements found no additional change needed before the
+  next device run. The correction is confined to `libSceAgcDriver` and its
+  tests, so the next user-initiated build can remain targeted to
+  `libSceAgcDriver.prx`; preserve
+  the existing `Game.dylib`, IPA members, additive-export replacement policy,
+  provenance checks and archive integrity checks. Do not initiate a remote
+  build. CMake, Ninja and Vulkan headers are absent from the current workspace;
+  run available local checks and record physical Vulkan validation as pending.
+  Preserve input, audio, UIKit/SDL functionality and prior fixes. Duplicate
   SDL Objective-C class warnings remain a separate investigation.
 - **Third targeted AGC artifact (complete; physical test recorded).** The
   third user-started Codemagic build
@@ -86,7 +81,7 @@ reset or discard unique commits or edits to recover repository access.
   was installed and physically tested; it confirmed the driver reached shader
   creation before the fixed-address conflict. Do not repeat historical
   artifact recovery or start a provider build here.
-- **Fourth targeted AGC artifact (built; replacement tooling updated).** The
+- **Fourth targeted AGC artifact (built, repackaged and physically validated).** The
   user-started Codemagic build at
   `1665abf6010f38176fbd21bbae5ad5d65d267c79` completed successfully. Its
   verified PRX has 7,289 exports and 21 dependencies. Against the third PRX,
@@ -96,9 +91,11 @@ reset or discard unique commits or edits to recover repository access.
   exports, and retains the same architecture, platform, deployment target,
   SDK, install name and dependency list. Replacement allows only these two
   additional NIDs and rejects any removed, renamed or other added export. The
-  original IPA is not mounted in this workspace; the WSL diagnostic below
-  compares its actual exports before replacement. Preserve the completed
-  artifact and do not initiate another provider build.
+  original IPA was safely repackaged and installed through LiveContainer. The
+  device confirmed runtime relocation at `0x7000400000`, 2 MiB size/alignment
+  and `overlapHost=0`. The AGC relocation issue is physically resolved. The
+  current Vulkan instance-creation failure is a separate pending issue.
+  Preserve this artifact and do not initiate another provider build.
 - **Linux Mach-O inspector hardening (complete).** Validate platform identifiers, load
   command conflicts, export trie and symbol handling, CPU/file types, universal
   bounds and version normalization against malformed fixtures and the local
