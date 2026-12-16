@@ -9,10 +9,10 @@
 - The fifth targeted AGC artifact's first rendered frame and Vulkan instance/device/surface/swapchain initialization remain physically validated. MoltenVK 1.4.2 detected the Apple A20 Pro and Metal 4.0; the loader reported `VK_KHR_portability_enumeration` unavailable, left it disabled and successfully presented graphics. Game textures, audio, menus and fonts loaded. The earlier libc `RetainLocale` abort and `/savedata0/-saveindex` miss remain documented as prior diagnostics; they are not the status of the newly reported gameplay session.
 - The first gameplay milestone advances the next P0 to fully offline on-device native recompilation. Continue preserving the C++ reference backend, Linux conversion pipeline and separate RxPlayer; do not add JIT, an interpreter backend or conventional emulation.
 - **Official branding physically validated.** The user confirms the official RecompileX icon and application display name are visible inside LiveContainer. The RecompileX artwork, 15 iOS icon derivatives, native RxPlayer bundle metadata and local unsigned-IPA branding utility remain integrated; the `RxPlayer` executable and bundle ID are preserved.
-- **Official project website prepared; Pages deployment awaits a corrected manual run.** The user-authorized first run (#5, commit `d89ac6542116ef8f122782f43007cd1524a67039`) was skipped entirely: both `pages` and `deploy` jobs had conclusion `skipped`. GitHub still reports this repository as a fork of AnyPS5, and the inherited `!github.event.repository.fork` condition caused the skip. The corrected workflow permits only an explicitly checked manual dispatch for `icbto09/RecompileX`, disables automatic Pages deployment and progress dispatch for this repository, and keeps the existing protections for unrelated forks. The integrated site layout still includes the converter, matching release assets, progress/history/badges and input mapper. No workflow was rerun or dispatched.
+- **Official RecompileX website live (user-confirmed).** The user physically confirmed the published GitHub Pages homepage loads with official branding and the first gameplay milestone. The integrated routes remain homepage, converter, progress, history, badges and input mapper. Independent lightweight HTTP checks for all five public routes were attempted from this Cloud task but outbound connections were denied by the managed network; those checks are unverified here. Do not redeploy or pursue caching/performance work absent a correctness issue.
 - Preserve LiveContainer compatibility and the shared IPA/ZIP artifact path. No game binaries, firmware, keys or private logs are included in the branding assets.
 - Preserve LiveContainer compatibility and the shared IPA/ZIP artifact path. No game files or device logs enter GitHub or provider artifacts.
-- Keep RecompileX a native recompilation project. Preserve C++ as the reference backend, compare LLVM IR and direct ARM64 generation, and pursue fully offline on-device Mach-O generation, supported signing and loading, and LiveContainer compatibility. Investigate native execution thoroughly before drawing conclusions about platform limits.
+- **P0 — full offline on-device Dreaming Sarah recompilation.** The acceptance run must begin with original local PS5 files and finish with newly translated native ARM64 code, a linked Game.dylib, branded unsigned IPA export, LiveContainer signing/import and interactive gameplay with graphics/audio/controller input, all offline and without a computer. Existing physical gameplay uses a desktop-produced Game.dylib and is explicitly an intermediate control. No clean-device acceptance run has occurred.
 - Keep GitHub as the source and management platform; preserve manual GitHub-hosted macOS runner choices and security improvements. Codemagic remains the active manual provider. Bitrise is a promising long-term option after support confirmed ephemeral single-job VMs, repository scope and Xcode 26.6; its shared cache has no GitHub branch scoping. Do not integrate or activate it without separate instructions. WarpBuild is discontinued for personal GitHub accounts.
 - Keep this document current for Codex and the Game Troubleshooting and Development ChatGPT project. Keep raw logs and investigation notes out of the repository.
 
@@ -109,16 +109,21 @@ workflow retains its previous trigger policy. The automatic layout marker has
 been removed. No fork relationship is changed. Existing action references
 remain full commit SHAs and permissions are unchanged.
 
-The matching upstream converter assets are currently available in release
+The source-revision failure was corrected by fetching the exact upstream
+packaging-definition commit into a temporary bare repository. The user later
+confirmed that the official homepage is published and renders correctly. This
+user observation closes the deployment milestone. A read-only request from
+this Cloud session to the homepage and four companion routes was denied by
+outbound network policy, so independent route status is not established here.
+
+The matching upstream converter assets were available in release
 `v0.1.6`: `web-v0.1.6.zip`, `prx-linux-v0.1.6.zip` and
 `prx-windows-v0.1.6.zip` have uploaded states and published SHA-256 digests.
 The existing downloader verifies those digests; the integration independently
 checks release revision, archive contents and hashes. GitHub repository
-metadata reports `has_pages: false`; the connector cannot read the restricted
-Pages settings endpoint. Before the next user-authorized run, verify that Pages
-is enabled with GitHub Actions as the deployment source. This correction was
-not dispatched or deployed. See [website operations](WEBSITE.md) for the exact
-manual steps.
+The connector could not inspect Pages settings during the earlier deployment
+investigation. The user has since confirmed publication. See [website
+operations](WEBSITE.md) for the verified scope and remaining route-check limit.
 
 The latest Pages failure occurred because the release metadata's source commit
 was absent from this fork's Git object database. `build_web.py` now fetches
@@ -140,10 +145,11 @@ published AnyPS5 `v0.1.6` release metadata confirms the three matching
 converter/library archives are available and have published SHA-256 digests.
 Earlier Chromium validation loaded the assembled `/RecompileX/` fixture at
 widths 320, 390, 768 and 1440, with local assets and no external requests or
-page errors. No Pages workflow has been rerun or dispatched. GitHub repository
-metadata says Pages is currently disabled, so enabling Pages with GitHub
-Actions as the source is the remaining setup step before the next manual run.
-No gameplay or foldable-display implementation is part of this integration.
+page errors. The user now confirms the published homepage is live. The current
+Cloud environment denied direct requests to the homepage and four companion
+routes, so no new independent HTTP route verification is claimed. No further
+deployment is needed for this milestone. No gameplay or foldable-display
+implementation is part of website work.
 
 ### Progress against the shared task list
 
@@ -152,20 +158,36 @@ The project publishes routine instructions in [Development tasks](DEVELOPMENT_TA
 ### Revised native recompilation roadmap
 
 The user's first interactive gameplay milestone is confirmed in tested scenes.
-The next P0 is fully offline on-device native recompilation: (A) on-device
-generation and unsigned IPA export of a random native ARM64 Mach-O challenge,
-then LiveContainer installation and execution; (B) local Game.dylib plus base
-IPA import, validation and unsigned player IPA packaging using a native ZIP
-library; (C) native in-process Mach-O linking, first evaluating LLVM LLD/LLVM
-APIs and comparing output with the existing Linux pipeline; (D) full native
-extraction, relinking, Zydis translation, ARM64 compilation, linking and
-packaging. Keep the existing C++ and Linux pipelines as the reference, use LLVM
-IR/direct ARM64 as possible native compiler paths, and exclude the compiler
-toolchain from game IPAs. Do not use JIT, emulation or a general interpreter.
-Measure footprint, peak memory, storage, duration, thermal/battery use,
-parallelism, incremental caching, checkpoints and cancellation on the physical
-iPhone before optimization. Continue tracking the unfolded-launch presentation
-issue and broader gameplay validation.
+The next P0 is full offline on-device recompilation, through these phases:
+(A) generated challenge Mach-O in an unsigned IPA, LiveContainer signing and
+execution; (B) safe local game/player IPA packaging; (C) in-process native
+compilation and Mach-O linking; (D) end-to-end conversion from original game
+files. No phase has passed its full physical acceptance test. RxProbe already
+generates a fresh random ARM64 Mach-O and validates its structure on-device,
+but deletes the image after direct `dlopen` fails. It does not export an IPA.
+The next implementation milestone is a native ZIP/template package path and
+Files export, followed by LiveContainer signing and execution. Keep C++ as the
+reference translator, compare LLVM IR/direct ARM64 only as evidence warrants,
+and exclude compiler components from exported game IPAs. No JIT, interpreter
+or emulation is permitted.
+
+| Pipeline element | Reusable today | iPhone conversion work still required |
+| --- | --- | --- |
+| Orchestration and inputs | `tools/ios/convert_game.py` defines the current sequence and validations. | Replace Python `subprocess` orchestration with an observable native app pipeline and security-scoped local file access. |
+| SELF/ELF handling and relinking | `tools/unwrap_self.py` and C++ `core/relinker` are the format/reference implementation. | Port unwrap and expose relinker as an in-process library; validate dependencies and bounded local extraction. |
+| x86-64 translation | C++ `core/recompiler` and Zydis decode/translate into C++; this remains the reference backend. | Integrate native APIs rather than invoking `rx` as a desktop executable; test identical translation results and ABI behavior. |
+| ARM64 compilation | Current pipeline calls `clang++-18` on generated C++ with custom Linux host headers and `--target=arm64-apple-ios18.0`. | Linux host headers are not an iOS sysroot. An iOS-compatible Clang frontend, libc++/SDK headers and runtime must be proven; desktop compiler subprocesses are not assumed available. |
+| Mach-O link and inspection | Current path uses `ld64.lld-18`, `llvm-nm`, `llvm-objdump` and `llvm-readelf`; portable Python Mach-O inspection exists. | Exercise LLD's in-process linker API on iOS first, preserve symbol/dependency checks, and compare linked outputs to Linux reference fixtures. |
+| Runtime and libraries | Native RxPlayer, generic runtime and validated PRX artifacts can be imported locally. | Local picker/import, provenance validation, bounded transactional package assembly and clean-output acceptance. |
+| IPA creation | Desktop uses Python `zipfile` plus external `zip`; branded IPA and integrity utilities are reusable as specifications. | Native safe ZIP read/write, traversal/size/duplicate protection, atomic export through iOS Files/share sheet, and LiveContainer signing validation. |
+
+Compiler licensing and redistribution must be reviewed before bundling LLVM or
+other toolchain code. iPhone memory, storage, thermal and battery budgets are
+unknown; collect measurements before selecting worker count or cache policy.
+The existing RxProbe workflow is the smallest manual iOS build target, but it
+does not contain the IPA export implementation yet and has not been triggered
+for this task. This Cloud Linux environment has no Xcode/iOS SDK and no CMake,
+so its native iOS target and host probe tests could not be built here.
 
 | Task | Progress |
 | --- | --- |
@@ -177,7 +199,7 @@ issue and broader gameplay validation.
 | Official RecompileX branding | The supplied README, logo, gameplay screenshots and icon master are integrated. The original AnyPS5 README and localized pages are archived under `docs/upstream`; native player and existing unsigned IPA workflows use RecompileX names/icons while preserving RxPlayer, app identifiers and binaries. A 1280x640 social preview is prepared. Remote repository description, topics and social-preview metadata remain pending because this session has no authenticated metadata-write tool. |
 | Native iOS player / build path | Codemagic retains the full manual fallback and separate manual AGC and libc PRX-only workflows. Pre-build provenance validation checks clean source, recursive pinned submodules (including committed `update = none` exclusions), target and SDK before compilation. Post-build manifest generation repeats provenance and verifies Mach-O metadata/hashes. |
 | Codemagic native builds | Five targeted AGC runs were user-started. The third exposed the fixed-address conflict; the fourth delivered a provenance-verified relocation PRX and was physically validated; the fifth reached a first rendered frame and loaded game resources. The user reports successful RxProbe ZIP download and standalone installation. No remote build was initiated in this session. |
-| RxProbe controls and LiveContainer (deprioritized) | User reports scene UI works through LiveContainer, bundled reference returns 42, and generated native dylib/hash diagnostics succeed. Generated dylib `dlopen` still fails with errno 1; unsigned IPA export is now the preferred next experiment. |
+| RxProbe and on-device export (current P0 Phase A) | User reports the scene UI, bundled reference and generated ARM64 Mach-O diagnostics work in LiveContainer. Direct generated-dylib `dlopen` fails with `code signature invalid` (errno 1). Stop treating direct loading as the acceptance path; implement unsigned IPA export and verify LiveContainer signing/execution. |
 
 ### Vulkan instance negotiation and physical validation
 
@@ -646,19 +668,19 @@ The separate checkout preserves the original worktree.
 
 ## Completed work and relevant commit references
 
-### RxProbe device controls and LiveContainer (deprioritized)
+### RxProbe device controls and LiveContainer
 
-The native player proof of concept now has priority. Preserve the following
-diagnostic implementation and evidence for a later user-authorized retest.
+The P0 offline recompilation effort now uses RxProbe as Phase A's generated
+native-code control. Preserve the existing diagnostics and evidence.
 The user now reports RxProbe launches in LiveContainer, the scene UI is visible,
 and the bundled native reference loads and returns 42. On-device generation
 creates a native ARM64 Mach-O; independent inspection confirms the expected
 random challenge and CodeDirectory page hashes. Direct `dlopen` still fails
 with `code signature invalid` (errno 1). Signing/trust enforcement is the
-leading explanation, but a format defect remains possible. The next targeted
-experiment is to export a generated library in an unsigned IPA and delegate
-signing to LiveContainer. Do not spend significant effort on runtime signing
-unless this route proves insufficient.
+leading explanation, but a format defect remains possible. RxProbe currently
+does not create or export an IPA containing the fresh generated challenge.
+Implement that path and delegate signing to LiveContainer; do not attempt to
+bypass platform signing enforcement.
 
 Implementation `a4d0fa7b01d2a431fd10490d7287c7a19d1fd599` adds a scene
 delegate and a window attached to the connecting UIWindowScene. The original

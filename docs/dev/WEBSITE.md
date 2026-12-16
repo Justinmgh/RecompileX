@@ -118,29 +118,18 @@ run from WSL. Passing synthetic assembly tests is not deployment validation.
 The live upstream converter also remains at
 https://boykopovar.github.io/AnyPS5/.
 
-## Manual deployment
+## Live site and independent checks
 
-Deployment remains pending. Before running it, verify the repository's Pages
-settings use **Build and deployment → GitHub Actions**. GitHub repository
-metadata currently reports `has_pages: false`; the read-only connector cannot
-access the restricted Pages settings endpoint, so that setting could not be
-confirmed here. Then authorize the manual deployment by:
+The user confirms the website is live with the RecompileX branding and first
+gameplay milestone. This is user-confirmed evidence. A read-only check of the
+homepage, converter, progress, history and input-mapper routes was attempted
+from the current Cloud task, but each outbound request was denied by the
+managed network. No independent HTTP response is claimed here. The live
+upstream converter remains at https://boykopovar.github.io/AnyPS5/.
 
-1. Opening **Actions → Pages → Run workflow**.
-2. Selecting `main` and checking **Include the RecompileX homepage and keep
-   the converter under /converter/**.
-3. Starting the workflow.
-
-The checkbox is required for every RecompileX Pages run. Automatic Pages
-updates remain disabled unless the user separately authorizes changing that
-policy. The action requires repository permission to run workflows. The
-previously configured `GH_TOKEN` is invalid, so use the GitHub web UI unless
-CLI authentication is repaired. The equivalent command, for an authenticated
-account with workflow-dispatch permission, is:
-
-```bash
-gh workflow run pages.yml --ref main -f deploy_recompilex_website=true
-```
-
-This correction was not dispatched. Existing release-integrity checks remain
-in force, and current matching release artifacts are available.
+RecompileX Pages deployment remains manual-only and requires the checkbox on
+each run. Do not dispatch or redeploy as part of routine development. If the
+user later requests a deployment, use **Actions → Pages → Run workflow**,
+select `main`, and check **Include the RecompileX homepage and keep the
+converter under /converter/**. The local preflight above validates assembly
+without upload or deployment; it does not replace the hosted Pages steps.

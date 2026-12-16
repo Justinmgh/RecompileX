@@ -86,24 +86,9 @@ reset or discard unique commits or edits to recover repository access.
   README. See the exact WSL command in `docs/dev/IOS.md`; neither the original
   IPA nor its game binaries are changed by the tool. The user has physically
   confirmed the official icon and RecompileX display name inside LiveContainer.
-- **Official project website deployment integration prepared; corrected manual deployment pending.**
-  `website/` is assembled at the Pages root with the matching upstream
-  WebAssembly converter under `/converter/`, preserving its libraries, WASM,
-  progress/history/badge routes and input mapper. The converter's progress
-  links are rewritten for its route; its application assets and release
-  manifests are hash-checked before assembly. GitHub Actions run #5 at commit
-  `d89ac6542116ef8f122782f43007cd1524a67039` was skipped in both jobs because
-  GitHub classifies RecompileX as an AnyPS5 fork and the inherited Pages
-  condition rejected forks. The Pages workflow now permits only an explicitly
-  checked manual dispatch for this exact repository; automatic Pages and
-  `pages-progress` deployment are disabled for RecompileX. Other forks remain
-  blocked, and the upstream non-fork workflow retains its existing policy.
-  No fork setting is changed. The current upstream `v0.1.6` converter and both
-  PRX archives are published with integrity digests. GitHub metadata reports
-  Pages disabled (`has_pages: false`); verify Pages uses GitHub Actions before
-  the next user-authorized run. No workflow was dispatched. See
-  `docs/dev/WEBSITE.md` for exact manual instructions.
-- **Pages upstream release revision recovery implemented; real artifact preflight pending.** The release commit may not exist in the RecompileX fork. `build_web.py` retrieves the exact commit from trusted AnyPS5 into a temporary bare repository, validates its SHA and uses AST parsing only. Tests exercise missing commits, malformed revisions, failed fetch, mismatch and cleanup. Use `bash tools/preflight_pages.sh` in WSL for full non-deploying assembly. Cloud GitHub access is blocked by proxy port 8080; no real release archive preflight or deployment is claimed.
+- **Official RecompileX website milestone complete.** The user confirms the live homepage renders official branding and the first gameplay milestone. Keep the existing converter, release assets, progress/history and input-mapper routes. Do not redeploy or pursue history caching/progress optimization absent a correctness issue. Cloud read-only checks of the five public routes were denied by outbound network policy; they are not independently confirmed in this session. See `docs/dev/WEBSITE.md`.
+- **P0 fully offline on-device Dreaming Sarah recompilation.** Complete phases A–D from the latest user prompt. Begin at unsigned IPA challenge export and LiveContainer signing using the existing RxProbe, without treating its standalone generated dylib or any game artifact as completion. The Linux workspace has no Xcode/iOS SDK and currently lacks CMake; do not initiate a remote build. Preserve native ARM64 ahead-of-time code, C++ translation and the desktop pipeline. Never add JIT/interpreter/emulation or use precompiled Dreaming Sarah code for final acceptance. Record each device measurement and retain gameplay/presentation issues only where they block acceptance.
+- **Pages upstream release revision recovery implemented; independent real-asset preflight pending.** The user confirms the website is live. The release commit may be absent from the fork; `build_web.py` fetches the exact trusted AnyPS5 commit into a temporary bare repository, verifies its SHA and AST-parses only. Tests cover malformed revisions, fetch failure, mismatch and cleanup. Use `bash tools/preflight_pages.sh` in WSL for full local assembly. Cloud release/route requests were denied by proxy/network policy; no independent archive or route check is claimed.
 - **Third targeted AGC artifact (complete; physical test recorded).** The
   third user-started Codemagic build
   compiled, linked and NID-patched one library with zero failed steps. Its
@@ -144,17 +129,16 @@ reset or discard unique commits or edits to recover repository access.
   LiveContainer, and play. No PC, remote compilation, game upload, JIT,
   interpreter backend or conventional emulation. RxProbe phases A–D and the
   compiler/player architecture below define the staged implementation.
-- **RxProbe and signing evidence (deprioritized, preserve).** Physical testing
+- **RxProbe and signing evidence (Phase A P0, continue).** Physical testing
   through LiveContainer confirms the scene-based UI works, the bundled native
   reference loads and returns 42, and on-device generation produces a native
   ARM64 Mach-O whose expected random challenge and ad hoc CodeDirectory hashes
   independently verify. Direct `dlopen` of that generated dylib fails with
   `code signature invalid`, errno 1. Platform trust/signing enforcement is the
   leading explanation, but Mach-O/signature defects are not fully excluded.
-  Prioritize unsigned IPA export and LiveContainer signing; do not spend
-  significant effort on runtime signing unless the IPA route fails. Preserve
-  all existing RxProbe diagnostics. The two-instruction interpreter remains
-  only an instruction-data diagnostic.
+  Implement fresh challenge IPA export and LiveContainer signing before
+  considering direct loading again. Preserve all existing RxProbe diagnostics.
+  The two-instruction interpreter remains only an instruction-data diagnostic.
 - **Codemagic native builds.** Keep the manual M2 workflows on trusted
   GitHub main. Preserve the original unsigned IPA and verified ZIP across
   providers. The ZIP resolves the reported Safari installation prompt. The

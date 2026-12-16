@@ -6,6 +6,42 @@ RecompileX is a fork of AnyPS5 that aims to run PS5 games natively on an iPhone.
 2. **A static recompiler** that turns the game's x86-64 code into ARM64 when it is converted, and small bridges where recompiled code calls a library, since the two follow different calling conventions (System V x86-64 and AAPCS64). How it works and where it stands: [RECOMPILER](RECOMPILER.md).
 3. **An iOS app** that holds the recompiled game and the libraries, with the game's data imported on the device.
 
+## P0: fully offline on-device game conversion
+
+The current Dreaming Sarah gameplay milestone used a desktop-generated
+`Game.dylib`; it is not the on-device conversion acceptance test. The required
+test starts with original game files selected locally on iPhone and completes
+native x86-64 translation, ARM64 compilation, Mach-O linking, branded unsigned
+IPA export and LiveContainer signing/import with networking disabled.
+
+`tools/ios/convert_game.py` is the reference orchestration, not an iOS runtime
+implementation. It launches SELF unwrapping, CMake-built C++ `relinker`, `rx`
+and `rx_image`, `clang++-18` for generated C++, `clang-18` for assembly,
+`llvm-readelf`, `llvm-nm`, `llvm-objdump`, `ld64.lld-18`, and external `zip`.
+The relinker, recompiler/translator, Zydis decoder, runtime and Mach-O
+validation logic are reusable native source. The current driver and packaging
+steps are desktop-only because they require Python, subprocess executables,
+Linux host C++ headers and ZIP extraction/creation. The Linux host headers are
+not a substitute for iOS SDK/libc++ headers.
+
+The planned port keeps the C++ translator as the reference, exposes relinking
+and translation through in-process APIs, uses an iOS-compatible Clang
+frontend and SDK headers, evaluates LLD's in-process Mach-O linker API, and
+replaces Python/CLI ZIP handling with bounded, path-safe native archive APIs.
+Generic player/runtime/PRX assets may be imported locally and checked against
+their manifests; no Dreaming Sarah code or conversion output may be prebuilt
+for final acceptance. LLVM/Clang redistribution terms and iOS toolchain size
+must be reviewed before packaging compiler components. The compiler stays out
+of exported game IPAs. No JIT, interpreter, emulator, remote compile or
+conversion-time network dependency is allowed.
+
+Phase A's RxProbe already generates a random challenge in ARM64 Mach-O code
+on-device and records structural/hash diagnostics. It currently tests direct
+`dlopen`, which the user reports iOS rejects, and removes the generated image;
+it does not yet package/export the challenge IPA. The smallest existing manual
+iOS build target is `.github/workflows/rx-probe.yml`, but it has not been run
+for this phase and must not be dispatched without separate authorization.
+
 ## Brand an existing unsigned IPA
 
 The RecompileX artwork can be applied to the known-good Dreaming Sarah IPA
