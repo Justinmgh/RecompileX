@@ -9,7 +9,7 @@ import subprocess
 import sys
 import zipfile
 from macho_inspect import MachOError, inspect
-from ipa_compatibility import AGC_ADDITIVE_EXPORTS, verify_agc_export_recovery, external_baseline_matches
+from ipa_compatibility import AGC_ADDITIVE_EXPORTS, LIBC_ADDITIVE_EXPORTS, verify_agc_export_recovery, external_baseline_matches
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--ipa", type=pathlib.Path, required=True)
@@ -219,8 +219,8 @@ if removed_exports:
 if args.library == "libSceAgcDriver" and not added_exports.issubset(AGC_ADDITIVE_EXPORTS):
     unexpected_exports = ", ".join(sorted(added_exports - AGC_ADDITIVE_EXPORTS))
     sys.exit(f"replacement adds unapproved {args.library} exports; refusing incompatible IPA replacement: {unexpected_exports}")
-if args.library == "libc" and added_exports:
-    unexpected_exports = ", ".join(sorted(added_exports))
+if args.library == "libc" and not added_exports.issubset(LIBC_ADDITIVE_EXPORTS):
+    unexpected_exports = ", ".join(sorted(added_exports - LIBC_ADDITIVE_EXPORTS))
     sys.exit(f"replacement adds {args.library} exports; refusing incompatible IPA replacement: {unexpected_exports}")
 for manifest_entry, observed, label in ((base_entry, metadata[0], "baseline"), (target_entry, metadata[1], "target")):
     for field in ("architecture", "platform", "minimum_os", "sdk_version", "install_name", "dependencies"):

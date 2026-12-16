@@ -187,15 +187,20 @@ reset or discard unique commits or edits to recover repository access.
   its verified latest replacement provenance, and exactly the two authorized
   added exports. It writes a recovery record and complete 7,289-export list to
   the generated baseline; libc replacement carries that corrected metadata
-  forward. Missing, unknown or duplicate exports, hash/provenance changes and
-  unrelated manifest changes remain rejected. Regression tests execute the
-  baseline and sequential libc replacement end to end, including rejection
-  cases. No native rebuild is needed. The user's WSL run remains pending because
-  `/mnt/c/Games` is not mounted in this workspace. Use the commands in
-  `DEVELOPMENT_STATUS.md`, preserve the IPA and both artifacts, and write a
-  separate output IPA. Holding the iPhone in landscape before launch remains
-  the validated fullscreen workaround. Defer graphics builds until the libc
-  correction is physically tested.
+  forward. The user successfully ran this recovery against the actual fifth
+  AGC IPA, verified the full 7,289-entry export list and all 414 bundled PRX
+  binaries, and passed artifact ZIP integrity and extracted libc binary
+  hash/size checks. The remaining local replacement failure is limited to
+  four additive libc exports from the locale callback correction. They are
+  traced to internal guest bridge templates and aggregate classification data;
+  no existing exports were removed or changed.
+  The replacement policy now permits only those four names for libc and still
+  rejects all other additions and removals. Regression tests cover them and
+  retain the sequential AGC recovery flow. No artifact modification, build or
+  full game recompilation is needed. The user should rerun the existing WSL
+  libc replacement command. Physical locale callback validation and playable
+  gameplay remain the immediate goal. Holding the iPhone in landscape before
+  launch remains the validated fullscreen workaround.
 - **WSL local IPA replacement.** The user's WSL checkout is `$HOME/RecompileX`;
   the original unsigned IPA is `/mnt/c/Games/converted/PPSA02929.ipa`. Preserve
   that IPA and write the replacement to a separate filename. Its supplied

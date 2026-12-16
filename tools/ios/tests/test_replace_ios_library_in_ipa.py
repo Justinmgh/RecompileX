@@ -16,6 +16,7 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     sys.path.insert(0, str(root / "tools/ios"))
     from test_macho_inspect import fixture
     from macho_inspect import inspect
+    from ipa_compatibility import LIBC_ADDITIVE_EXPORTS
     baseline_prx = fixture(install="@rpath/libSceAgcDriver.prx", symbol="_sceAgcCreateShader")
     relocation_exports = ("_9M1E1rWbprA", "_B5UaduP2azc")
     target_exports = ("_sceAgcCreateShader", *relocation_exports)
@@ -218,7 +219,8 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     libc_git("commit", "-qm", "targeted guest locale bridge")
     libc_target_commit = libc_git("rev-parse", "HEAD")
     libc_baseline_prx = fixture(install="@rpath/libc.prx", symbols=("_sceLocaleRetain", "_sceLocaleRelease"))
-    libc_target_prx = fixture(install="@rpath/libc.prx", symbols=("_sceLocaleRetain", "_sceLocaleRelease"))
+    libc_target_symbols = tuple(sorted(("_sceLocaleRetain", "_sceLocaleRelease", *LIBC_ADDITIVE_EXPORTS)))
+    libc_target_prx = fixture(install="@rpath/libc.prx", symbols=libc_target_symbols)
     agc_unchanged = fixture(install="@rpath/libSceAgcDriver.prx", symbol="_sceAgcCreateShader")
     agc_previous = fixture(install="@rpath/libSceAgcDriver.prx", symbols=("_sceAgcCreateShader", "_previous"))
     auxiliary_prx = fixture(install="@rpath/libSceUserService.prx", symbol="_sceUserServiceInit")
@@ -237,7 +239,7 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     if libc_manifest_result.returncode != 0:
         sys.exit(f"targeted libc manifest writer fixture failed: {libc_manifest_result.stdout}\n{libc_manifest_result.stderr}")
     libc_target_manifest = json.loads(libc_target_manifest_path.read_text(encoding="utf-8"))
-    if libc_target_manifest["source_commit"] != libc_target_commit or libc_target_manifest["build_mode"] != "libc" or libc_target_manifest["libraries"][0]["exports"] != ["_sceLocaleRelease", "_sceLocaleRetain"]:
+    if libc_target_manifest["source_commit"] != libc_target_commit or libc_target_manifest["build_mode"] != "libc" or libc_target_manifest["libraries"][0]["exports"] != sorted(libc_target_symbols) or set(libc_target_symbols) - {"_sceLocaleRetain", "_sceLocaleRelease"} != LIBC_ADDITIVE_EXPORTS:
         sys.exit("targeted libc manifest writer recorded incorrect provenance, build mode or exports")
     libc_full_manifest = {"schema": 1, "build_mode": "repacked", "source_commit": libc_base_commit, "source_revision_provenance": "fixture source revision", "submodules": [], "target": target_manifest["target"], "libraries": libc_baseline_entries, "replacements": [{"name": "libSceAgcDriver.prx", "source_commit": libc_agc_previous_commit, "sha256": hashlib.sha256(agc_previous).hexdigest()}, {"name": "libSceAgcDriver.prx", "source_commit": libc_agc_commit, "sha256": hashlib.sha256(agc_unchanged).hexdigest()}]}
     libc_app = "Payload/Dreaming.app"
@@ -381,6 +383,44 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     recovery_repeat_result = subprocess.run([sys.executable, str(recovery_tools / "create-ipa-library-baseline.py"), "--ipa", str(recovery_output), "--source-commit", libc_base_commit, "--target-manifest", str(libc_target_manifest_path), "--library", "libc", "--output", str(recovery_repeat_baseline), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if recovery_repeat_result.returncode != 0:
         sys.exit(f"subsequent baseline rejected the corrected AGC exports: {recovery_repeat_result.stdout}\n{recovery_repeat_result.stderr}")
+    libc_source.write_text("later compatible libc source revision\n", encoding="utf-8")
+    libc_git("add", ".")
+    libc_git("commit", "-qm", "future compatible targeted source")
+    future_agc_commit = libc_git("rev-parse", "HEAD")
+    future_agc_prx = recovery_agc_prx + b"\0future-compatible-build"
+    future_agc_hash = hashlib.sha256(future_agc_prx).hexdigest()
+    future_manifest = json.loads(json.dumps(recovery_repacked_manifest))
+    future_agc_entry = next(entry for entry in future_manifest["libraries"] if entry["name"] == "libSceAgcDriver.prx")
+    future_agc_entry.update({"sha256": future_agc_hash, "size": len(future_agc_prx), "exports": recovery_actual_exports})
+    future_manifest["replacements"].append({"name": "libSceAgcDriver.prx", "source_commit": future_agc_commit, "sha256": future_agc_hash})
+    with zipfile.ZipFile(recovery_output) as archive:
+        future_members = {item.filename: archive.read(item) for item in archive.infolist()}
+    future_members[f"{libc_app}/Frameworks/libSceAgcDriver.prx"] = future_agc_prx
+    future_members[libc_manifest_path] = json.dumps(future_manifest).encode()
+    future_ipa = work / "Dreaming-libc-recovered-future-agc-hash.ipa"
+    with zipfile.ZipFile(future_ipa, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, content in future_members.items():
+            archive.writestr(name, content)
+    future_target_manifest = json.loads(json.dumps(libc_target_manifest))
+    future_target_manifest["source_commit"] = future_agc_commit
+    future_target_manifest_path = work / "libc-future-target-manifest.json"
+    future_target_manifest_path.write_text(json.dumps(future_target_manifest), encoding="utf-8")
+    future_baseline_path = work / "Dreaming-libc-future-agc-baseline.json"
+    future_baseline_result = subprocess.run([sys.executable, str(recovery_tools / "create-ipa-library-baseline.py"), "--ipa", str(future_ipa), "--source-commit", libc_base_commit, "--target-manifest", str(future_target_manifest_path), "--library", "libc", "--output", str(future_baseline_path), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if future_baseline_result.returncode != 0:
+        sys.exit(f"historical AGC recovery rejected a later AGC binary hash: {future_baseline_result.stdout}\n{future_baseline_result.stderr}")
+    future_baseline = json.loads(future_baseline_path.read_text(encoding="utf-8"))
+    if future_baseline.get("export_recoveries") != [recovery_agc_record] or next(entry for entry in future_baseline["libraries"] if entry["name"] == "libSceAgcDriver.prx")["sha256"] != future_agc_hash:
+        sys.exit("future AGC baseline did not preserve the historical recovery record and current binary hash")
+    future_output = work / "Dreaming-libc-future-agc-recovered.ipa"
+    future_repack_result = subprocess.run([sys.executable, str(recovery_tools / "replace-ios-library-in-ipa.py"), "--ipa", str(future_ipa), "--base-manifest", str(future_baseline_path), "--target-manifest", str(future_target_manifest_path), "--library", "libc", "--replacement", str(libc_replacement_path), "--output", str(future_output), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if future_repack_result.returncode != 0:
+        sys.exit(f"sequential libc replacement rejected the later AGC hash: {future_repack_result.stdout}\n{future_repack_result.stderr}")
+    with zipfile.ZipFile(future_output) as archive:
+        future_repacked = json.loads(archive.read(libc_manifest_path))
+        future_repacked_entries = {entry["name"]: entry for entry in future_repacked["libraries"]}
+        if archive.read(f"{libc_app}/Frameworks/libSceAgcDriver.prx") != future_agc_prx or future_repacked.get("export_recoveries") != [recovery_agc_record] or future_repacked_entries["libSceAgcDriver.prx"]["sha256"] != future_agc_hash:
+            sys.exit("sequential replacement changed the future AGC binary or historical recovery record")
     recovery_rejections = (
         ("unknown-addition", fixture(install="@rpath/libSceAgcDriver.prx", symbols=(*recovery_previous_exports, *relocation_exports, "_unreviewed"))),
         ("missing-export", fixture(install="@rpath/libSceAgcDriver.prx", symbols=(*recovery_previous_exports[:-1], *relocation_exports))),
@@ -439,7 +479,7 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
         sys.exit("sequential replacement accepted altered authorized-export recovery metadata")
     incompatible_libc_exports = (
         ("removed", fixture(install="@rpath/libc.prx", symbols=("_sceLocaleRetain",)), "removes or renames libc exports"),
-        ("added", fixture(install="@rpath/libc.prx", symbols=("_sceLocaleRetain", "_sceLocaleRelease", "_unreviewed")), "adds libc exports"),
+        ("added", fixture(install="@rpath/libc.prx", symbols=(*libc_target_symbols, "_unreviewed")), "adds libc exports"),
     )
     for label, binary, message in incompatible_libc_exports:
         variant_path = work / f"libc-{label}.prx"
@@ -500,4 +540,4 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     legacy_repack = subprocess.run([sys.executable, str(script), "--ipa", str(legacy_path), "--base-manifest", str(baseline_path), "--target-manifest", str(target_manifest_path), "--replacement", str(replacement_path), "--output", str(legacy_output), "--repository", str(provenance_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if legacy_repack.returncode != 0:
         sys.exit(f"legacy IPA fixture failed: {legacy_repack.stdout}\n{legacy_repack.stderr}")
-print("IPA replacement fixtures passed: AGC additive-export compatibility and rejection cases, hash- and provenance-verified recovery of the exact stale 7,287-export AGC manifest to 7,289 exports, sequential libc replacement, recovery rejection cases, libc export and Mach-O metadata rejection, unrelated-source rejection, ZIP integrity, exact PRX bytes, unchanged Game.dylib/player/runtime/unrelated libraries and provenance updates")
+print("IPA replacement fixtures passed: AGC additive-export compatibility, actual 7,287-to-7,289 export recovery, historical recovery retention across a later AGC hash, sequential libc replacement, the exact four reviewed libc additions, unknown/removal rejection, recovery hash/provenance rejection, libc metadata rejection, unrelated-source rejection, ZIP integrity and unchanged game/player/runtime/library members")

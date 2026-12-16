@@ -130,7 +130,8 @@ list, and retains the same iPhoneOS, deployment, SDK and recursive-submodule
 checks as other builds. The Linux IPA tools now take `--library libc` and
 compare actual Mach-O architecture, platform, version, dependency, install-name
 and exports, as well as manifest size/hash, source ancestry and archive/member
-integrity. libc requires exact export-set equality. Replacement history can
+integrity. libc permits only the exact reviewed locale bridge export additions
+and rejects all other export-set changes. Replacement history can
 contain multiple successive records for a library; revision order is checked
 and each latest record must match the current IPA member and manifest hash.
 Synthetic end-to-end tests passed for libc baseline generation from an
@@ -170,13 +171,18 @@ verify that the recorded source commit exists and follows the original source
 revision. On success, baseline generation emits the complete inspected export
 list and an `export_recoveries` record containing the source revision, binary
 hash, prior-export count/digest and approved additions. Existing recovery
-records must validate against the same binary and latest provenance record.
+records are checked against the historical replacement they describe. While
+that binary remains current, its exports and prior-list digest are rechecked;
+after a later AGC replacement, the new binary must match its latest record and
+complete recorded exports while the recovery marker remains anchored to its
+historical record.
 The external-baseline comparator permits only that verified AGC export
 correction, its recovery record and the existing selected-library export
 enrichment. Other manifest fields and library metadata must remain equivalent.
 An IPA with stale AGC exports cannot be repacked without this verified
 baseline. Future replacements write the selected binary's complete actual
-export list for both AGC and libc; libc still requires exact export equality.
+export list for both AGC and libc; libc permits only the four reviewed locale
+bridge additions and otherwise requires exact export compatibility.
 
 The end-to-end regression reproduces the 7,287-to-7,289 export counts with a
 correct bundled hash, stale AGC export metadata, two AGC history entries, and a
@@ -189,11 +195,62 @@ metadata checks, ZIP integrity, exact replacement bytes and unchanged
 `Game.dylib`, player, runtime, AGC binary and unrelated IPA members. The
 synthetic fixture substitutes its own PRX digest into a temporary copy of the
 policy so it can exercise the exact hash-gated path; production code remains
-pinned to the user's reported `bda2...` digest. Neither the fifth IPA nor that
-exact PRX is mounted in this workspace, so the physical files remain to be
-validated by the user's WSL command. No archive or binary is committed.
-The implementation, regression coverage and updated WSL recipe were published
-in commit `2429ba5d23dac277a18897f850c338598fc2242e` (`[skip ci]`).
+pinned to the user's reported `bda2...` digest. The user has since successfully
+executed recovery against the actual fifth AGC IPA in WSL, verified all 414 PRX
+files, and confirmed the complete 7,289-export list. The local workspace still
+does not mount that IPA or the exact PRX, so local synthetic regression and
+user-side physical-file validation are distinct. No archive or binary is
+committed. The implementation and WSL recipe were published in commit
+`2429ba5d23dac277a18897f850c338598fc2242e` (`[skip ci]`).
+
+### Locale correction libc export additions
+
+After historical AGC recovery succeeded, the user's libc replacement was
+blocked only by four additional exports. Demangling and source tracing identify
+them as:
+
+- `__ZN2rx6BridgeIXadL_Z30DeleteSceV2Locimp_nid_no_patchEEEEvPNS_12GuestContextE`:
+  `void rx::Bridge<&DeleteSceV2Locimp_nid_no_patch>(rx::GuestContext*)`.
+- `__ZN2rx6BridgeIXadL_Z31DestroySceV2Locimp_nid_no_patchEEEEvPNS_12GuestContextE`:
+  `void rx::Bridge<&DestroySceV2Locimp_nid_no_patch>(rx::GuestContext*)`.
+- `__ZZN2rx7PartsOfIN11GuestLocale14OutputIteratorEEERKNSt3__15arrayINS_13ArgumentClassELm2EEEvE5parts_0`:
+  `rx::PartsOf<GuestLocale::OutputIterator>()::parts`.
+- `__ZGVZN2rx7PartsOfIN11GuestLocale14OutputIteratorEEERKNSt3__15arrayINS_13ArgumentClassELm2EEEvE5parts_0`:
+  the guard variable for that `parts` object.
+
+The two bridge specializations are instantiated by the SceV2 locale facet
+destroy/delete callback registrations in `LocaleSupport.cpp`. Those callbacks
+call the existing guest `_Locimp_dtor` and allocator exports through the typed
+`GuestContext` bridge. The aggregate-classification object and guard are emitted
+by `rx::Bridge.hpp` for the 16-byte `GuestLocale::OutputIterator` returned by
+locale time/number formatting callbacks; `PartsOf` lazily classifies it for
+the guest ABI. The user-reported export diff contains only these four
+additions. Source review finds no changed or removed existing export,
+production `GuestLocale` consumer outside libc, other provider of these exact
+C++ template symbols, or call site importing them by their new names. They are
+additive implementation exports rather than replacement symbols for an
+existing ABI.
+No current source-level collision or interposition path was found. This audit
+does not replace inspection of the user's unmounted target binary.
+
+The replacement tool now permits only these exact four additions when
+targeting `libc.prx`; removed exports, renames and any other added libc symbol
+remain incompatible. Architecture, platform, SDK/deployment version,
+dependencies, install name, target-manifest hash, source ancestry, replacement
+history, archive integrity and unchanged IPA member checks remain active. The
+locale artifact is not edited or rebuilt. Tests cover the exact four additions,
+unknown additions and removed exports, including sequential AGC recovery then
+libc replacement.
+
+Historical AGC recovery records are anchored to the old replacement-history
+entry and pinned historical hash. When that exact binary remains current, the
+complete 7,289-export set and previous-export digest are revalidated. After a
+later valid AGC replacement, its new current hash must match the latest
+replacement record and its complete current export list must match the binary;
+the old recovery marker remains anchored to its historical entry. A future
+AGC hash therefore does not invalidate the recovery record by itself. An
+end-to-end regression rotates the AGC hash, retains the marker and successfully
+performs another libc replacement.
 
 The actual `/savedata0/-saveindex` miss follows a successful mount and precedes
 the callback failure in the log. No evidence connects it to the abort. The
@@ -1229,11 +1286,43 @@ python3 tools/ios/replace-ios-library-in-ipa.py \
 bash tools/ios/package-unsigned-ipa.sh "$OUTPUT"
 ```
 
-The local workspace does not mount `/mnt/c/Games`, so these commands have not
-been run against the user's files. After packaging, install the separate
-output in LiveContainer while holding the iPhone in landscape before launch.
-Defer further graphics builds until the locale correction is physically
-tested.
+The user reports that this sequence passed artifact ZIP integrity and
+extracted libc binary hash/size checks, inspected all 414 bundled PRX files,
+and recovered the actual fifth IPA's AGC metadata to the verified 7,289-export
+list. The libc replacement then stopped at the four additional locale bridge
+exports described above. The Cloud
+workspace still does not mount `/mnt/c/Games`; the current tool update means the
+user can fast-forward and rerun only the replacement and packaging steps with
+the existing verified baseline, manifest and PRX. This does not rebuild or
+modify the libc artifact. After replacement, install the separate output in
+LiveContainer while holding the iPhone in landscape before launch. Physical
+locale callback validation remains pending; do not initiate graphics builds
+until the locale correction is physically tested.
+
+To rerun only the locally blocked replacement after updating the WSL checkout,
+reuse the previously verified baseline, manifest and extracted libc PRX:
+
+```bash
+cd "$HOME/RecompileX"
+git pull --ff-only origin main
+CONVERTED=/mnt/c/Games/converted
+IPA="$CONVERTED/PPSA02929-agc-vulkan-e7c4084fd565.ipa"
+MANIFEST="$CONVERTED/RecompileX_1-libc-manifest.json"
+PRX="$CONVERTED/RecompileX_1-libc.prx"
+TARGET_SHORT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_commit"][:12])' "$MANIFEST")
+BASELINE="$CONVERTED/PPSA02929-libc-baseline-${TARGET_SHORT}.json"
+OUTPUT="$CONVERTED/PPSA02929-agc-vulkan-libc-${TARGET_SHORT}.ipa"
+test -f "$IPA" && test -f "$BASELINE" && test -f "$MANIFEST" && test -f "$PRX"
+test ! -e "$OUTPUT"
+python3 tools/ios/replace-ios-library-in-ipa.py \
+  --ipa "$IPA" \
+  --base-manifest "$BASELINE" \
+  --target-manifest "$MANIFEST" \
+  --library libc \
+  --replacement "$PRX" \
+  --output "$OUTPUT"
+bash tools/ios/package-unsigned-ipa.sh "$OUTPUT"
+```
 
 ### Earlier WSL Dreaming Sarah AGC replacement commands
 
