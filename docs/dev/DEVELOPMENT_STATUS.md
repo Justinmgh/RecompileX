@@ -6,7 +6,7 @@
 
 - Current P0 is playable native Dreaming Sarah gameplay through LiveContainer. The fifth targeted AGC artifact reached the first rendered frame and loaded the game's textures, audio, menu graphics and fonts; the current crash is an unbridged libc locale callback after C2 boot.
 
-- The user reports that the fifth targeted AGC artifact is installed and tested through LiveContainer on iOS 27.3. First launch rendered the Ratalaika Games splash across the display. Treat first frame, Vulkan instance/device/surface/swapchain initialization and functional presentation as physically validated. MoltenVK 1.4.2 detected the Apple A20 Pro and Metal 4.0. The loader reported `VK_KHR_portability_enumeration` unavailable; it stayed disabled while instance creation and graphics presentation succeeded. The log later shows a `1398x2034` drawable/swapchain at scale 3.0 and a requested `1920x1080` presentation window. After about five launches the game instead occupied the upper-left with unused black space. The current diagnostics now capture SDL logical and drawable sizes/effective screen scale, window events, surface extent/transform and presentation viewport/scissor/fit rect; the cause of the launch-to-launch crop remains unresolved.
+- The user reports that the fifth targeted AGC artifact is installed and tested through LiveContainer on iOS 27.3. First launch rendered the Ratalaika Games splash across the display. Treat first frame, Vulkan instance/device/surface/swapchain initialization and functional presentation as physically validated. MoltenVK 1.4.2 detected the Apple A20 Pro and Metal 4.0. The loader reported `VK_KHR_portability_enumeration` unavailable; it stayed disabled while instance creation and graphics presentation succeeded. The log later shows a `1398x2034` drawable/swapchain at scale 3.0 and a requested `1920x1080` presentation window. A portrait launch produced upper-left rendering; the user has since confirmed that holding the iPhone in landscape before launching the same IPA produces centered fullscreen rendering. Landscape-before-launch is a validated workaround, while the root cause remains unconfirmed. Defer additional graphics builds until the libc correction is physically tested.
 - The same log confirms textures, audio resources, menu graphics and fonts loaded before `----END C2 BOOT----`. Save-data discovery, mount and unmount succeeded. `/savedata0/-saveindex` then returned `0x80020002`; this is a separate missing-file observation with no demonstrated link to the crash. The actual crash is `EXC_CRASH/SIGABRT` on thread 9 after boot: guest module offset `0x534aa9` branches to libc offset `0x118b1c`, symbol `_ZN12_GLOBAL__N_112RetainLocaleEPN11GuestLocale5FacetE` (`(anonymous namespace)::RetainLocale(GuestLocale::Facet*)`), which has no registered guest bridge and reaches `rx::UnknownTarget`.
 - The fix explicitly registers typed bridges for libc's known guest-visible locale facet callbacks, including retain, release and destruction families. The callback still passes through `HostLookup`/guest module resolution; no arbitrary native address is allowed. A `GuestLocale` regression invokes retain/release/destroy/delete and a collate method through `rx::CallGuestFunction`. This changes only `libc.prx` and its declared dependencies; it does not require rebuilding `Game.dylib` or the player. Local C++ syntax checks pass, but CMake/Ninja are unavailable and physical validation of the libc fix remains pending. A targeted libc Codemagic workflow and strict `--library libc` IPA baseline/replacement mode are prepared; no remote build was initiated.
 - Once the user confirms playability, shift P0 to the staged fully offline on-device native recompilation roadmap recorded below. Preserve the C++ reference backend, Linux conversion pipeline and separate RxPlayer.
@@ -41,7 +41,7 @@ checkpoints and cancellation on the physical iPhone before optimization.
 | Actions security | All 29 workflow files audited. Third-party action refs are pinned to full commit SHAs; checkout token persistence is disabled; both iOS manual build jobs are limited to `main`. Preserve these changes. Bitrise support has confirmed ephemeral single-job VMs, repository scoping, Xcode 26.6 and a shared cache without branch scoping; no integration is authorized. |
 | Selectable GitHub-hosted macOS runners | Both manual workflows retain macos-15, macos-26, macos-15-intel and macos-26-intel; macos-15 remains the default. Actual macOS/Xcode jobs remain unverified. |
 | P0 ARM64 guest va_list formatting crash | Explicit guest formatting and scanning paths read the PS5 SysV argument record. Mixed register/stack tests pass locally. Rebuild the iOS libraries and retest on device. |
-| Dreaming Sarah native gameplay P0 | The fourth targeted artifact's AGC relocation at `0x7000400000` with `overlapHost=0` remains physically validated. The fifth artifact physically rendered the Ratalaika splash, initialized Vulkan and presented graphics; textures, audio, menus and fonts loaded. Current crash is the unbridged libc `RetainLocale` guest callback after boot. Missing `/savedata0/-saveindex` is separate. The fifth artifact also physically validates optional Vulkan portability enumeration on MoltenVK. Repeated launches show inconsistent fullscreen sizing; its cause is unresolved. Preserve `Game.dylib` and unrelated IPA members. Duplicate SDL Objective-C class warnings remain separate. |
+| Dreaming Sarah native gameplay P0 | The fourth targeted artifact's AGC relocation at `0x7000400000` with `overlapHost=0` remains physically validated. The fifth artifact physically rendered the Ratalaika splash, initialized Vulkan and presented graphics; textures, audio, menus and fonts loaded. Current crash is the unbridged libc `RetainLocale` guest callback after boot. Missing `/savedata0/-saveindex` is separate. The fifth artifact also physically validates optional Vulkan portability enumeration on MoltenVK. Portrait launch produced upper-left rendering; holding the iPhone landscape before launch restores centered fullscreen and is a validated workaround. Defer graphics builds until the libc correction is physically tested. Preserve `Game.dylib` and unrelated IPA members. Duplicate SDL Objective-C class warnings remain separate. |
 | Native iOS player / build path | Codemagic retains the full manual fallback and separate manual AGC and libc PRX-only workflows. Pre-build provenance validation checks clean source, recursive pinned submodules (including committed `update = none` exclusions), target and SDK before compilation. Post-build manifest generation repeats provenance and verifies Mach-O metadata/hashes. |
 | Codemagic native builds | Five targeted AGC runs were user-started. The third exposed the fixed-address conflict; the fourth delivered a provenance-verified relocation PRX and was physically validated; the fifth reached a first rendered frame and loaded game resources. The user reports successful RxProbe ZIP download and standalone installation. No remote build was initiated in this session. |
 | RxProbe controls and LiveContainer (deprioritized) | User reports scene UI works through LiveContainer, bundled reference returns 42, and generated native dylib/hash diagnostics succeed. Generated dylib `dlopen` still fails with errno 1; unsigned IPA export is now the preferred next experiment. |
@@ -91,6 +91,15 @@ orientation transitions before changing sizing behavior. CMake/Ninja and
 Vulkan-Headers are unavailable here; C++ syntax checks cover the locale change,
 not a complete device build. No remote build was initiated.
 
+The user has since reproduced the same fifth IPA in landscape orientation and
+confirmed centered fullscreen presentation when the iPhone is held landscape
+before launch. Portrait-before-launch yielded upper-left rendering. This
+validates the landscape-before-launch workaround; it does not yet establish
+whether UIKit orientation, SDL window layout, drawable scale, or swapchain
+state is the cause. Defer another graphics build until the locale correction
+has been physically tested, then decide whether the existing geometry
+diagnostics are still needed.
+
 ### Guest locale callback failure and targeted replacement
 
 The crash target is a known internal libc callback written into guest-visible
@@ -129,6 +138,34 @@ embedded manifest with two prior AGC replacements, libc replacement,
 export-addition/removal rejection, unrelated-source rejection, hash/provenance
 update, ZIP integrity and unchanged `Game.dylib`/player/AGC/runtime/other PRX
 members. This does not substitute for a physical `libc.prx` validation.
+
+### AGC-to-libc baseline recovery
+
+The user's attempt to prepare the successful `RecompileX_1_artifacts_lib.zip`
+for replacing libc in the fifth AGC IPA failed with `embedded IPA manifest
+exports do not match the bundled libSceAgcDriver.prx binary`. Baseline
+generation had replaced inspected exports with `null` for every non-selected
+library before comparing them with the embedded manifest. The fifth IPA
+already records the AGC export list from its earlier replacement, so this
+rejected a valid IPA.
+
+Baseline generation now keeps inspected exports through validation, checks
+every recorded export list against the corresponding bundled PRX, preserves
+verified metadata and all prior replacement records, and trims unrecorded
+exports only for unrelated libraries. The external-baseline comparator was
+also exercised for an AGC-to-libc sequence: it accepts a verified libc export
+enrichment while requiring exact agreement for prior AGC exports, replacement
+history, hashes, dependencies and source provenance.
+
+The regression uses a repacked IPA with two AGC replacement records and
+non-null AGC exports, generates the libc baseline, then replaces libc. It
+asserts preserved AGC exports/history and rejection of altered AGC exports,
+binary hashes, dependencies, source revision, latest replacement hash, and
+an external baseline that differs from the embedded manifest. The existing
+replacement checks still cover architecture, platform, ABI metadata, target
+hash and IPA member integrity. The actual IPA and artifact are on the user's
+WSL filesystem and are not mounted here; this local synthetic regression
+reproduces the reported sequence without modifying or uploading either file.
 
 The actual `/savedata0/-saveindex` miss follows a successful mount and precedes
 the callback failure in the log. No evidence connects it to the abort. The
@@ -1074,7 +1111,71 @@ Validation passed with `python3 tools/ios/tests/test_macho_inspect.py
 `git diff --check`. The actual IPA file remains on the user's WSL filesystem;
 only comparison and physical validation of that file remain.
 
-### WSL Dreaming Sarah replacement commands
+### WSL libc replacement for the fifth AGC IPA
+
+The user reported the following WSL paths. These commands preserve the fifth
+AGC IPA and both artifacts, extract the libc PRX and manifest from the
+successful library-only artifact, verify the PRX against that artifact's own
+hash, generate a baseline that validates the embedded AGC exports/history,
+replace only libc, and package the new unsigned IPA separately:
+
+```bash
+cd "$HOME/RecompileX"
+CONVERTED=/mnt/c/Games/converted
+IPA="$CONVERTED/PPSA02929-agc-vulkan-e7c4084fd565.ipa"
+ARTIFACT=/mnt/c/Games/RecompileX_1_artifacts_lib.zip
+MANIFEST="$CONVERTED/RecompileX_1-libc-manifest.json"
+PRX="$CONVERTED/RecompileX_1-libc.prx"
+BASE_COMMIT=abb1ee929055b745966af8a4d634b5a0ea01b092
+
+unzip -t "$ARTIFACT"
+unzip -p "$ARTIFACT" ios-build-manifest.json > "$MANIFEST"
+unzip -p "$ARTIFACT" build-ios-libc-targeted/core/libs/libs/libc.prx > "$PRX"
+python3 - "$MANIFEST" "$PRX" <<'PY'
+import hashlib
+import json
+import pathlib
+import sys
+
+manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+entries = [entry for entry in manifest["libraries"] if entry["name"] == "libc.prx"]
+if manifest["build_mode"] != "libc" or len(entries) != 1:
+    raise SystemExit("the library artifact manifest must describe exactly one targeted libc PRX")
+prx = pathlib.Path(sys.argv[2]).read_bytes()
+digest = hashlib.sha256(prx).hexdigest()
+if digest != entries[0]["sha256"] or len(prx) != entries[0]["size"]:
+    raise SystemExit("extracted libc PRX does not match this artifact's manifest hash and size")
+print(f"Verified libc.prx: sha256={digest}")
+PY
+
+TARGET_SHORT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_commit"][:12])' "$MANIFEST")
+BASELINE="$CONVERTED/PPSA02929-libc-baseline-${TARGET_SHORT}.json"
+OUTPUT="$CONVERTED/PPSA02929-agc-vulkan-libc-${TARGET_SHORT}.ipa"
+test -f "$IPA"
+test ! -e "$OUTPUT"
+python3 tools/ios/create-ipa-library-baseline.py \
+  --ipa "$IPA" \
+  --source-commit "$BASE_COMMIT" \
+  --target-manifest "$MANIFEST" \
+  --library libc \
+  --output "$BASELINE"
+python3 tools/ios/replace-ios-library-in-ipa.py \
+  --ipa "$IPA" \
+  --base-manifest "$BASELINE" \
+  --target-manifest "$MANIFEST" \
+  --library libc \
+  --replacement "$PRX" \
+  --output "$OUTPUT"
+bash tools/ios/package-unsigned-ipa.sh "$OUTPUT"
+```
+
+The local workspace does not mount `/mnt/c/Games`, so these commands have not
+been run against the user's files. After packaging, install the separate
+output in LiveContainer while holding the iPhone in landscape before launch.
+Defer further graphics builds until the locale correction is physically
+tested.
+
+### Earlier WSL Dreaming Sarah AGC replacement commands
 
 The user supplied the WSL paths and the original IPA's full-library source
 revision `abb1ee929055b745966af8a4d634b5a0ea01b092`. That commit exists in the

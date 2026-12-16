@@ -68,8 +68,6 @@ for name, binary in binaries:
         sys.exit(f"base {args.library} PRX SDK {info['sdk_version']} differs from targeted build SDK {target['target']['sdk_version']}")
     info["architecture"] = [info["architecture"]]
     entry = {"name": pathlib.PurePosixPath(name).name, "sha256": hashlib.sha256(binary).hexdigest(), "size": len(binary), **info}
-    if not name.endswith(f"{args.library}.prx"):
-        entry["exports"] = None
     entries.append(entry)
 target_entries = [entry for entry in entries if entry["name"] == f"{args.library}.prx"]
 if len(target_entries) != 1 or target_entries[0]["minimum_os"] != target["target"]["deployment_target"] or target_entries[0]["sdk_version"] != target["target"]["sdk_version"]:
@@ -129,8 +127,14 @@ if embedded_manifest:
             sys.exit(f"latest embedded replacement record does not match the bundled {name} binary")
         if recorded.get("exports") is not None:
             entry["exports"] = recorded["exports"]
+        elif name != f"{args.library}.prx":
+            entry["exports"] = None
     if set(latest_record) - set(actual_by_name):
         sys.exit("embedded replacement history names a PRX missing from the IPA")
+else:
+    for entry in entries:
+        if entry["name"] != f"{args.library}.prx":
+            entry["exports"] = None
 if effective_commit != target["source_commit"]:
     if subprocess.run(["git", "-C", str(repository), "merge-base", "--is-ancestor", effective_commit, target["source_commit"]]).returncode != 0:
         sys.exit("effective IPA source revision is not an ancestor of the targeted library build")

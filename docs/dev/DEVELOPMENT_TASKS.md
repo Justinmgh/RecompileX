@@ -81,12 +81,15 @@ reset or discard unique commits or edits to recover repository access.
   emits SDL resize events from `viewDidLayoutSubviews`. The RxPlayer plist
   supports both landscape orientations and has no scene manifest. This source
   audit identifies a LiveContainer scene/lifecycle interaction to measure, but
-  it does not prove it caused the crop. The crop remains
-  unresolved pending a device log from a diagnostic build across repeated
-  launches and orientation transitions. Do not hardcode device dimensions or
-  change aspect-ratio handling without that evidence. Keep the duplicate SDL
-  Objective-C classes as a separate issue; the current crash is an unresolved
-  guest callback, not evidence that those warnings caused it.
+  it does not prove it caused the crop. The user has since confirmed that
+  holding the iPhone in landscape before launching the existing fifth AGC IPA
+  produces centered fullscreen rendering; launching in portrait produced the
+  upper-left crop. Record landscape-before-launch as a validated workaround,
+  with root cause still open. Defer more graphics builds until the libc fix is
+  physically tested; then collect a diagnostic log across repeated launches
+  and orientation transitions if needed. Do not hardcode device dimensions or
+  change aspect-ratio handling without evidence. Keep the duplicate SDL
+  Objective-C classes as a separate issue.
 
   The user-initiated fifth AGC artifact proves the earlier Vulkan portability
   negotiation correction: on this device the loader reports
@@ -95,7 +98,8 @@ reset or discard unique commits or edits to recover repository access.
   this physically validated behavior. The new locale fix requires only a
   targeted libc build/replacement. A later diagnostics run also needs the
   changed VideoOut and AGC binaries; do not rebuild `Game.dylib` for either
-  investigation. CMake, Ninja and Vulkan headers are unavailable in this
+  investigation. Defer that graphics build until the locale correction is
+  physically tested. CMake, Ninja and Vulkan headers are unavailable in this
   workspace. Run all independent Python checks and available compiler syntax
   checks, then record device validation as pending.
 - **Third targeted AGC artifact (complete; physical test recorded).** The
@@ -175,6 +179,20 @@ reset or discard unique commits or edits to recover repository access.
   run that needs those new measurements must include those binaries too. Do not
   initiate a remote build here. Keep game files and device logs out of GitHub
   and provider uploads.
+- **Current fifth-IPA libc replacement recovery.** The user reproduced a
+  false baseline rejection because baseline generation discarded inspected
+  AGC exports before validating the embedded manifest. Preserve and compare
+  every recorded export list and keep prior AGC replacement history when
+  targeting libc. The successful artifact is
+  `/mnt/c/Games/RecompileX_1_artifacts_lib.zip`; the fifth IPA is
+  `/mnt/c/Games/converted/PPSA02929-agc-vulkan-e7c4084fd565.ipa`. The user's
+  original full-library revision remains
+  `abb1ee929055b745966af8a4d634b5a0ea01b092`. Use the new recovery commands in
+  `DEVELOPMENT_STATUS.md`, preserve both inputs and write a separate IPA. The
+  user confirms that holding the iPhone in landscape before launching this IPA
+  produces centered fullscreen rendering; treat this as a validated
+  workaround. Defer graphics builds until the libc correction is physically
+  tested.
 - **WSL local IPA replacement.** The user's WSL checkout is `$HOME/RecompileX`;
   the original unsigned IPA is `/mnt/c/Games/converted/PPSA02929.ipa`. Preserve
   that IPA and write the replacement to a separate filename. Its supplied

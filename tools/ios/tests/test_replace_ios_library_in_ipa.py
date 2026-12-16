@@ -223,7 +223,8 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     agc_previous = fixture(install="@rpath/libSceAgcDriver.prx", symbols=("_sceAgcCreateShader", "_previous"))
     auxiliary_prx = fixture(install="@rpath/libSceUserService.prx", symbol="_sceUserServiceInit")
     libc_baseline_entries = []
-    for name, binary, exports in (("libc.prx", libc_baseline_prx, None), ("libSceAgcDriver.prx", agc_unchanged, None), ("libSceUserService.prx", auxiliary_prx, None)):
+    agc_exports = inspect(agc_unchanged)[0]["exports"]
+    for name, binary, exports in (("libc.prx", libc_baseline_prx, None), ("libSceAgcDriver.prx", agc_unchanged, agc_exports), ("libSceUserService.prx", auxiliary_prx, None)):
         inspected = inspect(binary)[0]
         inspected["architecture"] = [inspected["architecture"]]
         libc_baseline_entries.append({"name": name, "sha256": hashlib.sha256(binary).hexdigest(), "size": len(binary), **inspected, "exports": exports})
@@ -261,7 +262,41 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     libc_baseline_result = subprocess.run([sys.executable, str(baseline_script), "--ipa", str(libc_ipa), "--source-commit", libc_base_commit, "--target-manifest", str(libc_target_manifest_path), "--library", "libc", "--output", str(libc_baseline_path), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if libc_baseline_result.returncode != 0:
         sys.exit(f"targeted libc baseline fixture failed: {libc_baseline_result.stdout}\n{libc_baseline_result.stderr}")
+    libc_baseline = json.loads(libc_baseline_path.read_text(encoding="utf-8"))
+    libc_baseline_by_name = {entry["name"]: entry for entry in libc_baseline["libraries"]}
+    if libc_baseline_by_name["libSceAgcDriver.prx"]["exports"] != agc_exports or libc_baseline["replacements"] != libc_full_manifest["replacements"]:
+        sys.exit("targeted libc baseline did not preserve validated AGC exports and replacement history")
+    for label in ("exports", "hash", "dependencies", "source", "history_hash"):
+        altered_manifest = json.loads(json.dumps(libc_full_manifest))
+        agc_entry = next(entry for entry in altered_manifest["libraries"] if entry["name"] == "libSceAgcDriver.prx")
+        if label == "exports":
+            agc_entry["exports"] = ["_unrecordedAgcExport"]
+        elif label == "hash":
+            agc_entry["sha256"] = "0" * 64
+        elif label == "dependencies":
+            agc_entry["dependencies"] = ["@rpath/unexpected.prx"]
+        elif label == "source":
+            altered_manifest["source_commit"] = libc_agc_commit
+        else:
+            altered_manifest["replacements"][-1]["sha256"] = "0" * 64
+        altered_ipa = work / f"Dreaming-libc-altered-{label}.ipa"
+        with zipfile.ZipFile(altered_ipa, "w", zipfile.ZIP_DEFLATED) as archive:
+            for member_name, content in libc_original_members.items():
+                archive.writestr(member_name, json.dumps(altered_manifest).encode() if member_name == libc_manifest_path else content)
+        altered_baseline = work / f"Dreaming-libc-altered-{label}.json"
+        altered_result = subprocess.run([sys.executable, str(baseline_script), "--ipa", str(altered_ipa), "--source-commit", libc_base_commit, "--target-manifest", str(libc_target_manifest_path), "--library", "libc", "--output", str(altered_baseline), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if altered_result.returncode == 0 or altered_baseline.exists():
+            sys.exit(f"targeted libc baseline accepted altered AGC {label} provenance")
     libc_output = work / "Dreaming-libc-repacked.ipa"
+    altered_external_baseline = json.loads(json.dumps(libc_baseline))
+    altered_external_agc = next(entry for entry in altered_external_baseline["libraries"] if entry["name"] == "libSceAgcDriver.prx")
+    altered_external_agc["exports"] = ["_externalBaselineMismatch"]
+    altered_external_path = work / "Dreaming-libc-altered-external-baseline.json"
+    altered_external_path.write_text(json.dumps(altered_external_baseline), encoding="utf-8")
+    altered_external_output = work / "Dreaming-libc-altered-external-baseline.ipa"
+    altered_external_result = subprocess.run([sys.executable, str(script), "--ipa", str(libc_ipa), "--base-manifest", str(altered_external_path), "--target-manifest", str(libc_target_manifest_path), "--library", "libc", "--replacement", str(libc_replacement_path), "--output", str(altered_external_output), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if altered_external_result.returncode == 0 or altered_external_output.exists() or "external baseline manifest differs" not in altered_external_result.stderr:
+        sys.exit("libc replacement accepted external baseline exports that differ from the embedded AGC manifest")
     libc_result = subprocess.run([sys.executable, str(script), "--ipa", str(libc_ipa), "--base-manifest", str(libc_baseline_path), "--target-manifest", str(libc_target_manifest_path), "--library", "libc", "--replacement", str(libc_replacement_path), "--output", str(libc_output), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if libc_result.returncode != 0:
         sys.exit(f"targeted libc replacement fixture failed: {libc_result.stdout}\n{libc_result.stderr}")
@@ -277,6 +312,9 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
         libc_updated_manifest = json.loads(archive.read(libc_manifest_path))
         if libc_updated_manifest["libraries"][0]["sha256"] != hashlib.sha256(libc_target_prx).hexdigest() or libc_updated_manifest["replacements"][-1]["name"] != "libc.prx":
             sys.exit("targeted libc replacement provenance was not updated")
+        libc_updated_by_name = {entry["name"]: entry for entry in libc_updated_manifest["libraries"]}
+        if libc_updated_by_name["libSceAgcDriver.prx"]["exports"] != agc_exports or libc_updated_manifest["replacements"][:-1] != libc_full_manifest["replacements"]:
+            sys.exit("targeted libc replacement changed prior AGC export metadata or replacement history")
     incompatible_libc_exports = (
         ("removed", fixture(install="@rpath/libc.prx", symbols=("_sceLocaleRetain",)), "removes or renames libc exports"),
         ("added", fixture(install="@rpath/libc.prx", symbols=("_sceLocaleRetain", "_sceLocaleRelease", "_unreviewed")), "adds libc exports"),
@@ -340,4 +378,4 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     legacy_repack = subprocess.run([sys.executable, str(script), "--ipa", str(legacy_path), "--base-manifest", str(baseline_path), "--target-manifest", str(target_manifest_path), "--replacement", str(replacement_path), "--output", str(legacy_output), "--repository", str(provenance_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if legacy_repack.returncode != 0:
         sys.exit(f"legacy IPA fixture failed: {legacy_repack.stdout}\n{legacy_repack.stderr}")
-print("IPA replacement fixtures passed: AGC additive-export compatibility and rejection cases, targeted libc manifest/baseline generation and replacement, libc export and Mach-O metadata rejection, unrelated-source rejection, ZIP integrity, exact PRX bytes, unchanged Game.dylib/player/runtime/unrelated libraries and provenance updates")
+print("IPA replacement fixtures passed: AGC additive-export compatibility and rejection cases, AGC export/history preservation through targeted libc baseline and replacement, libc export and Mach-O metadata rejection, unrelated-source rejection, ZIP integrity, exact PRX bytes, unchanged Game.dylib/player/runtime/unrelated libraries and provenance updates")
