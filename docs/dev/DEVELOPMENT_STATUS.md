@@ -111,6 +111,8 @@ packaged, imported and returning their recorded values).
 iOS 27.3, LiveContainer): packaging passed; the native return was never
 measured.**
 
+The user confirms Airplane Mode was on for the whole attempt.
+
 - The bundled `RxReference` returned 42 (`PASS`) on every launch.
 - Loading a freshly generated ad hoc dylib directly was refused by iOS (`code
   signature invalid`, errno 1), as before. This is expected and is not the
