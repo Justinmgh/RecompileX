@@ -48,3 +48,20 @@ jobs:
             RxProbe-unsigned-manifest.json
           if-no-files-found: error
           retention-days: 14
+
+      - name: Retain unvalidated RxProbe diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: RxProbe-unvalidated-diagnostics
+          path: |
+            build-rx-probe/rxprobe-cmake-configure.log
+            build-rx-probe/rxprobe-target-settings.log
+            build-rx-probe/rxreference-target-settings.log
+            build-rx-probe/rxprobe-build-settings.log
+            build-rx-probe/rxprobe-xcodebuild.log
+            build-rx-probe/rxprobe-app-provenance.json
+            build-rx-probe/Release-iphoneos/RxProbe.app/**
+            build-rx-probe/unvalidated-candidate.*/**
+          if-no-files-found: warn
+          retention-days: 7

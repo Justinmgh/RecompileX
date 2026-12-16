@@ -9,6 +9,38 @@ import preflight
 ROOT = Path(__file__).resolve().parents[3]
 
 
+def build_settings(rxprobe_overrides="", reference_overrides=""):
+    return "\n".join((
+        "Build settings for action build and target RxProbe:",
+        "    ARCHS = arm64",
+        "    CODE_SIGNING_ALLOWED = NO",
+        "    CODE_SIGNING_REQUIRED = NO",
+        "    CLANG_LINK_OBJC_RUNTIME = YES",
+        "    CLANG_ENABLE_OBJC_ARC = YES",
+        "    CONFIGURATION = Release",
+        "    GENERATE_INFOPLIST_FILE = YES",
+        "    INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES",
+        "    IPHONEOS_DEPLOYMENT_TARGET = 18.0",
+        "    LD_RUNPATH_SEARCH_PATHS = @executable_path/Frameworks",
+        "    MACH_O_TYPE = mh_execute",
+        "    OTHER_LDFLAGS = -framework UIKit -framework Foundation -framework UniformTypeIdentifiers -framework CoreGraphics -lz",
+        "    PRODUCT_BUNDLE_IDENTIFIER = com.recompilex.RxProbe",
+        "    SDKROOT = iphoneos26.5",
+        rxprobe_overrides,
+        "Build settings for action build and target RxReference:",
+        "    ARCHS = arm64",
+        "    CODE_SIGNING_ALLOWED = NO",
+        "    CODE_SIGNING_REQUIRED = NO",
+        "    CONFIGURATION = Release",
+        "    IPHONEOS_DEPLOYMENT_TARGET = 18.0",
+        "    LD_DYLIB_INSTALL_NAME = @rpath/RxReference.framework/RxReference",
+        "    MACH_O_TYPE = mh_dylib",
+        "    PRODUCT_BUNDLE_IDENTIFIER = com.recompilex.RxProbe.RxReference",
+        "    SDKROOT = iphoneos26.5",
+        reference_overrides,
+    ))
+
+
 class RxProbePreflightTests(unittest.TestCase):
     def test_current_source_and_link_configuration_pass(self):
         self.assertEqual(preflight.audit_project(ROOT), [])
@@ -22,9 +54,11 @@ class RxProbePreflightTests(unittest.TestCase):
                 "tools/ios/probe/Probe.cpp",
                 "tools/ios/probe/IpaArchive.cpp",
                 "tools/ios/build-rx-probe.sh",
+                "tools/ios/package-rx-probe-app.sh",
                 "tools/ios/package-unsigned-ipa.sh",
                 "tools/ios/probe/test-host.sh",
                 "tools/ios/probe/verify_artifacts.py",
+                "tools/ios/probe/app_provenance.py",
                 ".github/workflows/rx-probe.yml",
                 "codemagic.yaml",
             ):
@@ -36,30 +70,13 @@ class RxProbePreflightTests(unittest.TestCase):
             errors = preflight.audit_project(root)
             self.assertTrue(any("does not link -framework CoreGraphics" in error for error in errors))
 
-    def test_duplicate_objc_runtime_setting_is_rejected(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for relative in (
-                "tools/ios/probe/CMakeLists.txt",
-                "tools/ios/probe/Main.mm",
-                "tools/ios/probe/Probe.cpp",
-                "tools/ios/probe/IpaArchive.cpp",
-                "tools/ios/build-rx-probe.sh",
-                "tools/ios/package-unsigned-ipa.sh",
-                "tools/ios/probe/test-host.sh",
-                "tools/ios/probe/verify_artifacts.py",
-                ".github/workflows/rx-probe.yml",
-                "codemagic.yaml",
-            ):
-                destination = root / relative
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(ROOT / relative, destination)
-            cmake = root / "tools/ios/probe/CMakeLists.txt"
-            cmake.write_text(cmake.read_text().replace("        XCODE_ATTRIBUTE_CLANG_LINK_OBJC_RUNTIME NO\n", ""))
-            errors = preflight.audit_project(root)
-            self.assertTrue(any("duplicate Objective-C runtime" in error for error in errors))
+    def test_duplicate_objc_runtime_link_warning_is_advisory(self):
+        warning = "warning: ignoring duplicate libraries: '-lobjc'"
+        self.assertEqual(preflight.audit_build_log(warning), [])
+        self.assertEqual(len(preflight.build_log_advisories(warning)), 1)
+        self.assertTrue(preflight.audit_build_log(warning + "\n** BUILD FAILED **"))
 
-    def test_generated_xcode_configuration_checks_target_and_frameworks(self):
+    def test_generated_cache_checks_cmake_target_triplet(self):
         with tempfile.TemporaryDirectory() as directory:
             build = Path(directory)
             (build / "CMakeCache.txt").write_text(
@@ -71,20 +88,50 @@ class RxProbePreflightTests(unittest.TestCase):
             )
             project = build / "RxProbe.xcodeproj"
             project.mkdir()
-            (project / "project.pbxproj").write_text(
-                "SDKROOT = iphoneos; ARCHS = arm64; IPHONEOS_DEPLOYMENT_TARGET = 18.0; "
-                "CLANG_LINK_OBJC_RUNTIME = NO; @executable_path/Frameworks UIKit Foundation UniformTypeIdentifiers CoreGraphics RxReference"
-            )
+            (project / "project.pbxproj").write_text("generated project")
             self.assertEqual(preflight.audit_build_directory(build), [])
             cache = build / "CMakeCache.txt"
             cache.write_text(cache.read_text().replace("arm64", "x86_64"))
             self.assertTrue(any("CMAKE_OSX_ARCHITECTURES" in error for error in preflight.audit_build_directory(build)))
-            cache.write_text(cache.read_text().replace("x86_64", "arm64"))
-            project_path = project / "project.pbxproj"
-            project_path.write_text(project_path.read_text().replace("@executable_path/Frameworks", "@loader_path/Frameworks"))
-            self.assertTrue(any("embedded frameworks" in error for error in preflight.audit_build_directory(build)))
 
-    def test_previous_actual_compiler_linker_and_objc_warnings_are_detected(self):
+    def test_effective_rxprobe_and_reference_release_settings_pass(self):
+        self.assertEqual(preflight.audit_build_settings(build_settings()), [])
+
+    def test_unrelated_target_and_debug_settings_cannot_satisfy_release_audit(self):
+        text = "\n".join((
+            "Build settings for action build and target Unrelated:",
+            "    ARCHS = arm64",
+            "    CONFIGURATION = Release",
+            "    SDKROOT = iphoneos",
+            "Build settings for action build and target RxProbe:",
+            "    ARCHS = x86_64",
+            "    CONFIGURATION = Debug",
+            "    SDKROOT = macosx",
+            build_settings(),
+        ))
+        self.assertEqual(preflight.audit_build_settings(text), [])
+
+    def test_effective_release_settings_reject_arch_sdk_signing_link_and_runpath(self):
+        text = build_settings().replace("ARCHS = arm64", "ARCHS = x86_64", 1)
+        text = text.replace("SDKROOT = iphoneos26.5", "SDKROOT = macosx", 1)
+        text = text.replace("CODE_SIGNING_ALLOWED = NO", "CODE_SIGNING_ALLOWED = YES", 1)
+        text = text.replace("CoreGraphics", "OtherFramework", 1)
+        text = text.replace("@executable_path/Frameworks", "@loader_path/Frameworks", 1)
+        errors = preflight.audit_build_settings(text)
+        self.assertTrue(any("ARCHS" in error for error in errors))
+        self.assertTrue(any("SDKROOT" in error for error in errors))
+        self.assertTrue(any("CODE_SIGNING_ALLOWED" in error for error in errors))
+        self.assertTrue(any("CoreGraphics" in error for error in errors))
+        self.assertTrue(any("runpaths" in error for error in errors))
+
+    def test_effective_settings_require_default_objc_runtime_and_framework_install_name(self):
+        text = build_settings().replace("CLANG_LINK_OBJC_RUNTIME = YES", "CLANG_LINK_OBJC_RUNTIME = NO")
+        text = text.replace("@rpath/RxReference.framework/RxReference", "@rpath/wrong.framework/wrong")
+        errors = preflight.audit_build_settings(text)
+        self.assertTrue(any("CLANG_LINK_OBJC_RUNTIME" in error for error in errors))
+        self.assertTrue(any("LD_DYLIB_INSTALL_NAME" in error for error in errors))
+
+    def test_previous_actual_compile_and_link_failures_are_fatal_but_duplicate_objc_is_not(self):
         previous_failure = "\n".join((
             "Main.mm:170: error: property ‘data’ not found on object of type ‘UTType’",
             "Main.mm:342: error: use of undeclared identifier ‘sender’",
@@ -95,12 +142,13 @@ class RxProbePreflightTests(unittest.TestCase):
             "** BUILD FAILED **",
         ))
         findings = preflight.audit_build_log(previous_failure)
-        self.assertEqual(len(findings), 6)
+        self.assertEqual(len(findings), 5)
         self.assertTrue(any("UTType.data" in finding for finding in findings))
         self.assertTrue(any("sender" in finding for finding in findings))
         self.assertTrue(any("CGRectGetMidX" in finding for finding in findings))
         self.assertTrue(any("CGRectGetMidY" in finding for finding in findings))
-        self.assertTrue(any("duplicate Objective-C runtime" in finding for finding in findings))
+        self.assertTrue(any("Xcode build failed" in finding for finding in findings))
+        self.assertEqual(len(preflight.build_log_advisories(previous_failure)), 1)
         self.assertEqual(preflight.audit_build_log("** BUILD SUCCEEDED **"), [])
 
 

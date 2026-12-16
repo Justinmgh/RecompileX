@@ -15,6 +15,15 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def normalize_version(value):
+    if not re.fullmatch(r"\d+(?:\.\d+){1,2}", str(value)):
+        raise ValueError(f"invalid version value: {value}")
+    parts = [int(component) for component in str(value).split(".")]
+    while len(parts) > 2 and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts)
+
+
 def safe_member(name):
     if not name or name.startswith("/") or "\\" in name or "\0" in name or ":" in name:
         return False
@@ -56,6 +65,56 @@ def archive_entries(path):
         return infos, contents
 
 
+def code_signature_state(data, data_offset, data_size, label):
+    if data_size == 0:
+        return "empty"
+    if data_offset > len(data) or data_size > len(data) - data_offset:
+        raise ValueError(f"{label} has an out-of-bounds LC_CODE_SIGNATURE range")
+    signature = data[data_offset:data_offset + data_size]
+    if len(signature) < 12:
+        raise ValueError(f"{label} has a truncated embedded code signature")
+    magic, length, count = struct.unpack_from(">III", signature)
+    if magic != 0xFADE0CC0 or length < 12 or length > len(signature) or count > 65535 or 12 + count * 8 > length:
+        raise ValueError(f"{label} has a malformed embedded code signature superblob")
+    code_directories = []
+    cms_signature = False
+    seen_slots = set()
+    for index in range(count):
+        slot, offset = struct.unpack_from(">II", signature, 12 + index * 8)
+        if slot in seen_slots or offset < 12 + count * 8 or offset + 8 > length:
+            raise ValueError(f"{label} has an invalid embedded code signature index")
+        seen_slots.add(slot)
+        blob_magic, blob_length = struct.unpack_from(">II", signature, offset)
+        if blob_length < 8 or blob_length > length - offset:
+            raise ValueError(f"{label} has an invalid embedded code signature blob")
+        if slot == 0x10000:
+            cms_signature = True
+        if slot == 0 or 0x1000 <= slot <= 0x1005:
+            if blob_magic != 0xFADE0C02 or blob_length < 16:
+                raise ValueError(f"{label} has a malformed CodeDirectory")
+            code_directories.append(struct.unpack_from(">I", signature, offset + 12)[0])
+    if cms_signature:
+        return "identity-signed"
+    if not code_directories:
+        raise ValueError(f"{label} code signature has no CodeDirectory or CMS signature")
+    if all(flags & 0x2 for flags in code_directories):
+        return "ad-hoc-signed"
+    return "identity-signed"
+
+
+def validate_system_dependencies(dependencies, label):
+    for dependency in dependencies:
+        if dependency.startswith("/System/Library/Frameworks/"):
+            if not re.fullmatch(r"/System/Library/Frameworks/[^/]+\.framework/[^/]+", dependency):
+                raise ValueError(f"{label} has a malformed system framework install name: {dependency}")
+        elif dependency.startswith("/usr/lib/"):
+            continue
+        elif dependency == "@rpath/RxReference.framework/RxReference":
+            continue
+        else:
+            raise ValueError(f"{label} has a non-system or unexpected dynamic dependency: {dependency}")
+
+
 def macho_metadata(data, expected_file_type, label):
     if len(data) < 32 or data[:4] != b"\xcf\xfa\xed\xfe":
         raise ValueError(f"{label} is not a thin little-endian 64-bit Mach-O")
@@ -72,7 +131,7 @@ def macho_metadata(data, expected_file_type, label):
     install_name = None
     dependencies = []
     runpaths = []
-    code_signature = False
+    signature_state = "absent"
     for _ in range(command_count):
         if cursor + 8 > end:
             raise ValueError(f"{label} has a truncated Mach-O load command")
@@ -111,7 +170,10 @@ def macho_metadata(data, expected_file_type, label):
                 raise ValueError(f"{label} has an invalid LC_RPATH string")
             runpaths.append(data[string_start:string_end].decode("utf-8"))
         elif command == 0x1D:
-            code_signature = True
+            if signature_state != "absent" or size != 16:
+                raise ValueError(f"{label} has a malformed or duplicate LC_CODE_SIGNATURE")
+            data_offset, data_size = struct.unpack_from("<II", data, cursor + 8)
+            signature_state = code_signature_state(data, data_offset, data_size, label)
         cursor += size
     if cursor != end or build is None or build[0] != 2:
         raise ValueError(f"{label} lacks a valid iPhoneOS LC_BUILD_VERSION")
@@ -127,7 +189,8 @@ def macho_metadata(data, expected_file_type, label):
         "installName": install_name,
         "dependencies": dependencies,
         "runpaths": runpaths,
-        "hasCodeSignature": code_signature,
+        "hasCodeSignature": signature_state != "absent",
+        "codeSignatureState": signature_state,
         "loadCommandCount": command_count,
     }
 
@@ -158,34 +221,38 @@ def verify_artifacts(app_path, ipa_path, zip_path, source_revision, xcode_versio
             not isinstance(app_info.get("UIApplicationSceneManifest"), dict) or
             not isinstance(app_info.get("CFBundleSupportedPlatforms"), list) or
             "iPhoneOS" not in app_info["CFBundleSupportedPlatforms"] or
-            app_info.get("MinimumOSVersion") != "18.0"):
+            normalize_version(app_info.get("MinimumOSVersion", "")) != (18, 0)):
         raise ValueError("built app bundle metadata does not match the expected unsigned iOS RxProbe")
     main_image = (app / "RxProbe").read_bytes()
     reference_image = (app / "Frameworks/RxReference.framework/RxReference").read_bytes()
     main_metadata = macho_metadata(main_image, 2, "RxProbe executable")
     reference_metadata = macho_metadata(reference_image, 6, "RxReference framework")
-    if main_metadata["hasCodeSignature"] or reference_metadata["hasCodeSignature"]:
-        raise ValueError("unsigned RxProbe artifacts must not contain Mach-O code signatures")
+    for label, metadata in (("RxProbe executable", main_metadata), ("RxReference framework", reference_metadata)):
+        if metadata["codeSignatureState"] not in ("absent", "empty"):
+            raise ValueError(f"unsigned RxProbe artifacts contain a signed Mach-O image: {label} ({metadata['codeSignatureState']})")
     if reference_metadata["installName"] != "@rpath/RxReference.framework/RxReference":
         raise ValueError("RxReference install name is incompatible with the embedded framework layout")
     if "@executable_path/Frameworks" not in main_metadata["runpaths"]:
         raise ValueError("RxProbe executable cannot resolve its embedded Frameworks directory at runtime")
-    required_dependencies = ("UIKit.framework/UIKit", "Foundation.framework/Foundation",
-                            "UniformTypeIdentifiers.framework/UniformTypeIdentifiers",
-                            "CoreGraphics.framework/CoreGraphics")
+    required_dependencies = ("/System/Library/Frameworks/UIKit.framework/UIKit",
+                            "/System/Library/Frameworks/Foundation.framework/Foundation",
+                            "/System/Library/Frameworks/UniformTypeIdentifiers.framework/UniformTypeIdentifiers",
+                            "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
     for dependency in required_dependencies:
-        if not any(item.endswith(dependency) for item in main_metadata["dependencies"]):
+        if dependency not in main_metadata["dependencies"]:
             raise ValueError(f"RxProbe Mach-O is missing the linked framework dependency {dependency}")
-    if not any(re.search(r"/libz(?:\.1)?\.dylib$", item) for item in main_metadata["dependencies"]):
+    validate_system_dependencies(main_metadata["dependencies"], "RxProbe executable")
+    validate_system_dependencies(reference_metadata["dependencies"], "RxReference framework")
+    if "/usr/lib/libz.1.dylib" not in main_metadata["dependencies"]:
         raise ValueError("RxProbe Mach-O is missing its system zlib dependency")
-    if not any(item.endswith("/libobjc.A.dylib") for item in main_metadata["dependencies"]):
+    if "/usr/lib/libobjc.A.dylib" not in main_metadata["dependencies"]:
         raise ValueError("RxProbe Mach-O is missing the Objective-C runtime dependency")
-    expected_sdk = tuple(int(component) for component in sdk_version.split("."))
+    expected_sdk = normalize_version(sdk_version)
     for label, metadata in (("RxProbe executable", main_metadata), ("RxReference framework", reference_metadata)):
-        actual_sdk = tuple(int(component) for component in metadata["sdk"].split("."))
-        if actual_sdk[:len(expected_sdk)] != expected_sdk:
+        actual_sdk = normalize_version(metadata["sdk"])
+        if actual_sdk != expected_sdk:
             raise ValueError(f"{label} was linked with SDK {metadata['sdk']}, expected {sdk_version}")
-        if metadata["minimumOS"] != "18.0.0":
+        if normalize_version(metadata["minimumOS"]) != (18, 0):
             raise ValueError(f"{label} minimum iOS version is {metadata['minimumOS']}, expected 18.0")
     framework_info_path = app / "Frameworks/RxReference.framework/Info.plist"
     if not framework_info_path.is_file():
@@ -196,15 +263,27 @@ def verify_artifacts(app_path, ipa_path, zip_path, source_revision, xcode_versio
             framework_info.get("CFBundlePackageType") != "FMWK" or
             framework_info.get("CFBundleIdentifier") != "com.recompilex.RxProbe.RxReference"):
         raise ValueError("RxReference framework bundle metadata is incompatible")
+    embedded_frameworks = set()
+    for path in app.rglob("*.framework"):
+        if path.is_symlink():
+            raise ValueError("RxProbe app contains a symbolic-link framework bundle")
+        if path.is_dir():
+            embedded_frameworks.add(path.relative_to(app).as_posix())
+    if embedded_frameworks != {"Frameworks/RxReference.framework"}:
+        raise ValueError(f"RxProbe embedded framework layout is unexpected: {sorted(embedded_frameworks)}")
     ipa_infos, ipa_entries = archive_entries(ipa)
+    ipa_info_by_name = {info.filename: info for info in ipa_infos}
     apps = [name[:-len("Info.plist")] for name in ipa_entries
             if name.startswith("Payload/") and name.endswith(".app/Info.plist")]
     if len(apps) != 1:
         raise ValueError("unsigned IPA must contain exactly one Payload application")
     app_root = apps[0]
+    if app_root != "Payload/RxProbe.app/":
+        raise ValueError("unsigned IPA application path must be Payload/RxProbe.app/")
     if any(not name.startswith(app_root) for name in ipa_entries):
         raise ValueError("unsigned IPA contains files outside its single Payload application")
     app_files = {}
+    app_modes = {}
     app_bytes = 0
     app_directories = {app_root + path.relative_to(app).as_posix().rstrip("/") + "/"
                        for path in app.rglob("*") if path.is_dir()}
@@ -222,12 +301,13 @@ def verify_artifacts(app_path, ipa_path, zip_path, source_revision, xcode_versio
                 raise ValueError("built app bundle exceeds the artifact verification size bound")
             app_bytes += size
             app_files[app_root + relative] = path.read_bytes()
+            app_modes[app_root + relative] = stat.S_IMODE(path.stat().st_mode)
     bundled_files = {name: data for name, data in ipa_entries.items() if name.startswith(app_root) and not name.endswith("/")}
     if set(bundled_files) != set(app_files):
         missing = sorted(set(app_files) - set(bundled_files))
         unexpected = sorted(set(bundled_files) - set(app_files))
         raise ValueError(f"IPA app bundle file list differs from validated app: missing={missing[:3]} unexpected={unexpected[:3]}")
-    expected_directories = app_directories | {"Payload/"}
+    expected_directories = app_directories | {"Payload/", app_root}
     actual_directories = {info.filename for info in ipa_infos if info.is_dir()}
     if actual_directories != expected_directories:
         missing = sorted(expected_directories - actual_directories)
@@ -237,9 +317,20 @@ def verify_artifacts(app_path, ipa_path, zip_path, source_revision, xcode_versio
         actual = ipa_entries.get(member)
         if actual is None or digest(actual) != digest(expected):
             raise ValueError(f"IPA member differs from the validated app bundle: {member}")
+        info = ipa_info_by_name.get(member)
+        if info is None or stat.S_IMODE(info.external_attr >> 16) != app_modes[member]:
+            raise ValueError(f"IPA member permissions differ from the validated app bundle: {member}")
     for name in ipa_entries:
         if name.startswith(app_root) and ("/_CodeSignature/" in name or name.endswith("/embedded.mobileprovision")):
             raise ValueError(f"unsigned IPA contains a signature or provisioning file: {name}")
+    for path in app.rglob("*"):
+        relative_parts = path.relative_to(app).parts
+        if "_CodeSignature" in relative_parts or path.name in ("embedded.mobileprovision", "embedded.provisionprofile"):
+            raise ValueError(f"unsigned app bundle contains signing or provisioning material: {path.relative_to(app)}")
+    if not ((app / "RxProbe").stat().st_mode & 0o111):
+        raise ValueError("built RxProbe executable is missing executable file permissions")
+    if not ((app / "Frameworks/RxReference.framework/RxReference").stat().st_mode & 0o111):
+        raise ValueError("built RxReference framework executable is missing executable file permissions")
     if not any(info.filename == app_root + "RxProbe" and (info.external_attr >> 16) & 0o111 for info in ipa_infos):
         raise ValueError("IPA executable is missing executable file permissions")
     if not any(info.filename == app_root + "Frameworks/RxReference.framework/RxReference" and
@@ -253,13 +344,13 @@ def verify_artifacts(app_path, ipa_path, zip_path, source_revision, xcode_versio
     if wrapped_ipa is None or digest(wrapped_ipa) != digest(ipa_bytes):
         raise ValueError("LiveContainer ZIP does not preserve the IPA byte-for-byte")
     app_manifest = {
-        name[len(app_root):]: {"bytes": len(data), "sha256": digest(data)}
+        name[len(app_root):]: {"bytes": len(data), "mode": app_modes[name], "sha256": digest(data)}
         for name, data in sorted(app_files.items())
     }
     return {
         "schemaVersion": 1,
         "sourceRevision": source_revision,
-        "toolchain": {"xcode": xcode_version.strip(), "xcodeBuild": xcode_build.strip(), "sdk": sdk_version,
+        "toolchain": {"xcode": xcode_version.strip(), "xcodeBuild": xcode_build.strip(), "sdk": ".".join(map(str, expected_sdk)),
                        "targetArchitecture": "arm64", "deploymentTarget": "18.0"},
         "bundle": {"identifier": app_info["CFBundleIdentifier"], "executable": app_info["CFBundleExecutable"],
                    "main": {**main_metadata, "bytes": len(main_image), "sha256": digest(main_image)},

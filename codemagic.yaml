@@ -19,6 +19,14 @@ workflows:
       - RxProbe-unsigned.ipa
       - RxProbe-unsigned.zip
       - RxProbe-unsigned-manifest.json
+      - build-rx-probe/rxprobe-cmake-configure.log
+      - build-rx-probe/rxprobe-target-settings.log
+      - build-rx-probe/rxreference-target-settings.log
+      - build-rx-probe/rxprobe-build-settings.log
+      - build-rx-probe/rxprobe-xcodebuild.log
+      - build-rx-probe/rxprobe-app-provenance.json
+      - build-rx-probe/Release-iphoneos/RxProbe.app/**
+      - build-rx-probe/unvalidated-candidate.*/**
   recompilex-ios-libraries:
     name: RecompileX iOS libraries
     instance_type: mac_mini_m2

@@ -62,12 +62,14 @@ def make_fixture(root):
         "UIApplicationSceneManifest": {},
     }
     (app / "Info.plist").write_bytes(plistlib.dumps(info))
+    (app / "Info.plist").chmod(0o644)
     reference_info = {
         "CFBundleIdentifier": "com.recompilex.RxProbe.RxReference",
         "CFBundleExecutable": "RxReference",
         "CFBundlePackageType": "FMWK",
     }
     (framework / "Info.plist").write_bytes(plistlib.dumps(reference_info))
+    (framework / "Info.plist").chmod(0o644)
     main_commands = [build_version(), rpath("@executable_path/Frameworks")]
     main_commands.extend(dylib_command(0x0C, path) for path in DEPENDENCIES)
     main = make_macho(2, main_commands)
@@ -79,8 +81,17 @@ def make_fixture(root):
     reference_executable.write_bytes(reference)
     reference_executable.chmod(0o755)
     ipa = root / "RxProbe-unsigned.ipa"
+    wrapper = root / "RxProbe-unsigned.zip"
+    refresh_archives(root, app, ipa, wrapper)
+    return app, ipa, wrapper
+
+
+def refresh_archives(root, app, ipa, wrapper):
+    executable = app / "RxProbe"
+    reference_executable = app / "Frameworks/RxReference.framework/RxReference"
     with zipfile.ZipFile(ipa, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("Payload/", b"")
+        archive.writestr("Payload/RxProbe.app/", b"")
         for path in sorted(app.rglob("*")):
             relative = path.relative_to(root).as_posix()
             if path.is_dir():
@@ -91,10 +102,35 @@ def make_fixture(root):
                 executable_mode = path in (executable, reference_executable)
                 item.external_attr = ((0o100755 if executable_mode else 0o100644) << 16)
                 archive.writestr(item, path.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
-    wrapper = root / "RxProbe-unsigned.zip"
     with zipfile.ZipFile(wrapper, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.write(ipa, ipa.name)
-    return app, ipa, wrapper
+
+
+def signature_image(state, file_type=2):
+    commands = [build_version(), rpath("@executable_path/Frameworks")]
+    commands.extend(dylib_command(0x0C, path) for path in DEPENDENCIES)
+    signature = b""
+    if state == "empty":
+        commands.append(command(0x1D, struct.pack("<II", 0, 0)))
+    else:
+        code_directory = struct.pack(">IIII", 0xFADE0C02, 16, 0x20001, 0x2)
+        blobs = [code_directory]
+        slots = [0]
+        if state == "identity-signed":
+            slots.append(0x10000)
+            blobs.append(struct.pack(">II", 0xFADE0B01, 8))
+        blob_offset = 12 + len(slots) * 8
+        indices = []
+        for slot, blob in zip(slots, blobs):
+            indices.append((slot, blob_offset))
+            blob_offset += len(blob)
+        superblob_size = blob_offset
+        index_bytes = b"".join(struct.pack(">II", slot, offset) for slot, offset in indices)
+        signature = struct.pack(">III", 0xFADE0CC0, superblob_size, len(indices)) + index_bytes + b"".join(blobs)
+        signature_offset = 32 + sum(len(item) for item in commands) + 16
+        commands.append(command(0x1D, struct.pack("<II", signature_offset, len(signature))))
+    image = make_macho(file_type, commands) + signature
+    return image
 
 
 class RxProbeArtifactVerificationTests(unittest.TestCase):
@@ -104,6 +140,7 @@ class RxProbeArtifactVerificationTests(unittest.TestCase):
             manifest = verify_artifacts.verify_artifacts(app, ipa, wrapper, SOURCE_REVISION, "26.6", "17F113", "26.5")
             self.assertEqual(manifest["sourceRevision"], SOURCE_REVISION)
             self.assertEqual(manifest["bundle"]["main"]["architecture"], "arm64")
+            self.assertEqual(manifest["bundle"]["main"]["codeSignatureState"], "absent")
             self.assertIn("@executable_path/Frameworks", manifest["bundle"]["main"]["runpaths"])
             self.assertEqual(manifest["bundle"]["reference"]["installName"], "@rpath/RxReference.framework/RxReference")
             self.assertEqual(manifest["bundle"]["files"]["RxProbe"]["sha256"], verify_artifacts.digest((app / "RxProbe").read_bytes()))
@@ -116,6 +153,16 @@ class RxProbeArtifactVerificationTests(unittest.TestCase):
             written = json.loads(output.read_text())
             self.assertEqual(written["ipa"]["sha256"], manifest["ipa"]["sha256"])
             self.assertEqual(written["toolchain"]["xcodeBuild"], "17F113")
+
+    def test_normalizes_sdk_and_minimum_os_versions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app, ipa, wrapper = make_fixture(Path(directory))
+            info = plistlib.loads((app / "Info.plist").read_bytes())
+            info["MinimumOSVersion"] = "18.0.0"
+            (app / "Info.plist").write_bytes(plistlib.dumps(info))
+            refresh_archives(Path(directory), app, ipa, wrapper)
+            manifest = verify_artifacts.verify_artifacts(app, ipa, wrapper, SOURCE_REVISION, "26.6", "17F113", "26.5.0")
+            self.assertEqual(manifest["toolchain"]["sdk"], "26.5")
 
     def test_rejects_tampered_ipa_and_unsigned_signature_files(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -151,18 +198,82 @@ class RxProbeArtifactVerificationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "CoreGraphics.framework/CoreGraphics"):
                 verify_artifacts.verify_artifacts(app, ipa, wrapper, SOURCE_REVISION, "26.6", "17F113", "26.5")
 
+    def test_rejects_non_system_framework_and_library_install_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app, ipa, wrapper = make_fixture(Path(directory))
+            fake_frameworks = tuple(
+                path.replace("/System/Library/Frameworks/", "/private/Frameworks/")
+                if "UIKit.framework" in path else path
+                for path in DEPENDENCIES
+            )
+            (app / "RxProbe").write_bytes(make_macho(2, [build_version(), rpath("@executable_path/Frameworks"),
+                                                          *[dylib_command(0x0C, path) for path in fake_frameworks]]))
+            refresh_archives(Path(directory), app, ipa, wrapper)
+            with self.assertRaisesRegex(ValueError, "missing the linked framework dependency"):
+                verify_artifacts.verify_artifacts(app, ipa, wrapper, SOURCE_REVISION, "26.6", "17F113", "26.5")
+            bad_library = tuple("@rpath/evil.dylib" if path == "/usr/lib/libz.1.dylib" else path for path in DEPENDENCIES)
+            (app / "RxProbe").write_bytes(make_macho(2, [build_version(), rpath("@executable_path/Frameworks"),
+                                                          *[dylib_command(0x0C, path) for path in bad_library]]))
+            refresh_archives(Path(directory), app, ipa, wrapper)
+            with self.assertRaisesRegex(ValueError, "unexpected dynamic dependency"):
+                verify_artifacts.verify_artifacts(app, ipa, wrapper, SOURCE_REVISION, "26.6", "17F113", "26.5")
+
+    def test_rejects_unexpected_embedded_framework_layout(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app, ipa, wrapper = make_fixture(Path(directory))
+            (app / "Frameworks/Unexpected.framework").mkdir()
+            with self.assertRaisesRegex(ValueError, "embedded framework layout is unexpected"):
+                verify_artifacts.verify_artifacts(app, ipa, wrapper, SOURCE_REVISION, "26.6", "17F113", "26.5")
+
+    def test_empty_code_signature_command_is_not_mistaken_for_signed_code(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app, ipa, wrapper = make_fixture(Path(directory))
+            (app / "RxProbe").write_bytes(signature_image("empty"))
+            refresh_archives(Path(directory), app, ipa, wrapper)
+            manifest = verify_artifacts.verify_artifacts(app, ipa, wrapper, SOURCE_REVISION, "26.6", "17F113", "26.5")
+            self.assertEqual(manifest["bundle"]["main"]["codeSignatureState"], "empty")
+
     def test_rejects_signed_macho_and_wrong_architecture(self):
         with tempfile.TemporaryDirectory() as directory:
             app, ipa, wrapper = make_fixture(Path(directory))
-            signed_main = make_macho(2, [build_version(), rpath("@executable_path/Frameworks"),
-                                         *[dylib_command(0x0C, path) for path in DEPENDENCIES],
-                                         command(0x1D, struct.pack("<II", 0, 0))])
-            (app / "RxProbe").write_bytes(signed_main)
-            with self.assertRaisesRegex(ValueError, "must not contain Mach-O code signatures"):
+            (app / "RxProbe").write_bytes(signature_image("ad-hoc-signed"))
+            refresh_archives(Path(directory), app, ipa, wrapper)
+            with self.assertRaisesRegex(ValueError, "ad-hoc-signed"):
+                verify_artifacts.verify_artifacts(app, ipa, wrapper, SOURCE_REVISION, "26.6", "17F113", "26.5")
+            (app / "RxProbe").write_bytes(signature_image("identity-signed"))
+            refresh_archives(Path(directory), app, ipa, wrapper)
+            with self.assertRaisesRegex(ValueError, "identity-signed"):
                 verify_artifacts.verify_artifacts(app, ipa, wrapper, SOURCE_REVISION, "26.6", "17F113", "26.5")
             x86_header = struct.pack("<IiiIIIII", 0xFEEDFACF, 0x01000007, 3, 2, 0, 0, 0, 0)
             (app / "RxProbe").write_bytes(x86_header)
+            refresh_archives(Path(directory), app, ipa, wrapper)
             with self.assertRaisesRegex(ValueError, "not an ARM64 Mach-O"):
+                verify_artifacts.verify_artifacts(app, ipa, wrapper, SOURCE_REVISION, "26.6", "17F113", "26.5")
+
+    def test_rejects_malformed_signature_ranges(self):
+        with tempfile.TemporaryDirectory() as directory:
+            app, ipa, wrapper = make_fixture(Path(directory))
+            commands = [build_version(), rpath("@executable_path/Frameworks")]
+            commands.extend(dylib_command(0x0C, path) for path in DEPENDENCIES)
+            commands.append(command(0x1D, struct.pack("<II", 0xFFFFFFF0, 20)))
+            (app / "RxProbe").write_bytes(make_macho(2, commands))
+            refresh_archives(Path(directory), app, ipa, wrapper)
+            with self.assertRaisesRegex(ValueError, "out-of-bounds LC_CODE_SIGNATURE"):
+                verify_artifacts.verify_artifacts(app, ipa, wrapper, SOURCE_REVISION, "26.6", "17F113", "26.5")
+            commands = [build_version(), rpath("@executable_path/Frameworks")]
+            commands.extend(dylib_command(0x0C, path) for path in DEPENDENCIES)
+            signature_offset = 32 + sum(len(item) for item in commands) + 16
+            commands.append(command(0x1D, struct.pack("<II", signature_offset, 12)))
+            (app / "RxProbe").write_bytes(make_macho(2, commands) + bytes(12))
+            refresh_archives(Path(directory), app, ipa, wrapper)
+            with self.assertRaisesRegex(ValueError, "malformed embedded code signature superblob"):
+                verify_artifacts.verify_artifacts(app, ipa, wrapper, SOURCE_REVISION, "26.6", "17F113", "26.5")
+            commands = [build_version(), rpath("@executable_path/Frameworks")]
+            commands.extend(dylib_command(0x0C, path) for path in DEPENDENCIES)
+            commands.extend((command(0x1D, struct.pack("<II", 0, 0)), command(0x1D, struct.pack("<II", 0, 0))))
+            (app / "RxProbe").write_bytes(make_macho(2, commands))
+            refresh_archives(Path(directory), app, ipa, wrapper)
+            with self.assertRaisesRegex(ValueError, "duplicate LC_CODE_SIGNATURE"):
                 verify_artifacts.verify_artifacts(app, ipa, wrapper, SOURCE_REVISION, "26.6", "17F113", "26.5")
 
     def test_rejects_unsafe_archive_and_nonmatching_wrapper(self):

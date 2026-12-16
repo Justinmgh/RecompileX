@@ -5,18 +5,36 @@ script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 repo_root=$(cd -- "$script_dir/../../.." && pwd)
 build_dir=$(mktemp -d "${TMPDIR:-/tmp}/rx-probe-tests.XXXXXX")
 trap 'rm -rf "$build_dir"' EXIT
-cxx=${CXX:-g++}
+case "$(uname -s)" in
+    Darwin) cxx=${RXPROBE_HOST_CXX:-$(xcrun --find clang++)} ;;
+    *) cxx=${RXPROBE_HOST_CXX:-${CXX:-g++}} ;;
+esac
+if ! command -v "$cxx" >/dev/null 2>&1; then
+    echo "RxProbe host C++ compiler is unavailable: $cxx" >&2
+    exit 1
+fi
+printf 'RxProbe portable tests use: %s\n' "$cxx"
 common=( -std=c++20 -Wall -Wextra -Werror -O2 )
 strict=( -std=c++20 -Wall -Wextra -Wconversion -Wsign-conversion -Werror -fsyntax-only )
 includes=( -I"$repo_root/core/relinker/domain/include" -I"$repo_root/core/relinker/elfpatcher/include" )
 signature="$repo_root/core/relinker/elfpatcher/src/macos/MacOsCodeSignature.cpp"
 probe_sources=( "$script_dir/Probe.cpp" "$script_dir/Signature.cpp" "$script_dir/IpaArchive.cpp" "$signature" )
 
-bash -n "$repo_root/tools/ios/build-rx-probe.sh" "$repo_root/tools/ios/package-unsigned-ipa.sh"
-python3 -m py_compile "$script_dir/preflight.py" "$script_dir/test_preflight.py" "$script_dir/verify_artifacts.py" "$script_dir/test_verify_artifacts.py" "$script_dir/test_probe.py" "$script_dir/test_ipa_archive.py"
+for shell_script in \
+    "$repo_root/tools/ios/build-rx-probe.sh" \
+    "$repo_root/tools/ios/package-rx-probe-app.sh" \
+    "$repo_root/tools/ios/package-unsigned-ipa.sh" \
+    "$repo_root/tools/ios/probe/test-host.sh" \
+    "$repo_root/tools/ios/verify-codemagic-build-context.sh" \
+    "$repo_root/tools/ios/prepare-hosted-runner.sh"; do
+    bash -n "$shell_script"
+done
+python3 -m py_compile "$script_dir/app_provenance.py" "$script_dir/preflight.py" "$script_dir/test_preflight.py" "$script_dir/verify_artifacts.py" "$script_dir/test_verify_artifacts.py" "$script_dir/test_package_rx_probe_app.py" "$script_dir/test_app_provenance.py" "$script_dir/test_probe.py" "$script_dir/test_ipa_archive.py"
 python3 "$script_dir/preflight.py" --root "$repo_root"
 python3 "$script_dir/test_preflight.py"
 python3 "$script_dir/test_verify_artifacts.py"
+python3 "$script_dir/test_app_provenance.py"
+python3 "$script_dir/test_package_rx_probe_app.py"
 
 "$cxx" "${strict[@]}" "$script_dir/IpaArchive.cpp"
 "$cxx" "${strict[@]}" "${includes[@]}" "$script_dir/Probe.cpp"
