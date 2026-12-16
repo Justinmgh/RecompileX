@@ -13,6 +13,7 @@
 - Preserve LiveContainer compatibility and the shared IPA/ZIP artifact path. No game binaries, firmware, keys or private logs are included in the branding assets.
 - Preserve LiveContainer compatibility and the shared IPA/ZIP artifact path. No game files or device logs enter GitHub or provider artifacts.
 - **P0 — full offline on-device Dreaming Sarah recompilation.** The acceptance run must begin with original local PS5 files and finish with newly translated native ARM64 code, a linked Game.dylib, branded unsigned IPA export, LiveContainer signing/import and interactive gameplay with graphics/audio/controller input, all offline and without a computer. Existing physical gameplay uses a desktop-produced Game.dylib and is explicitly an intermediate control. No clean-device acceptance run has occurred.
+- **Phase A native IPA export is implemented in source, not yet iOS-built or physically validated.** RxProbe retains its fresh random challenge dylib, safely imports the unsigned RxProbe IPA template, validates bundle and ARM64 Mach-O metadata, embeds the generated dylib and a challenge/hash record, writes and rereads the IPA and LiveContainer ZIP, records artifact SHA-256 hashes, and hands the files to the iOS share sheet. After LiveContainer signing, the app loads that packaged image and calls its actual `_rx_probe` export; the interpreter remains diagnostic only. These changes have portable Linux C++ regression coverage. The current Cloud environment has g++ and system zlib but no CMake, Xcode, or iOS SDK, so Objective-C++/UIKit integration and device behavior remain unverified. A user-authorized manual RxProbe build is the next required validation step.
 - Keep GitHub as the source and management platform; preserve manual GitHub-hosted macOS runner choices and security improvements. Codemagic remains the active manual provider. Bitrise is a promising long-term option after support confirmed ephemeral single-job VMs, repository scope and Xcode 26.6; its shared cache has no GitHub branch scoping. Do not integrate or activate it without separate instructions. WarpBuild is discontinued for personal GitHub accounts.
 - Keep this document current for Codex and the Game Troubleshooting and Development ChatGPT project. Keep raw logs and investigation notes out of the repository.
 
@@ -162,14 +163,17 @@ The next P0 is full offline on-device recompilation, through these phases:
 (A) generated challenge Mach-O in an unsigned IPA, LiveContainer signing and
 execution; (B) safe local game/player IPA packaging; (C) in-process native
 compilation and Mach-O linking; (D) end-to-end conversion from original game
-files. No phase has passed its full physical acceptance test. RxProbe already
-generates a fresh random ARM64 Mach-O and validates its structure on-device,
-but deletes the image after direct `dlopen` fails. It does not export an IPA.
-The next implementation milestone is a native ZIP/template package path and
-Files export, followed by LiveContainer signing and execution. Keep C++ as the
-reference translator, compare LLVM IR/direct ARM64 only as evidence warrants,
-and exclude compiler components from exported game IPAs. No JIT, interpreter
-or emulation is permitted.
+files. Phase A packaging is now implemented and portable native tests pass,
+but no phase has passed its full physical acceptance test. RxProbe retains the
+fresh random ARM64 Mach-O, validates an unsigned RxProbe template, embeds the
+challenge and integrity record, exports an unsigned IPA and LiveContainer ZIP
+through the iOS share sheet, and is prepared to call the packaged function
+after LiveContainer signing. This source has not yet been compiled with Xcode
+or run on an iPhone. The next milestone is a user-authorized manual RxProbe
+build and physical package/import/native-call test. Keep C++ as the reference
+translator, compare LLVM IR/direct ARM64 only as evidence warrants, and
+exclude compiler components from exported game IPAs. No JIT, interpreter or
+emulation is permitted.
 
 | Pipeline element | Reusable today | iPhone conversion work still required |
 | --- | --- | --- |
@@ -179,15 +183,25 @@ or emulation is permitted.
 | ARM64 compilation | Current pipeline calls `clang++-18` on generated C++ with custom Linux host headers and `--target=arm64-apple-ios18.0`. | Linux host headers are not an iOS sysroot. An iOS-compatible Clang frontend, libc++/SDK headers and runtime must be proven; desktop compiler subprocesses are not assumed available. |
 | Mach-O link and inspection | Current path uses `ld64.lld-18`, `llvm-nm`, `llvm-objdump` and `llvm-readelf`; portable Python Mach-O inspection exists. | Exercise LLD's in-process linker API on iOS first, preserve symbol/dependency checks, and compare linked outputs to Linux reference fixtures. |
 | Runtime and libraries | Native RxPlayer, generic runtime and validated PRX artifacts can be imported locally. | Local picker/import, provenance validation, bounded transactional package assembly and clean-output acceptance. |
-| IPA creation | Desktop uses Python `zipfile` plus external `zip`; branded IPA and integrity utilities are reusable as specifications. | Native safe ZIP read/write, traversal/size/duplicate protection, atomic export through iOS Files/share sheet, and LiveContainer signing validation. |
+| IPA creation | Desktop uses Python `zipfile` plus external `zip`; branded IPA and integrity utilities remain reference implementations. `tools/ios/probe/IpaArchive.*` now provides native bounded ZIP read/write/replace, generic unsigned ARM64/iPhoneOS executable/layout validation, an RxProbe wrapper requiring its bundled reference, archive/path validation, cancellation checkpoints and transactional output. The app parses and checks bundle metadata. | Build and physically validate the iOS picker/share-sheet path and LiveContainer signature/execution. Extend the memory-based Phase A limits to streaming/checkpointed handling before large game IPAs in Phase B. |
 
-Compiler licensing and redistribution must be reviewed before bundling LLVM or
-other toolchain code. iPhone memory, storage, thermal and battery budgets are
-unknown; collect measurements before selecting worker count or cache policy.
-The existing RxProbe workflow is the smallest manual iOS build target, but it
-does not contain the IPA export implementation yet and has not been triggered
-for this task. This Cloud Linux environment has no Xcode/iOS SDK and no CMake,
-so its native iOS target and host probe tests could not be built here.
+The package implementation uses the iOS system zlib (`-lz`); it does not add
+an archive dependency. The initialized `3rdparty/ZArchive` is a custom
+Zstandard format, not ZIP, and cannot read/write IPA archives. Phase A ZIP
+handling rejects ZIP64 and uses bounded in-memory entries (128 MiB input,
+256 MiB expanded data, 64 MiB per entry in the app); these limits are suitable
+for the small RxProbe control only. Large game-resource packaging needs a
+streaming, checkpointed implementation before Phase B. Compiler licensing and
+redistribution must be reviewed before bundling LLVM or other toolchain code.
+iPhone memory, storage, thermal and battery budgets are unknown; collect
+measurements before selecting worker count or cache policy. The existing
+manual RxProbe workflow is still the smallest build target; it now compiles
+the native packager source but has not been run for this change. This Cloud
+Linux environment has g++ and system zlib, but no CMake, Xcode or iOS SDK.
+`tools/ios/probe/test-host.sh` compiles and runs the portable archive, malformed
+ZIP, interoperability, generated-challenge packaging and prior probe tests
+without CMake. The Objective-C++ app and its UIKit integration remain
+uncompiled here.
 
 | Task | Progress |
 | --- | --- |
@@ -199,7 +213,7 @@ so its native iOS target and host probe tests could not be built here.
 | Official RecompileX branding | The supplied README, logo, gameplay screenshots and icon master are integrated. The original AnyPS5 README and localized pages are archived under `docs/upstream`; native player and existing unsigned IPA workflows use RecompileX names/icons while preserving RxPlayer, app identifiers and binaries. A 1280x640 social preview is prepared. Remote repository description, topics and social-preview metadata remain pending because this session has no authenticated metadata-write tool. |
 | Native iOS player / build path | Codemagic retains the full manual fallback and separate manual AGC and libc PRX-only workflows. Pre-build provenance validation checks clean source, recursive pinned submodules (including committed `update = none` exclusions), target and SDK before compilation. Post-build manifest generation repeats provenance and verifies Mach-O metadata/hashes. |
 | Codemagic native builds | Five targeted AGC runs were user-started. The third exposed the fixed-address conflict; the fourth delivered a provenance-verified relocation PRX and was physically validated; the fifth reached a first rendered frame and loaded game resources. The user reports successful RxProbe ZIP download and standalone installation. No remote build was initiated in this session. |
-| RxProbe and on-device export (current P0 Phase A) | User reports the scene UI, bundled reference and generated ARM64 Mach-O diagnostics work in LiveContainer. Direct generated-dylib `dlopen` fails with `code signature invalid` (errno 1). Stop treating direct loading as the acceptance path; implement unsigned IPA export and verify LiveContainer signing/execution. |
+| RxProbe and on-device export (current P0 Phase A) | Existing scene UI, bundled reference, and fresh ARM64 Mach-O generation remain physically validated; direct uninstalled `dlopen` previously failed with `code signature invalid` (errno 1). New native ZIP/template packaging, unsigned IPA/LiveContainer ZIP export, integrity metadata, share UI and post-install native call verification are implemented but not iOS-built. Portable archive and probe tests pass. Next: manually build RxProbe, package a freshly generated challenge into its unsigned IPA template, import through LiveContainer, and require the packaged `_rx_probe` call to return the recorded random challenge. |
 
 ### Vulkan instance negotiation and physical validation
 
@@ -675,12 +689,24 @@ native-code control. Preserve the existing diagnostics and evidence.
 The user now reports RxProbe launches in LiveContainer, the scene UI is visible,
 and the bundled native reference loads and returns 42. On-device generation
 creates a native ARM64 Mach-O; independent inspection confirms the expected
-random challenge and CodeDirectory page hashes. Direct `dlopen` still fails
-with `code signature invalid` (errno 1). Signing/trust enforcement is the
-leading explanation, but a format defect remains possible. RxProbe currently
-does not create or export an IPA containing the fresh generated challenge.
-Implement that path and delegate signing to LiveContainer; do not attempt to
-bypass platform signing enforcement.
+random challenge and CodeDirectory page hashes. Direct `dlopen` of the
+uninstalled image previously failed with `code signature invalid` (errno 1).
+That direct-load failure is retained as historical evidence; the new
+acceptance path puts the generated image into a fresh unsigned IPA and lets
+LiveContainer perform the supported installation signing. No package/import
+or post-signing call has yet been physically tested.
+
+`tools/ios/probe/IpaArchive.*` implements portable ZIP read/write/replace,
+template validation, CRC and path/type checks, bounded resource limits,
+cancellation checkpoints and transactional output. RxProbe now preserves a
+generated challenge in its app cache, validates the unsigned base app and
+ARM64 Mach-O, embeds the challenge dylib and JSON metadata, writes/verifies
+the IPA and LiveContainer ZIP, and shares the artifacts with an integrity
+record. On relaunch, packaged mode reads the expected challenge and calls
+`_rx_probe` from the embedded generated image; only a native return matching
+that challenge reports PASS. Interpreter output is not used. The user guide
+in [IOS.md](IOS.md#phase-a-challenge-ipa-validation) contains the manual
+build and device test sequence.
 
 Implementation `a4d0fa7b01d2a431fd10490d7287c7a19d1fd599` adds a scene
 delegate and a window attached to the connecting UIWindowScene. The original
@@ -694,30 +720,13 @@ markers. If the screen remains black, check the last marker in
 `Documents/last-stage.txt` or the local console. Absence of a marker alone
 does not establish a signing failure.
 
-For the next user-initiated device test, use the same ZIP and iOS version
-in LiveContainer and standalone. Launch offline without a debugger.
-
-1. Tap **1. Bundled**. The app explicitly opens the embedded Xcode-built
-   RxReference framework and looks up `rx_probe_reference` expecting 42.
-   It is embedded without startup linkage. Xcode signs on copy in signed
-   builds. The existing unsigned IPA still needs normal installation signing
-   of the app and nested framework. A missing CMS or team field makes the
-   conventional signing control inconclusive. Presence alone proves no trust.
-2. Tap **2. Generate**. A random challenge is encoded in a new ad hoc dylib
-   on the phone. Readback checks the structure and page hashes with
-   CommonCrypto, then interprets MOVZ and RET as data. The native attempt
-   separately records open, lookup and return. Only a matching native return
-   establishes native success for this image and installation.
-3. Scroll or select text, **Copy** or **Export** the report locally. The
-   history is saved atomically at each stage and trimmed near 64K characters.
-   Review paths before sharing redacted results. Report the install method,
-   OS and container versions. No automatic upload is configured.
-
-If the bundled control succeeds and generation fails, the process can load
-at least one embedded library. Location, signature identity, trust and image
-layout still differ. If both fail, check framework packaging and installation
-signing first. A failed structural check is distinct from a loader rejection.
-Record any dyld or system policy diagnostics before assigning a cause. Apple's
+Use the unsigned IPA challenge test documented in
+[IOS.md](IOS.md#phase-a-challenge-ipa-validation). It checks the bundled
+reference, generates a fresh challenge, packages it, exports through Files,
+and delegates app signing to LiveContainer. Preserve the local report and
+installed-image hash; do not classify direct loading of the uninstalled
+generated dylib as success. No automatic upload is configured. Record any
+dyld or system policy diagnostics before assigning a cause. Apple's
 [app code signing process](https://support.apple.com/guide/security/app-code-signing-process-sec7c917bf14/web)
 describes checks on loaded libraries and signing teams. An ad hoc digest
 has no developer identity and cannot establish platform trust.
@@ -766,10 +775,11 @@ the reference backend. Continue evaluating LLVM IR recompilation and direct
 ARM64 machine-code generation, with the goal of fully offline on-device Mach-O
 generation and execution through supported signing and loading mechanisms.
 Investigate LiveContainer compatibility alongside standalone installation.
-The current signature rejection is unresolved, and the available evidence
-does not yet establish a platform restriction. Test native loading under the
-actual install methods and compare installed signature metadata before drawing
-conclusions.
+The direct uninstalled-image signature rejection remains unexplained, and the
+available evidence does not establish a platform restriction. The next test
+uses LiveContainer's supported app signing path; compare the original and
+installed image hashes and require a matching native return before drawing
+conclusions about generated-code execution.
 
 The two-instruction MOVZ/RET interpreter is an independent diagnostic control.
 It checks generated ARM64 instruction data when native loading fails. Keep its

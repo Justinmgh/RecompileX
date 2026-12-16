@@ -2,9 +2,10 @@ cmake_minimum_required(VERSION 3.20)
 project(RxProbe LANGUAGES CXX)
 
 set(relinker "${CMAKE_CURRENT_SOURCE_DIR}/../../../core/relinker")
-add_library(probe_image STATIC Probe.cpp Signature.cpp "${relinker}/elfpatcher/src/macos/MacOsCodeSignature.cpp")
+add_library(probe_image STATIC Probe.cpp Signature.cpp IpaArchive.cpp "${relinker}/elfpatcher/src/macos/MacOsCodeSignature.cpp")
 target_include_directories(probe_image PRIVATE "${relinker}/domain/include" "${relinker}/elfpatcher/include")
 target_compile_features(probe_image PUBLIC cxx_std_20)
+target_link_libraries(probe_image PUBLIC z)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
     enable_language(OBJCXX)
@@ -32,7 +33,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
         XCODE_ATTRIBUTE_INFOPLIST_KEY_UILaunchScreen_Generation YES
         XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC YES
         OBJCXX_STANDARD 20)
-    target_link_libraries(RxProbe PRIVATE probe_image "-framework UIKit" "-framework Foundation")
+    target_link_libraries(RxProbe PRIVATE probe_image "-framework UIKit" "-framework Foundation" "-framework UniformTypeIdentifiers")
 else()
     add_executable(probe_host Host.cpp)
     target_link_libraries(probe_host PRIVATE probe_image)
@@ -41,5 +42,12 @@ else()
         find_package(Python3 REQUIRED COMPONENTS Interpreter)
         add_test(NAME probe_signature COMMAND Python3::Interpreter
             "${CMAKE_CURRENT_SOURCE_DIR}/test_probe.py" $<TARGET_FILE:probe_host>)
+        add_executable(ipa_archive_tests IpaArchiveTests.cpp)
+        target_link_libraries(ipa_archive_tests PRIVATE probe_image)
+        add_test(NAME ipa_archive COMMAND ipa_archive_tests)
+        add_executable(ipa_archive_host IpaArchiveHost.cpp)
+        target_link_libraries(ipa_archive_host PRIVATE probe_image)
+        add_test(NAME ipa_archive_malformed COMMAND Python3::Interpreter
+            "${CMAKE_CURRENT_SOURCE_DIR}/test_ipa_archive.py" $<TARGET_FILE:ipa_archive_host>)
     endif()
 endif()

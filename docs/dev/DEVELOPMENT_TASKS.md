@@ -87,7 +87,7 @@ reset or discard unique commits or edits to recover repository access.
   IPA nor its game binaries are changed by the tool. The user has physically
   confirmed the official icon and RecompileX display name inside LiveContainer.
 - **Official RecompileX website milestone complete.** The user confirms the live homepage renders official branding and the first gameplay milestone. Keep the existing converter, release assets, progress/history and input-mapper routes. Do not redeploy or pursue history caching/progress optimization absent a correctness issue. Cloud read-only checks of the five public routes were denied by outbound network policy; they are not independently confirmed in this session. See `docs/dev/WEBSITE.md`.
-- **P0 fully offline on-device Dreaming Sarah recompilation.** Complete phases A–D from the latest user prompt. Begin at unsigned IPA challenge export and LiveContainer signing using the existing RxProbe, without treating its standalone generated dylib or any game artifact as completion. The Linux workspace has no Xcode/iOS SDK and currently lacks CMake; do not initiate a remote build. Preserve native ARM64 ahead-of-time code, C++ translation and the desktop pipeline. Never add JIT/interpreter/emulation or use precompiled Dreaming Sarah code for final acceptance. Record each device measurement and retain gameplay/presentation issues only where they block acceptance.
+- **P0 fully offline on-device Dreaming Sarah recompilation.** Continue phases A–D from the latest user prompt. Phase A's native challenge IPA packaging is implemented and its portable tests pass; the next step is a user-authorized manual RxProbe build and physical LiveContainer signing/execution validation. The Linux workspace has g++ and system zlib but no CMake or Xcode/iOS SDK; no remote build has been initiated. Preserve native ARM64 ahead-of-time code, C++ translation and the desktop pipeline. Never add JIT/interpreter/emulation or use precompiled Dreaming Sarah code for final acceptance. Record each device measurement and retain gameplay/presentation issues only where they block acceptance.
 - **Pages upstream release revision recovery implemented; independent real-asset preflight pending.** The user confirms the website is live. The release commit may be absent from the fork; `build_web.py` fetches the exact trusted AnyPS5 commit into a temporary bare repository, verifies its SHA and AST-parses only. Tests cover malformed revisions, fetch failure, mismatch and cleanup. Use `bash tools/preflight_pages.sh` in WSL for full local assembly. Cloud release/route requests were denied by proxy/network policy; no independent archive or route check is claimed.
 - **Third targeted AGC artifact (complete; physical test recorded).** The
   third user-started Codemagic build
@@ -129,16 +129,7 @@ reset or discard unique commits or edits to recover repository access.
   LiveContainer, and play. No PC, remote compilation, game upload, JIT,
   interpreter backend or conventional emulation. RxProbe phases A–D and the
   compiler/player architecture below define the staged implementation.
-- **RxProbe and signing evidence (Phase A P0, continue).** Physical testing
-  through LiveContainer confirms the scene-based UI works, the bundled native
-  reference loads and returns 42, and on-device generation produces a native
-  ARM64 Mach-O whose expected random challenge and ad hoc CodeDirectory hashes
-  independently verify. Direct `dlopen` of that generated dylib fails with
-  `code signature invalid`, errno 1. Platform trust/signing enforcement is the
-  leading explanation, but Mach-O/signature defects are not fully excluded.
-  Implement fresh challenge IPA export and LiveContainer signing before
-  considering direct loading again. Preserve all existing RxProbe diagnostics.
-  The two-instruction interpreter remains only an instruction-data diagnostic.
+- **RxProbe and signing evidence (Phase A P0, implementation ready for build validation).** Existing physical testing through LiveContainer confirms the scene-based UI works, the bundled native reference returns 42, and on-device generation produces a fresh ARM64 Mach-O. The generated image now remains available in the app cache for packaging. `IpaArchive.*` provides bounded native ZIP read/write/replace, template validation, path/type/CRC checks, cancellation checkpoints and transactional output; the app imports the unsigned RxProbe IPA, embeds the fresh challenge and integrity record, exports IPA/ZIP/report through the iOS share sheet, and calls the packaged `_rx_probe` after LiveContainer installation. Portable C++/Python regression tests pass. The Objective-C++ UI and iOS link have not been compiled in this Linux workspace, and no physical package/export/import/call test has occurred. Next: a user-authorized manual RxProbe build; then verify the exported random challenge and require the installed native function to return it. The two-instruction interpreter remains only an instruction-data diagnostic and cannot pass the acceptance check. Preserve all previous diagnostics.
 - **Codemagic native builds.** Keep the manual M2 workflows on trusted
   GitHub main. Preserve the original unsigned IPA and verified ZIP across
   providers. The ZIP resolves the reported Safari installation prompt. The

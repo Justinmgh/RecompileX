@@ -1,9 +1,14 @@
 #import <UIKit/UIKit.h>
 #import <TargetConditionals.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include "Probe.hpp"
+#include "IpaArchive.hpp"
 #include <dlfcn.h>
 #include <cstdlib>
 #include <exception>
+#include <algorithm>
+#include <atomic>
+#include <cstring>
 
 #if TARGET_OS_SIMULATOR || !defined(__arm64__)
 #error RxProbe requires a physical ARM64 iOS device
@@ -27,18 +32,29 @@ static NSString* appendRecord(NSString* stage) {
     return text;
 }
 
-@interface RxProbeController : UIViewController
+static std::atomic_bool packagingInProgress{false};
+static std::atomic_bool packagingCancelled{false};
+
+@interface RxProbeController : UIViewController <UIDocumentPickerDelegate>
 @property(nonatomic, strong) UITextView* status;
+@property(nonatomic, strong) NSURL* generatedImage;
+@property(nonatomic) std::uint16_t generatedChallenge;
+@property(nonatomic) BOOL packagedChallengeChecked;
 @end
 
 @implementation RxProbeController
 
 - (void)report:(NSString*)stage {
+    if (!NSThread.isMainThread) {
+        NSString* copied = [stage copy];
+        dispatch_async(dispatch_get_main_queue(), ^{ [self report:copied]; });
+        return;
+    }
     self.status.text = appendRecord(stage);
     [self.status scrollRangeToVisible:NSMakeRange(self.status.text.length, 0)];
 }
 
-- (void)loadProbe:(NSURL*)file expected:(unsigned)expected generated:(BOOL)generated {
+- (void)loadProbe:(NSURL*)file expected:(unsigned)expected generated:(BOOL)generated packaged:(BOOL)packaged {
     NSData* data = [NSData dataWithContentsOfURL:file];
     if (!data) {
         [self report:@"Library file missing or unreadable"];
@@ -46,9 +62,9 @@ static NSString* appendRecord(NSString* stage) {
     }
     try {
         const std::span<const std::uint8_t> image(static_cast<const std::uint8_t*>(data.bytes), data.length);
-        const auto summary = SignatureSummary(image, generated);
+        const auto summary = SignatureSummary(image, generated && !packaged);
         [self report:[NSString stringWithUTF8String:summary.c_str()]];
-        if (generated) {
+        if (generated && !packaged) {
             const auto result = InterpretProbe(image);
             [self report:[NSString stringWithFormat:@"Interpreted MOVZ + RET → %u (data only)", result]];
             if (result != expected) {
@@ -58,7 +74,7 @@ static NSString* appendRecord(NSString* stage) {
         }
     } catch (const std::exception& error) {
         [self report:[NSString stringWithFormat:@"Signature inspection failed — %s", error.what()]];
-        if (generated) return;
+        if (generated || packaged) return;
     }
 
     [self report:@"Native dlopen"];
@@ -68,7 +84,7 @@ static NSString* appendRecord(NSString* stage) {
         [self report:[NSString stringWithFormat:@"dlopen failed — %s", reason ? reason : "unknown"]];
         return;
     }
-    const char* name = generated ? "rx_probe" : "rx_probe_reference";
+    const char* name = generated || packaged ? "rx_probe" : "rx_probe_reference";
     [self report:[NSString stringWithFormat:@"Loaded. Looking up %s", name]];
     auto entry = reinterpret_cast<std::uint32_t (*)()>(dlsym(handle, name));
     if (!entry) {
@@ -83,16 +99,38 @@ static NSString* appendRecord(NSString* stage) {
 }
 
 - (void)runProbe:(UIButton*)sender {
+    if (packagingInProgress.load(std::memory_order_acquire)) {
+        [self report:@"Finish or cancel the current IPA export before generating another challenge."];
+        return;
+    }
     if (sender.tag == 1) {
         [self report:[NSString stringWithFormat:@"\n%@ · Bundled reference", NSDate.date]];
         NSURL* library = [NSBundle.mainBundle.privateFrameworksURL URLByAppendingPathComponent:@"RxReference.framework/RxReference"];
-        [self loadProbe:library expected:42 generated:NO];
+        [self loadProbe:library expected:42 generated:NO packaged:NO];
         return;
     }
     const auto challenge = static_cast<std::uint16_t>(1 + arc4random_uniform(65535));
     [self report:[NSString stringWithFormat:@"\n%@ · On-device generation, expected %u", NSDate.date, unsigned(challenge)]];
-    NSURL* file = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
-        URLByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingString:@".dylib"]];
+    self.generatedImage = nil;
+    NSURL* generatedDirectory = [[NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject
+        URLByAppendingPathComponent:@"Generated" isDirectory:YES];
+    NSError* directoryError = nil;
+    if (![NSFileManager.defaultManager createDirectoryAtURL:generatedDirectory withIntermediateDirectories:YES attributes:nil error:&directoryError]) {
+        [self report:[@"Cannot create generated-image directory. " stringByAppendingString:directoryError.localizedDescription ?: @"unknown error"]];
+        return;
+    }
+    NSArray<NSURL*>* previousImages = [NSFileManager.defaultManager contentsOfDirectoryAtURL:generatedDirectory includingPropertiesForKeys:nil options:0 error:&directoryError];
+    if (!previousImages) {
+        [self report:[@"Cannot inspect temporary generated images. " stringByAppendingString:directoryError.localizedDescription ?: @"unknown error"]];
+        return;
+    }
+    for (NSURL* previousImage in previousImages) {
+        if (![NSFileManager.defaultManager removeItemAtURL:previousImage error:&directoryError]) {
+            [self report:[@"Cannot remove an earlier generated challenge. " stringByAppendingString:directoryError.localizedDescription ?: @"unknown error"]];
+            return;
+        }
+    }
+    NSURL* file = [generatedDirectory URLByAppendingPathComponent:[NSUUID.UUID.UUIDString stringByAppendingString:@".dylib"]];
     try {
         const auto image = BuildProbe(challenge);
         NSData* bytes = [NSData dataWithBytes:image.data() length:image.size()];
@@ -106,8 +144,216 @@ static NSString* appendRecord(NSString* stage) {
         [self report:[NSString stringWithFormat:@"Generation failed. %s", error.what()]];
         return;
     }
-    [self loadProbe:file expected:challenge generated:YES];
-    [NSFileManager.defaultManager removeItemAtURL:file error:nullptr];
+    self.generatedImage = file;
+    self.generatedChallenge = challenge;
+    [self loadProbe:file expected:challenge generated:YES packaged:NO];
+}
+
+- (NSString*)sha256:(NSData*)data {
+    const std::span<const std::uint8_t> bytes(static_cast<const std::uint8_t*>(data.bytes), data.length);
+    const auto digest = Sha256Hex(bytes);
+    return [NSString stringWithUTF8String:digest.c_str()];
+}
+
+- (void)packageChallenge:(UIButton*)sender {
+    if (packagingInProgress.load(std::memory_order_acquire)) {
+        packagingCancelled.store(true, std::memory_order_release);
+        [self report:@"Cancellation requested. The active bounded archive stage will stop at its next checkpoint."];
+        return;
+    }
+    if (!self.generatedImage || ![NSFileManager.defaultManager fileExistsAtPath:self.generatedImage.path]) {
+        [self report:@"Generate a fresh challenge before choosing an unsigned RxProbe IPA template."];
+        return;
+    }
+    [self report:@"Template import: choose the unsigned RxProbe IPA from Files."];
+    UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc]
+        initForOpeningContentTypes:@[UTType.data] asCopy:YES];
+    picker.delegate = self;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController*)controller didPickDocumentsAtURLs:(NSArray<NSURL*>*)urls {
+    NSURL* templateURL = urls.firstObject;
+    if (!templateURL) return;
+    packagingCancelled.store(false, std::memory_order_release);
+    packagingInProgress.store(true, std::memory_order_release);
+    NSURL* challengeURL = self.generatedImage;
+    const auto challengeValue = self.generatedChallenge;
+    __block NSURL* ipaURL = nil;
+    __block NSURL* zipURL = nil;
+    [self report:@"Template validation: bounded ZIP and bundle checks. Tap Package IPA again to cancel at a checkpoint."];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      @autoreleasepool {
+       try {
+        RxIpa::Limits limits;
+        limits.archiveBytes = 128ull * 1024 * 1024;
+        limits.expandedBytes = 256ull * 1024 * 1024;
+        limits.entryBytes = 64ull * 1024 * 1024;
+        limits.cancelled = &packagingCancelled;
+        const auto templateBytes = std::filesystem::file_size(std::filesystem::path(templateURL.fileSystemRepresentation));
+        if (templateBytes > limits.archiveBytes) throw std::runtime_error("template IPA exceeds the configured archive size bound");
+        NSError* storageError = nil;
+        NSDictionary* storage = [NSFileManager.defaultManager attributesOfFileSystemForPath:templateURL.path error:&storageError];
+        NSNumber* freeBytes = storage[NSFileSystemFreeSize];
+        if (!freeBytes) throw std::runtime_error("cannot determine available storage for IPA export");
+        auto entries = RxIpa::Read(templateURL.fileSystemRepresentation, limits);
+        std::uint64_t expandedTotal = 0;
+        std::uint64_t archiveOverhead = 4ull * 1024 * 1024;
+        for (const auto& entry : entries) {
+            if (entry.data.size() > limits.expandedBytes || expandedTotal > limits.expandedBytes - entry.data.size())
+                throw std::runtime_error("template expanded size exceeds the configured bound");
+            expandedTotal += entry.data.size();
+            archiveOverhead += 128 + entry.path.size() * 3;
+        }
+        const auto requiredBytes = expandedTotal * 2 + archiveOverhead;
+        if (freeBytes.unsignedLongLongValue < requiredBytes)
+            throw std::runtime_error("insufficient free storage for the IPA and LiveContainer ZIP exports");
+        NSMutableArray<NSString*>* appRoots = [NSMutableArray array];
+        NSMutableDictionary<NSString*, NSData*>* fileData = [NSMutableDictionary dictionary];
+        NSMutableSet<NSString*>* signedArtifacts = [NSMutableSet set];
+        for (const auto& entry : entries) {
+            if (packagingCancelled.load(std::memory_order_acquire)) throw std::runtime_error("IPA operation cancelled");
+            NSString* path = [NSString stringWithUTF8String:entry.path.c_str()];
+            if (!path) throw std::runtime_error("template contains a non-UTF-8 ZIP path");
+            if (!entry.directory) {
+                if ([path hasSuffix:@".app/Info.plist"] || [path hasSuffix:@".app/RxProbe"] ||
+                    [path hasSuffix:@".app/Frameworks/RxReference.framework/RxReference"]) {
+                    fileData[path] = [NSData dataWithBytes:entry.data.data() length:entry.data.size()];
+                }
+                if ([path containsString:@"/_CodeSignature/"] || [path hasSuffix:@"/embedded.mobileprovision"])
+                    [signedArtifacts addObject:path];
+            }
+            if ([path hasPrefix:@"Payload/"] && [path hasSuffix:@".app/Info.plist"] && !entry.directory)
+                [appRoots addObject:[path substringToIndex:path.length - @"Info.plist".length]];
+        }
+        if (appRoots.count != 1) throw std::runtime_error("template must contain exactly one application in Payload");
+        NSString* appRoot = appRoots.firstObject;
+        NSData* plistData = fileData[[appRoot stringByAppendingString:@"Info.plist"]];
+        if (!plistData) throw std::runtime_error("template app Info.plist is missing");
+        NSError* plistError = nil;
+        id plist = [NSPropertyListSerialization propertyListWithData:plistData options:NSPropertyListImmutable format:nil error:&plistError];
+        if (![plist isKindOfClass:NSDictionary.class]) throw std::runtime_error("template Info.plist is invalid");
+        NSDictionary* info = plist;
+        NSString* bundleID = info[@"CFBundleIdentifier"];
+        NSString* executable = info[@"CFBundleExecutable"];
+        if (![bundleID isKindOfClass:NSString.class] || ![bundleID isEqualToString:@"com.recompilex.RxProbe"] ||
+            ![executable isKindOfClass:NSString.class] || ![executable isEqualToString:@"RxProbe"] ||
+            ![info[@"CFBundlePackageType"] isKindOfClass:NSString.class] ||
+            ![info[@"CFBundlePackageType"] isEqualToString:@"APPL"] ||
+            ![info[@"UIApplicationSceneManifest"] isKindOfClass:NSDictionary.class])
+            throw std::runtime_error("template must be the unsigned RecompileX RxProbe app");
+        const auto validatedTemplate = RxIpa::ValidateTemplate(entries, bundleID.UTF8String, executable.UTF8String);
+        if (validatedTemplate.appRoot != appRoot.UTF8String) throw std::runtime_error("template bundle root validation disagrees");
+        if (!fileData[[NSString stringWithUTF8String:validatedTemplate.executablePath.c_str()]] ||
+            !fileData[[NSString stringWithUTF8String:validatedTemplate.referencePath.c_str()]])
+            throw std::runtime_error("validated template binaries were not available for local metadata checks");
+        for (NSString* path in signedArtifacts) {
+            if ([path hasPrefix:appRoot])
+                throw std::runtime_error("signed or provisioned template is not supported");
+        }
+        [self report:@"Template valid. Embedding the freshly generated ARM64 challenge."];
+        if (packagingCancelled.load(std::memory_order_acquire)) throw std::runtime_error("IPA operation cancelled");
+        NSMutableDictionary* packagedInfo = [info mutableCopy];
+        NSString* instanceID = [[NSUUID.UUID.UUIDString stringByReplacingOccurrencesOfString:@"-" withString:@""] lowercaseString];
+        NSString* packagedBundleID = [@"com.recompilex.RxProbeChallenge." stringByAppendingString:instanceID];
+        packagedInfo[@"CFBundleIdentifier"] = packagedBundleID;
+        packagedInfo[@"CFBundleName"] = @"RecompileX Challenge";
+        packagedInfo[@"CFBundleDisplayName"] = @"RecompileX Challenge";
+        NSError* serializationError = nil;
+        NSData* packagedPlist = [NSPropertyListSerialization dataWithPropertyList:packagedInfo format:NSPropertyListBinaryFormat_v1_0 options:0 error:&serializationError];
+        if (!packagedPlist) throw std::runtime_error("cannot update challenge bundle metadata");
+        const auto infoPath = [[appRoot stringByAppendingString:@"Info.plist"] UTF8String];
+        RxIpa::Replace(entries, {infoPath, std::vector<std::uint8_t>((const std::uint8_t*)packagedPlist.bytes,
+                         (const std::uint8_t*)packagedPlist.bytes + packagedPlist.length), false});
+        NSData* challengeImage = [NSData dataWithContentsOfURL:challengeURL];
+        if (!challengeImage) throw std::runtime_error("fresh generated challenge image is no longer available");
+        const auto hash = [self sha256:challengeImage];
+        NSDictionary* record = @{@"challenge": @(challengeValue), @"expected": @(challengeValue),
+                                 @"sha256": hash, @"architecture": @"arm64", @"cpuType": @"CPU_TYPE_ARM64",
+                                 @"cpuSubtype": @"CPU_SUBTYPE_ARM64_ALL", @"fileType": @"MH_DYLIB",
+                                 @"platform": @"iPhoneOS", @"minimumOS": @"18.0", @"sdk": @"18.0",
+                                 @"machoBytes": @(challengeImage.length),
+                                 @"machO": @{ @"loadCommandCount": @11,
+                                     @"loadCommands": @[@"LC_SEGMENT_64 (__TEXT)", @"LC_SEGMENT_64 (__LINKEDIT)",
+                                     @"LC_DYLD_CHAINED_FIXUPS", @"LC_DYLD_EXPORTS_TRIE", @"LC_SYMTAB", @"LC_DYSYMTAB", @"LC_ID_DYLIB",
+                                     @"LC_LOAD_DYLIB", @"LC_UUID", @"LC_BUILD_VERSION", @"LC_CODE_SIGNATURE"],
+                                     @"installName": @"@rpath/RxProbe.dylib", @"exports": @[@"_rx_probe"] },
+                                 @"bundleIdentifier": packagedBundleID};
+        NSData* recordData = [NSJSONSerialization dataWithJSONObject:record options:NSJSONWritingPrettyPrinted error:nil];
+        if (!recordData) throw std::runtime_error("cannot serialize challenge metadata");
+        const auto libraryPath = [[appRoot stringByAppendingString:@"Frameworks/RxProbeChallenge.dylib"] UTF8String];
+        const auto recordPath = [[appRoot stringByAppendingString:@"Frameworks/RxProbeChallenge.json"] UTF8String];
+        RxIpa::Replace(entries, {libraryPath, std::vector<std::uint8_t>((const std::uint8_t*)challengeImage.bytes,
+                         (const std::uint8_t*)challengeImage.bytes + challengeImage.length), false, 0100755});
+        RxIpa::Replace(entries, {recordPath, std::vector<std::uint8_t>((const std::uint8_t*)recordData.bytes,
+                         (const std::uint8_t*)recordData.bytes + recordData.length), false});
+        NSURL* documents = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+        ipaURL = [documents URLByAppendingPathComponent:[NSString stringWithFormat:@"RxProbe-Challenge-%@.ipa", NSUUID.UUID.UUIDString]];
+        zipURL = [ipaURL URLByAppendingPathExtension:@"zip"];
+        [self report:@"Writing unsigned challenge IPA transactionally."];
+        RxIpa::Write(ipaURL.fileSystemRepresentation, entries, limits);
+        auto verifiedEntries = RxIpa::Read(ipaURL.fileSystemRepresentation, limits);
+        const auto embeddedChallenge = std::find_if(verifiedEntries.begin(), verifiedEntries.end(), [&](const auto& entry) {
+            return entry.path == libraryPath;
+        });
+        if (embeddedChallenge == verifiedEntries.end() || embeddedChallenge->data.size() != challengeImage.length ||
+            std::memcmp(embeddedChallenge->data.data(), challengeImage.bytes, challengeImage.length))
+            throw std::runtime_error("challenge IPA read-back verification failed");
+        NSData* ipa = [NSData dataWithContentsOfURL:ipaURL];
+        if (!ipa || ipa.length > 512ull * 1024 * 1024) throw std::runtime_error("challenge IPA exceeds export limit");
+        [self report:@"Creating and verifying the LiveContainer ZIP export."];
+        std::vector<std::uint8_t> ipaBytes((const std::uint8_t*)ipa.bytes, (const std::uint8_t*)ipa.bytes + ipa.length);
+        RxIpa::Write(zipURL.fileSystemRepresentation, {{"RxProbe-Challenge.ipa", std::move(ipaBytes), false}}, limits);
+        const auto verifiedZip = RxIpa::Read(zipURL.fileSystemRepresentation, limits);
+        if (verifiedZip.size() != 1 || verifiedZip[0].path != "RxProbe-Challenge.ipa" || verifiedZip[0].data.size() != ipa.length ||
+            std::memcmp(verifiedZip[0].data.data(), ipa.bytes, ipa.length))
+            throw std::runtime_error("LiveContainer ZIP read-back verification failed");
+        NSData* zipData = [NSData dataWithContentsOfURL:zipURL];
+        if (!zipData) throw std::runtime_error("cannot read back completed LiveContainer ZIP export");
+        [self report:@"IPA and ZIP read-back integrity checks passed. Preparing the Files/share export."];
+        NSDictionary* exportRecord = @{@"challenge": @(challengeValue), @"expected": @(challengeValue),
+                                       @"architecture": @"arm64", @"cpuType": @"CPU_TYPE_ARM64",
+                                       @"cpuSubtype": @"CPU_SUBTYPE_ARM64_ALL", @"fileType": @"MH_DYLIB",
+                                       @"platform": @"iPhoneOS", @"minimumOS": @"18.0", @"sdk": @"18.0",
+                                       @"macho": record[@"machO"],
+                                       @"bundleIdentifier": packagedBundleID,
+                                       @"challengeMachOSHA256": hash, @"ipaSHA256": [self sha256:ipa],
+                                       @"challengeMachOBytes": @(challengeImage.length),
+                                       @"ipaBytes": @(ipa.length), @"zipSHA256": [self sha256:zipData],
+                                       @"zipBytes": @(zipData.length)};
+        NSData* exportJSON = [NSJSONSerialization dataWithJSONObject:exportRecord options:NSJSONWritingPrettyPrinted error:nil];
+        NSURL* reportURL = [documents URLByAppendingPathComponent:@"RxProbe-Challenge-export.json"];
+        if (packagingCancelled.load(std::memory_order_acquire)) throw std::runtime_error("IPA operation cancelled");
+        if (![exportJSON writeToURL:reportURL options:NSDataWritingAtomic error:nil])
+            throw std::runtime_error("cannot write challenge export integrity record");
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self report:[NSString stringWithFormat:@"Export ready. Challenge=%u Mach-O SHA-256=%@ IPA SHA-256=%@ ZIP SHA-256=%@. Save the ZIP in Files, then import it through LiveContainer.",
+                          challengeValue, hash, exportRecord[@"ipaSHA256"], exportRecord[@"zipSHA256"]]];
+            UIActivityViewController* share = [[UIActivityViewController alloc] initWithActivityItems:@[zipURL, ipaURL, reportURL] applicationActivities:nil];
+            share.completionWithItemsHandler = ^(UIActivityType activityType, BOOL completed, NSArray* returnedItems, NSError* error) {
+                [NSFileManager.defaultManager removeItemAtURL:ipaURL error:nil];
+                [NSFileManager.defaultManager removeItemAtURL:zipURL error:nil];
+                [NSFileManager.defaultManager removeItemAtURL:reportURL error:nil];
+                [NSFileManager.defaultManager removeItemAtURL:challengeURL error:nil];
+                self.generatedImage = nil;
+                packagingInProgress.store(false, std::memory_order_release);
+                [self report:completed ? @"Export handoff completed; temporary files removed." : @"Export sheet cancelled; temporary IPA, ZIP and report removed."];
+            };
+            share.popoverPresentationController.sourceView = sender;
+            share.popoverPresentationController.sourceRect = sender.bounds;
+            [self presentViewController:share animated:YES completion:nil];
+        });
+       } catch (const std::exception& error) {
+        if (ipaURL) [NSFileManager.defaultManager removeItemAtURL:ipaURL error:nil];
+        if (zipURL) [NSFileManager.defaultManager removeItemAtURL:zipURL error:nil];
+        const auto message = [NSString stringWithUTF8String:error.what()];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            packagingInProgress.store(false, std::memory_order_release);
+            [self report:[@"Challenge IPA packaging failed: " stringByAppendingString:message]];
+        });
+       }
+      }
+    });
 }
 
 - (void)copyReport {
@@ -142,7 +388,8 @@ static NSString* appendRecord(NSString* stage) {
     UIButton* reference = [self button:@"1. Bundled" action:@selector(runProbe:)];
     reference.tag = 1;
     UIStackView* tests = [[UIStackView alloc] initWithArrangedSubviews:@[
-        reference, [self button:@"2. Generate" action:@selector(runProbe:)]]];
+        reference, [self button:@"2. Generate" action:@selector(runProbe:)],
+        [self button:@"3. Package IPA" action:@selector(packageChallenge:)]]];
     UIStackView* sharing = [[UIStackView alloc] initWithArrangedSubviews:@[
         [self button:@"Copy" action:@selector(copyReport)], [self button:@"Export" action:@selector(exportReport:)]]];
     tests.distribution = UIStackViewDistributionFillEqually;
@@ -164,6 +411,37 @@ static NSString* appendRecord(NSString* stage) {
     [super viewDidAppear:animated];
     [self report:[NSString stringWithFormat:@"%@ · RxProbe · iOS %@ · %@ window", NSDate.date,
         UIDevice.currentDevice.systemVersion, self.view.window.windowScene ? @"scene" : @"legacy"]];
+    if (self.packagedChallengeChecked) return;
+    self.packagedChallengeChecked = YES;
+    NSURL* frameworks = [NSBundle.mainBundle.privateFrameworksURL URLByAppendingPathComponent:@"RxProbeChallenge.dylib"];
+    NSURL* metadata = [NSBundle.mainBundle.privateFrameworksURL URLByAppendingPathComponent:@"RxProbeChallenge.json"];
+    NSData* recordData = [NSData dataWithContentsOfURL:metadata];
+    NSDictionary* record = recordData ? [NSJSONSerialization JSONObjectWithData:recordData options:0 error:nil] : nil;
+    if (!record) {
+        if ([NSFileManager.defaultManager fileExistsAtPath:frameworks.path])
+            [self report:@"Packaged challenge image exists but its metadata is missing or invalid"];
+        return;
+    }
+    NSString* originalHash = [record isKindOfClass:NSDictionary.class] && [record[@"sha256"] isKindOfClass:NSString.class] ? record[@"sha256"] : @"";
+    NSCharacterSet* invalidHashCharacters = [[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"] invertedSet];
+    if (![record isKindOfClass:NSDictionary.class] ||
+        ![record[@"expected"] isKindOfClass:NSNumber.class] ||
+        ![record[@"challenge"] isKindOfClass:NSNumber.class] ||
+        ![record[@"sha256"] isKindOfClass:NSString.class] ||
+        originalHash.length != 64 ||
+        [originalHash rangeOfCharacterFromSet:invalidHashCharacters].location != NSNotFound) {
+        [self report:@"Installed challenge metadata has an invalid format"];
+        return;
+    }
+    const auto expected = [record[@"expected"] unsignedIntValue];
+    NSData* image = [NSData dataWithContentsOfURL:frameworks];
+    if (!image || !expected || expected > 65535 || expected != [record[@"challenge"] unsignedIntValue]) {
+        [self report:@"Installed challenge artifact is missing or its recorded challenge is invalid"];
+        return;
+    }
+    const auto installedHash = [self sha256:image];
+    [self report:[NSString stringWithFormat:@"Installed challenge: expected=%u originalSHA256=%@ installedSHA256=%@. LiveContainer may re-sign the Mach-O; the native return value is authoritative.", expected, originalHash, installedHash]];
+    [self loadProbe:frameworks expected:expected generated:NO packaged:YES];
 }
 
 @end

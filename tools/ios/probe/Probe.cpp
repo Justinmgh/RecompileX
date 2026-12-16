@@ -79,6 +79,18 @@ std::uint32_t InterpretProbe(std::span<const std::uint8_t> image) {
     return (words[0] >> 5) & 0xffff;
 }
 
+std::string Sha256Hex(std::span<const std::uint8_t> bytes) {
+    static constexpr char Digits[] = "0123456789abcdef";
+    const auto digest = Elfpatcher::MacOs::Sha256(bytes.data(), bytes.size());
+    std::string result;
+    result.reserve(digest.size() * 2);
+    for (const auto byte : digest) {
+        result.push_back(Digits[byte >> 4]);
+        result.push_back(Digits[byte & 15]);
+    }
+    return result;
+}
+
 std::vector<std::uint8_t> BuildProbe(std::uint16_t challenge) {
     const std::string identifier = "RxProbe";
     const auto signatureSize = Elfpatcher::MacOs::CodeSignatureSize(Signature, identifier);

@@ -35,12 +35,80 @@ must be reviewed before packaging compiler components. The compiler stays out
 of exported game IPAs. No JIT, interpreter, emulator, remote compile or
 conversion-time network dependency is allowed.
 
-Phase A's RxProbe already generates a random challenge in ARM64 Mach-O code
-on-device and records structural/hash diagnostics. It currently tests direct
-`dlopen`, which the user reports iOS rejects, and removes the generated image;
-it does not yet package/export the challenge IPA. The smallest existing manual
-iOS build target is `.github/workflows/rx-probe.yml`, but it has not been run
-for this phase and must not be dispatched without separate authorization.
+Phase A now retains the freshly generated random ARM64 challenge Mach-O and
+implements native IPA packaging in `tools/ios/probe/IpaArchive.*`. RxProbe
+imports only an unsigned RxProbe template, validates its bundle and ARM64
+executable, applies bounded ZIP/path/CRC checks, embeds the generated image and
+challenge metadata, writes and verifies an IPA plus a LiveContainer ZIP, then
+checks free storage and offers both files and an integrity JSON through the
+iOS share sheet. After the
+export is installed and signed by LiveContainer, the app automatically loads
+the packaged image and calls `_rx_probe`; only a native return matching the
+recorded challenge passes. The interpreter remains a data diagnostic and is
+not used in this packaged check.
+
+The portable C++ packager tests compile and pass on Linux. This workspace has
+g++ and system zlib but no CMake, Xcode or iOS SDK. The Objective-C++ app,
+UIKit document picker/share integration, iOS system-zlib link and physical
+LiveContainer execution are therefore unverified. The manual
+`.github/workflows/rx-probe.yml` and Codemagic RxProbe targets are the smallest
+build paths; neither was started for this change. A user-authorized RxProbe
+build is now required before the Phase A physical validation.
+
+Run the portable archive and probe entry points from the repository root with:
+
+```bash
+tools/ios/probe/test-host.sh
+```
+
+This script builds in a temporary directory, runs the C++ template/package
+fixtures, checks malformed and streamed ZIP fixtures plus Python ZIP
+interoperability, runs the existing probe-signature regression, and removes
+its temporary binaries when complete.
+
+The current Phase A reader is deliberately bounded and memory-based. It
+rejects ZIP64 and configures a 128 MiB input archive, 256 MiB expanded total
+and 64 MiB entry limit for the small probe template. It uses the platform zlib
+implementation (`-lz`); repository `3rdparty/ZArchive` stores a different
+Zstandard format and is not an IPA ZIP library. Phase B must add streaming and
+resume/checkpoint support before packaging large game archives.
+
+### Phase A challenge IPA validation
+
+After this source reaches `main`, the user can manually run either **RxProbe
+unsigned IPA** in GitHub Actions or the matching **RxProbe unsigned IPA**
+Codemagic workflow. This task does not start either build. Download both
+`RxProbe-unsigned.ipa` and `RxProbe-unsigned.zip` and place the IPA in Files on
+the iPhone. The ZIP may be used to import the unsigned base app through
+LiveContainer; preserve the direct IPA as the packaging template.
+
+1. Launch RxProbe with networking disabled. Tap **1. Bundled** and confirm the
+   native reference returns 42.
+2. Tap **2. Generate**. The app creates a new random challenge Mach-O and
+   retains it in its cache. It also records the existing structural/signature
+   diagnostics and the direct `dlopen` result; that uninstalled direct-load
+   result is not the acceptance criterion.
+3. Tap **3. Package IPA**, select the unsigned `RxProbe-unsigned.ipa` in Files,
+   then save the uniquely named `RxProbe-Challenge-<UUID>.ipa` and
+   `RxProbe-Challenge-<UUID>.ipa.zip` plus `RxProbe-Challenge-export.json`
+   from the share sheet into Files. Packaging
+   reports each stage, checks ZIP CRCs and bounds, verifies the challenge
+   survived both archives byte-for-byte, and records the challenge, expected
+   value, Mach-O description, SHA-256 and byte counts/hash of the IPA and ZIP.
+   Tapping **3. Package IPA** while processing requests cancellation at the
+   next archive checkpoint.
+4. Import the exported ZIP through LiveContainer and sign/install it there.
+   Launch the installed **RecompileX Challenge** app. It reports the original
+   and installed dylib hashes (LiveContainer may update code signatures),
+   performs `dlopen`/`dlsym` on the packaged `RxProbeChallenge.dylib`, calls
+   `_rx_probe`, and records `PASS — returned N` only when `N` equals the
+   challenge/expected value in the exported JSON. The bundled reference and
+   interpreter cannot produce this packaged-mode pass.
+5. Keep the JSON artifact and RxProbe's local `Documents/last-stage.txt` for
+   the validation record. Do not upload game files, device logs, or the
+   generated challenge binary. Record iOS/LiveContainer versions and whether
+   import, signing and native execution succeeded. This validates Phase A only,
+   not on-device game conversion or Dreaming Sarah acceptance.
 
 ## Brand an existing unsigned IPA
 
