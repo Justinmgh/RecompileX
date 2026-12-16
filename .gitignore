@@ -104,6 +104,7 @@ downloads/
 !docs/assets/branding/*.png
 !docs/assets/gameplay/*.png
 !core/recompiler/player/AppIcons/*.png
+!website/assets/*.png
 
 *.json
 !demo/web/i18n/*.json

@@ -85,6 +85,17 @@ reset or discard unique commits or edits to recover repository access.
   and `gh repo edit` returned HTTP 403. The copy-ready description is in the
   README. See the exact WSL command in `docs/dev/IOS.md`; neither the original
   IPA nor its game binaries are changed by the tool.
+- **Official project website.** The static, responsive source is prepared in
+  `website/` with the approved logo, gameplay screenshots, accurate tested-scene
+  compatibility wording, AnyPS5 attribution and the on-device recompilation
+  roadmap. Review the local site and its deployment instructions in
+  `docs/dev/WEBSITE.md`; the static checks and local Chromium viewport tests
+  passed. The existing Pages workflow publishes the upstream
+  WebAssembly converter and progress resources; keep it intact. The website is
+  not yet deployed at the same root URL because combining those routes requires
+  an explicitly authorized Pages workflow update and deployment. Do not
+  dispatch or enable a deployment workflow as part of this task. The current
+  GitHub CLI token is invalid, so remote homepage metadata could not be set.
 - **Third targeted AGC artifact (complete; physical test recorded).** The
   third user-started Codemagic build
   compiled, linked and NID-patched one library with zero failed steps. Its

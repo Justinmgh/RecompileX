@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#090a0d">
+  <meta name="description" content="RecompileX is an experimental native PS5-to-ARM64 game recompilation project for iOS. Recompile locally. Play natively.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="RecompileX — Recompile locally. Play natively.">
+  <meta property="og:description" content="Native PS5-to-ARM64 game recompilation for iOS, with demonstrated gameplay through LiveContainer.">
+  <meta property="og:url" content="https://icbto09.github.io/RecompileX/">
+  <meta property="og:image" content="https://icbto09.github.io/RecompileX/assets/social-preview.png">
+  <link rel="canonical" href="https://icbto09.github.io/RecompileX/">
+  <link rel="icon" type="image/png" sizes="40x40" href="./assets/favicon.png">
+  <link rel="stylesheet" href="./site.css">
+  <title>RecompileX — Recompile locally. Play natively.</title>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <a class="brand" href="#top" aria-label="RecompileX home">
+      <img src="./assets/recompilex-logo.webp" alt="RecompileX RX logo" width="58" height="58">
+      <span>RECOMPILEX</span>
+    </a>
+    <nav aria-label="Main navigation">
+      <a href="#gameplay">Gameplay</a>
+      <a href="#architecture">Architecture</a>
+      <a href="#roadmap">Roadmap</a>
+      <a href="#about">About</a>
+      <a class="nav-repository" href="https://github.com/icbto09/RecompileX" target="_blank" rel="noopener noreferrer">Repository <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero section-shell" id="top" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> Native game recompilation for iOS</p>
+        <h1 id="hero-title">Recompile locally.<br><span>Play natively.</span></h1>
+        <p class="hero-lede">RecompileX is an experimental project translating PS5 game code into native ARM64 programs for iOS.</p>
+        <p class="hero-detail">Dreaming Sarah has reached interactive gameplay through LiveContainer. The next milestone is moving the complete recompilation and unsigned app export workflow onto the device.</p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="#gameplay">See the gameplay <span aria-hidden="true">↓</span></a>
+          <a class="button button-secondary" href="https://github.com/icbto09/RecompileX" target="_blank" rel="noopener noreferrer">Explore the repository <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="hero-tags" aria-label="Project characteristics">
+          <span>Native ARM64</span>
+          <span>iOS</span>
+          <span>LiveContainer</span>
+        </div>
+      </div>
+      <div class="hero-art" aria-label="RecompileX official logo">
+        <div class="orbit orbit-one" aria-hidden="true"></div>
+        <div class="orbit orbit-two" aria-hidden="true"></div>
+        <img src="./assets/recompilex-logo.webp" alt="Metallic silver and red RX emblem" width="560" height="560">
+        <span class="art-caption">A native path forward</span>
+      </div>
+    </section>
+
+    <section class="milestone-band" aria-label="First gameplay milestone">
+      <div class="section-shell milestone-inner">
+        <span class="milestone-mark" aria-hidden="true">01</span>
+        <div>
+          <p class="eyebrow">First gameplay milestone</p>
+          <p class="milestone-copy">Interactive Dreaming Sarah scenes, graphics, music, sound effects and controller input on a physical iPhone through LiveContainer.</p>
+        </div>
+        <a href="#gameplay" class="text-link">View tested scenes <span aria-hidden="true">↘</span></a>
+      </div>
+    </section>
+
+    <section class="section-shell section-space" id="gameplay" aria-labelledby="gameplay-title">
+      <div class="section-heading">
+        <p class="eyebrow">A real device. A native build.</p>
+        <h2 id="gameplay-title">The first playable scenes</h2>
+        <p>Dreaming Sarah is the first title to reach interactive gameplay in the RecompileX iOS port.</p>
+      </div>
+      <div class="gameplay-grid">
+        <figure class="gameplay-figure gameplay-main">
+          <img src="./assets/dreaming-sarah-gameplay.webp" alt="Dreaming Sarah gameplay scene shown on an iPhone" width="1536" height="1081" loading="lazy" decoding="async">
+          <figcaption><span>IN GAME</span> Dreaming Sarah · physical iPhone testing</figcaption>
+        </figure>
+        <figure class="gameplay-figure gameplay-menu">
+          <img src="./assets/dreaming-sarah-menu.png" alt="Dreaming Sarah main menu displayed through the iOS player" width="2853" height="2007" loading="lazy" decoding="async">
+          <figcaption><span>PLAYER</span> Native graphics through LiveContainer</figcaption>
+        </figure>
+      </div>
+      <div class="compatibility-panel">
+        <div class="compatibility-title">
+          <span class="check-ring" aria-hidden="true">✓</span>
+          <div>
+            <p class="eyebrow">Compatibility snapshot</p>
+            <h3>Playable in tested scenes</h3>
+          </div>
+        </div>
+        <ul class="tested-list">
+          <li><span>Device path</span><strong>iPhone · LiveContainer</strong></li>
+          <li><span>Graphics and audio</span><strong>Working in tested scenes</strong></li>
+          <li><span>Controller</span><strong>GameSir G8+ input tested</strong></li>
+        </ul>
+        <p class="compatibility-note">This milestone is not a complete playthrough. Full-game coverage and save/load persistence have not been validated.</p>
+      </div>
+    </section>
+
+    <section class="architecture-section" id="architecture" aria-labelledby="architecture-title">
+      <div class="section-shell section-space">
+        <div class="section-heading">
+          <p class="eyebrow">No CPU interpreter</p>
+          <h2 id="architecture-title">From console code to native ARM64</h2>
+          <p>RecompileX translates game code ahead of execution and links it against native implementations of the system libraries it needs.</p>
+        </div>
+        <div class="architecture-flow" aria-label="Current recompilation architecture">
+          <article class="flow-card">
+            <span class="flow-index">01</span>
+            <h3>Local game data</h3>
+            <p>The owner supplies and keeps the PS5 game files locally.</p>
+          </article>
+          <span class="flow-arrow" aria-hidden="true">→</span>
+          <article class="flow-card">
+            <span class="flow-index">02</span>
+            <h3>Static translation</h3>
+            <p>The relinker translates x86-64 game code into C++ for native compilation.</p>
+          </article>
+          <span class="flow-arrow" aria-hidden="true">→</span>
+          <article class="flow-card">
+            <span class="flow-index">03</span>
+            <h3>Native player</h3>
+            <p>ARM64 game code, reimplemented PS5 libraries and RxPlayer run on iOS.</p>
+          </article>
+          <span class="flow-arrow" aria-hidden="true">→</span>
+          <article class="flow-card flow-card-final">
+            <span class="flow-index">04</span>
+            <h3>LiveContainer</h3>
+            <p>Import the unsigned iOS app and launch it on the device.</p>
+          </article>
+        </div>
+        <p class="architecture-caption"><span class="red-rule" aria-hidden="true"></span> The current conversion workflow runs on a computer. The fully offline, on-device compiler and unsigned IPA export are development goals, not features we claim are complete.</p>
+      </div>
+    </section>
+
+    <section class="section-shell section-space" id="roadmap" aria-labelledby="roadmap-title">
+      <div class="section-heading">
+        <p class="eyebrow">Built in measured steps</p>
+        <h2 id="roadmap-title">Roadmap</h2>
+        <p>The first gameplay milestone establishes a working native path. The next P0 is the complete on-device workflow.</p>
+      </div>
+      <ol class="roadmap-list">
+        <li class="roadmap-item is-done">
+          <span class="roadmap-state" aria-label="Complete">✓</span>
+          <div><span class="roadmap-label">Validated</span><h3>Native ARM64 execution on iOS</h3><p>Recompiled game code runs in the native player through LiveContainer.</p></div>
+        </li>
+        <li class="roadmap-item is-done">
+          <span class="roadmap-state" aria-label="Complete">✓</span>
+          <div><span class="roadmap-label">First milestone</span><h3>Interactive Dreaming Sarah gameplay</h3><p>Graphics, audio and controller input confirmed in tested scenes.</p></div>
+        </li>
+        <li class="roadmap-item is-next">
+          <span class="roadmap-state" aria-label="Next">03</span>
+          <div><span class="roadmap-label">Next P0</span><h3>On-device native compilation and IPA export</h3><p>Move local extraction, relinking, ARM64 compilation, linking and unsigned packaging onto the iPhone.</p></div>
+        </li>
+        <li class="roadmap-item">
+          <span class="roadmap-state" aria-label="Planned">04</span>
+          <div><span class="roadmap-label">Long-term</span><h3>Offline conversion from game files to play</h3><p>Keep the game data on the device and make the full native conversion pipeline work without remote compilation or uploads.</p></div>
+        </li>
+      </ol>
+    </section>
+
+    <section class="about-section" id="about" aria-labelledby="about-title">
+      <div class="section-shell about-grid section-space">
+        <div>
+          <p class="eyebrow">Independent research</p>
+          <h2 id="about-title">A continuation of AnyPS5</h2>
+          <p>RecompileX builds on the executable relinking, system-library implementations and shader recompilation work created by <a href="https://github.com/boykopovar/AnyPS5" target="_blank" rel="noopener noreferrer">boykopovar and the AnyPS5 contributors</a>. This project focuses on native ARM64 execution on iOS and the future on-device workflow.</p>
+          <p>AnyPS5 compatibility tables, progress statistics and achievements belong to the upstream project. They are not RecompileX compatibility claims.</p>
+        </div>
+        <div class="link-card">
+          <p class="eyebrow">Explore the project</p>
+          <a href="https://github.com/icbto09/RecompileX" target="_blank" rel="noopener noreferrer">RecompileX repository <span aria-hidden="true">↗</span></a>
+          <a href="https://github.com/icbto09/RecompileX/blob/main/docs/dev/DEVELOPMENT_STATUS.md" target="_blank" rel="noopener noreferrer">Development status <span aria-hidden="true">↗</span></a>
+          <a href="https://github.com/icbto09/RecompileX/blob/main/docs/dev/DEVELOPMENT_TASKS.md" target="_blank" rel="noopener noreferrer">Development roadmap <span aria-hidden="true">↗</span></a>
+          <a href="https://github.com/icbto09/RecompileX/blob/main/docs/dev/RECOMPILER.md" target="_blank" rel="noopener noreferrer">Recompiler architecture <span aria-hidden="true">↗</span></a>
+          <a href="https://github.com/icbto09/RecompileX/blob/main/docs/upstream/README.md" target="_blank" rel="noopener noreferrer">Archived upstream documentation <span aria-hidden="true">↗</span></a>
+          <a href="https://boykopovar.github.io/AnyPS5/" target="_blank" rel="noopener noreferrer">AnyPS5 web converter <span aria-hidden="true">↗</span><small>Upstream tool · not a RecompileX service</small></a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="section-shell footer-inner">
+      <a class="footer-brand" href="#top">RecompileX</a>
+      <p>Recompile locally. Play natively.</p>
+      <a href="https://github.com/icbto09/RecompileX/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">GPL-2.0-only</a>
+    </div>
+    <p class="footer-disclaimer">Independent interoperability research. Not affiliated with Sony Interactive Entertainment or Apple. Game rights remain with their respective owners.</p>
+  </footer>
+</body>
+</html>

@@ -21,17 +21,16 @@ On WSL, keep the original IPA and choose a new output path:
 
 ```bash
 cd "$HOME/RecompileX"
-INPUT=/mnt/c/Games/converted/PPSA02929-agc-vulkan-e7c4084fd565.ipa
-OUTPUT=/mnt/c/Games/converted/PPSA02929-agc-vulkan-recompilex.ipa
+INPUT=/mnt/c/Games/converted/PPSA02929-agc5-libc1-recovered-e98ae0511506.ipa
+OUTPUT=/mnt/c/Games/converted/PPSA02929-agc5-libc1-recompilex.ipa
 test -f "$INPUT"
 test ! -e "$OUTPUT" && test ! -e "${OUTPUT%.ipa}.zip"
 python3 tools/ios/brand-unsigned-ipa.py --ipa "$INPUT" --output "$OUTPUT"
 ```
 
 The matching LiveContainer ZIP is written to
-`/mnt/c/Games/converted/PPSA02929-agc-vulkan-recompilex.zip`. If the latest
-physically tested IPA has a different filename, set `INPUT` to that file and
-keep `OUTPUT` separate. The branding metadata uses Apple's standard
+`/mnt/c/Games/converted/PPSA02929-agc5-libc1-recompilex.zip`. The branding
+metadata uses Apple's standard
 `CFBundleIcons` and `CFBundleIconFiles` entries; LiveContainer's current
 packaging path rewrites the first 60-point icon entry and the iPad 76-point
 entry, both of which are present in the generated icon set.

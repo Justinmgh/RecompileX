@@ -9,6 +9,7 @@
 - The fifth targeted AGC artifact's first rendered frame and Vulkan instance/device/surface/swapchain initialization remain physically validated. MoltenVK 1.4.2 detected the Apple A20 Pro and Metal 4.0; the loader reported `VK_KHR_portability_enumeration` unavailable, left it disabled and successfully presented graphics. Game textures, audio, menus and fonts loaded. The earlier libc `RetainLocale` abort and `/savedata0/-saveindex` miss remain documented as prior diagnostics; they are not the status of the newly reported gameplay session.
 - The first gameplay milestone advances the next P0 to fully offline on-device native recompilation. Continue preserving the C++ reference backend, Linux conversion pipeline and separate RxPlayer; do not add JIT, an interpreter backend or conventional emulation.
 - **Official branding integrated.** The supplied logo, app icon master and gameplay screenshots now drive the RecompileX README, 15 iOS icon sizes, native RxPlayer bundle metadata and a local unsigned-IPA branding utility. Existing AnyPS5 README and translations are archived under `docs/upstream`. A 1280x640 social preview is prepared at `docs/assets/branding/social-preview.png`; remote repository About/topics/social-preview settings still need an authenticated metadata update path.
+- **Official project website source prepared.** A responsive, dependency-free static website is in `website/`, using the supplied logo, gameplay screenshots and social preview. It describes tested Dreaming Sarah scenes without claiming full-playthrough or save/load validation, credits AnyPS5, and explains the on-device offline goal as planned work. The repository's existing Pages workflows still publish the WebAssembly converter and progress pages; they were left unchanged and not dispatched. The new homepage is not live until a separately authorized integration preserves the converter and progress routes. The configured GitHub CLI token is invalid, and the connector exposes no repository homepage metadata writer.
 - Preserve LiveContainer compatibility and the shared IPA/ZIP artifact path. No game binaries, firmware, keys or private logs are included in the branding assets.
 - Preserve LiveContainer compatibility and the shared IPA/ZIP artifact path. No game files or device logs enter GitHub or provider artifacts.
 - Keep RecompileX a native recompilation project. Preserve C++ as the reference backend, compare LLVM IR and direct ARM64 generation, and pursue fully offline on-device Mach-O generation, supported signing and loading, and LiveContainer compatibility. Investigate native execution thoroughly before drawing conclusions about platform limits.
@@ -75,6 +76,42 @@ Local regression commands passed for
 `tools/ios/tests/test_submodule_status.py` and
 `tools/tests/test_recompilex_branding_links.py`. No native iOS build, remote
 build or game-file upload was performed.
+
+### Official project website source and deployment boundary
+
+The static site under `website/` targets
+`https://icbto09.github.io/RecompileX/`. It uses the provided RX branding,
+Dreaming Sarah screenshots, and a locally hosted social preview. Semantic
+HTML, responsive CSS and system fonts provide a near-black silver/red layout
+without JavaScript, remote fonts, analytics, tracking pixels or external asset
+requests. The compatibility section says interactive gameplay was verified in
+tested scenes and clearly leaves full playthrough and save/load persistence
+unvalidated. The architecture distinguishes today's computer-based
+conversion from the planned fully offline, on-device extraction,
+recompilation, linking and unsigned IPA export. AnyPS5 authors and upstream
+tools are attributed, and upstream compatibility statistics are not presented
+as RecompileX results.
+
+The existing `.github/workflows/pages.yml` deploys the WebAssembly converter,
+release libraries, progress/history pages, badges and input mapper from
+`build-wasm/web`; `.github/workflows/pages-progress.yml` may dispatch it after
+progress changes. These workflows were not edited or dispatched. The site
+source is not yet live at the requested URL: publishing it there must first
+merge `website/` with the current Pages output and preserve the converter under
+a stable route plus the progress and input-mapper routes. That deployment
+integration and run require separate explicit authorization. The configured
+`GH_TOKEN` is invalid and no connected repository metadata-write operation is
+available, so the GitHub homepage field could not be changed. Deployment
+instructions are in [website operations](WEBSITE.md).
+
+The local website regression test checks relative assets/anchors, homepage
+claims, attribution and responsive CSS without external services. A local
+loopback HTTP check served all resources. Headless Chromium loaded the
+requested `/RecompileX/` repository route without horizontal overflow at
+320x740, 390x844, 768x1024 and 1440x900; all local images loaded and no
+external asset requests were made. At the local root path it also passed at
+375x812 and 700x900. No gameplay or foldable-display implementation was part
+of this branding work.
 
 ### Progress against the shared task list
 
