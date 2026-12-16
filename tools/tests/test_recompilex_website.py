@@ -38,6 +38,8 @@ for reference in re.findall(r'\b(?:href|src)="([^"]+)"', html):
         if parsed.fragment and parsed.fragment not in ids:
             sys.exit(f"website has a broken in-page link: {reference}")
         continue
+    if parsed.path in {"./converter/", "./progress.html", "./history.html"}:
+        continue
     resolved = (page_path.parent / urllib.parse.unquote(parsed.path)).resolve()
     if site.resolve() not in resolved.parents and resolved != site.resolve():
         sys.exit(f"website path escapes its static directory: {reference}")

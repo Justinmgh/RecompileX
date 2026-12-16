@@ -424,6 +424,9 @@ if(BUILD_TESTING)
         add_test(NAME recompilex_website COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/tests/test_recompilex_website.py)
         set_tests_properties(recompilex_website PROPERTIES TIMEOUT 30)
+        add_test(NAME recompilex_pages_artifact COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tools/tests/test_pages_artifact.py)
+        set_tests_properties(recompilex_pages_artifact PROPERTIES TIMEOUT 30)
         add_test(NAME ios_brand_unsigned_ipa COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tools/ios/tests/test_brand_unsigned_ipa.py)
         set_tests_properties(ios_brand_unsigned_ipa PROPERTIES TIMEOUT 30)

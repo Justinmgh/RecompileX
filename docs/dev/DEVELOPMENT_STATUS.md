@@ -9,7 +9,7 @@
 - The fifth targeted AGC artifact's first rendered frame and Vulkan instance/device/surface/swapchain initialization remain physically validated. MoltenVK 1.4.2 detected the Apple A20 Pro and Metal 4.0; the loader reported `VK_KHR_portability_enumeration` unavailable, left it disabled and successfully presented graphics. Game textures, audio, menus and fonts loaded. The earlier libc `RetainLocale` abort and `/savedata0/-saveindex` miss remain documented as prior diagnostics; they are not the status of the newly reported gameplay session.
 - The first gameplay milestone advances the next P0 to fully offline on-device native recompilation. Continue preserving the C++ reference backend, Linux conversion pipeline and separate RxPlayer; do not add JIT, an interpreter backend or conventional emulation.
 - **Official branding integrated.** The supplied logo, app icon master and gameplay screenshots now drive the RecompileX README, 15 iOS icon sizes, native RxPlayer bundle metadata and a local unsigned-IPA branding utility. Existing AnyPS5 README and translations are archived under `docs/upstream`. A 1280x640 social preview is prepared at `docs/assets/branding/social-preview.png`; remote repository About/topics/social-preview settings still need an authenticated metadata update path.
-- **Official project website source prepared.** A responsive, dependency-free static website is in `website/`, using the supplied logo, gameplay screenshots and social preview. It describes tested Dreaming Sarah scenes without claiming full-playthrough or save/load validation, credits AnyPS5, and explains the on-device offline goal as planned work. The repository's existing Pages workflows still publish the WebAssembly converter and progress pages; they were left unchanged and not dispatched. The new homepage is not live until a separately authorized integration preserves the converter and progress routes. The configured GitHub CLI token is invalid, and the connector exposes no repository homepage metadata writer.
+- **Official project website deployment integration prepared.** `tools/prepare_pages.py` assembles the homepage at `/` with the existing converter under `/converter/`, matching WebAssembly and PRX assets, progress/history/badges and input mapper. The Pages workflow keeps its existing push, manual, scheduled, release and Release-completion triggers; a first-deployment checkbox defaults off, and a live homepage marker preserves the integrated layout on subsequent automatic and progress-triggered runs. Release and local assembly validation fail before upload/deploy, preserving the currently published Pages site. The integration and synthetic artifact tests are local-only; no workflow was dispatched, and the site is not yet live.
 - Preserve LiveContainer compatibility and the shared IPA/ZIP artifact path. No game binaries, firmware, keys or private logs are included in the branding assets.
 - Preserve LiveContainer compatibility and the shared IPA/ZIP artifact path. No game files or device logs enter GitHub or provider artifacts.
 - Keep RecompileX a native recompilation project. Preserve C++ as the reference backend, compare LLVM IR and direct ARM64 generation, and pursue fully offline on-device Mach-O generation, supported signing and loading, and LiveContainer compatibility. Investigate native execution thoroughly before drawing conclusions about platform limits.
@@ -77,7 +77,7 @@ Local regression commands passed for
 `tools/tests/test_recompilex_branding_links.py`. No native iOS build, remote
 build or game-file upload was performed.
 
-### Official project website source and deployment boundary
+### Official project website and Pages integration
 
 The static site under `website/` targets
 `https://icbto09.github.io/RecompileX/`. It uses the provided RX branding,
@@ -92,26 +92,41 @@ recompilation, linking and unsigned IPA export. AnyPS5 authors and upstream
 tools are attributed, and upstream compatibility statistics are not presented
 as RecompileX results.
 
-The existing `.github/workflows/pages.yml` deploys the WebAssembly converter,
-release libraries, progress/history pages, badges and input mapper from
-`build-wasm/web`; `.github/workflows/pages-progress.yml` may dispatch it after
-progress changes. These workflows were not edited or dispatched. The site
-source is not yet live at the requested URL: publishing it there must first
-merge `website/` with the current Pages output and preserve the converter under
-a stable route plus the progress and input-mapper routes. That deployment
-integration and run require separate explicit authorization. The configured
-`GH_TOKEN` is invalid and no connected repository metadata-write operation is
-available, so the GitHub homepage field could not be changed. Deployment
-instructions are in [website operations](WEBSITE.md).
+The `.github/workflows/pages.yml` artifact now combines `website/` with the
+existing WebAssembly converter under `/converter/`, matching release libraries,
+progress, history, badges and `input-mapper/`. The converter keeps its relative
+module and WASM layout; its progress/history links are adjusted for the new
+route. A one-time `workflow_dispatch` checkbox opts into the first RecompileX
+deployment. Subsequent Pages triggers preserve the deployed homepage by
+checking its layout marker; network failures stop before release download and
+deployment. The current triggers remain: filtered pushes to `main`, manual
+dispatch, the daily schedule, published releases and successful `Release`
+workflow completion. `pages-progress.yml` still dispatches the Pages workflow
+only when its generated progress changes. Existing action references remain
+full commit SHAs and job permissions are unchanged.
 
-The local website regression test checks relative assets/anchors, homepage
-claims, attribution and responsive CSS without external services. A local
-loopback HTTP check served all resources. Headless Chromium loaded the
-requested `/RecompileX/` repository route without horizontal overflow at
-320x740, 390x844, 768x1024 and 1440x900; all local images loaded and no
-external asset requests were made. At the local root path it also passed at
-375x812 and 700x900. No gameplay or foldable-display implementation was part
-of this branding work.
+The converter depends on the matching upstream `web-<tag>.zip` and Linux and
+Windows PRX archives. This sandbox could not access the public GitHub release
+API, so availability was not confirmed here. Existing release validation
+verifies published digests; the integration independently checks release
+revision, archive contents and hashes. A missing or invalid release stops the
+Pages job before upload/deploy, leaving the deployed site unchanged. The
+repository changes include `[skip ci]`; no workflow was dispatched or
+deployed. See [website operations](WEBSITE.md) for the exact manual command.
+
+The local website regression checks relative assets/anchors, homepage claims,
+attribution and responsive CSS without external services. All seven Pages
+assembly and layout-state tests passed using a representative release with
+Linux and Windows PRX ZIPs, valid hashes, source revision, WASM paths,
+progress/history/badges and the mapper. Assembly checks converter preservation,
+relocated links, root routes and failure atomicity. Chromium loaded the
+assembled `/RecompileX/` fixture at widths 320, 390, 768 and 1440. The fixture
+used locally generated progress/history pages, badges and actual input-mapper
+files; both manifest-selected library archives, the converter/WASM files and
+all root routes returned successfully. All local images rendered, with no
+external requests or page errors. The fixture used synthetic release
+binaries, so no published upstream artifact availability is claimed. No
+gameplay or foldable-display implementation is part of this integration.
 
 ### Progress against the shared task list
 
