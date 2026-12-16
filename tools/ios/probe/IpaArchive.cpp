@@ -19,7 +19,7 @@ namespace {
 
 std::uint16_t U16(const std::vector<std::uint8_t>& data, std::size_t offset) {
     if (offset > data.size() || data.size() - offset < 2) throw std::runtime_error("truncated ZIP field");
-    return std::uint16_t(data[offset]) | std::uint16_t(data[offset + 1]) << 8;
+    return static_cast<std::uint16_t>(data[offset] | data[offset + 1] << 8);
 }
 
 std::uint32_t U32(const std::vector<std::uint8_t>& data, std::size_t offset) {

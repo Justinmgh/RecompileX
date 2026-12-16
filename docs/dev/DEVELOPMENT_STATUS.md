@@ -73,6 +73,16 @@ full portable suite (36 Python tests, strict syntax checks, native archive and
 probe fixtures) passes with `g++` on Linux; Apple compilation, linking and
 packaging remain unverified until the authorized build.
 
+**First authorized build of `1d2165d6` (Codemagic, December 16, 2026).** The
+portable suite passed all 36 Python tests with Xcode 26.6's `clang++`, then the
+strict syntax check of `IpaArchive.cpp` stopped the build before configuring:
+`-Wimplicit-int-conversion` (part of clang's `-Wconversion`, not GCC's) rejected
+`std::uint16_t(a) | std::uint16_t(b) << 8`, which promotes to `int`. No app was
+compiled, so there is nothing to recover. `U16` now converts the combined value
+explicitly. The portable suite passes with both `clang++-18` and `g++` on Linux;
+run it with `RXPROBE_HOST_CXX=clang++-18` before recommending another provider
+build, because GCC does not report this class of warning.
+
 The final host entry-point run passed: 3 fresh-directory tests, 14 preflight
 tests, 10 artifact-verifier tests, 3 app-provenance tests, 4 recovery-archive
 tests and 2 package-helper tests, plus native archive/challenge fixtures and
