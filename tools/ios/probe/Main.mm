@@ -5,12 +5,16 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include "Probe.hpp"
 #include "IpaArchive.hpp"
+#include "GamePackage.hpp"
 #include <dlfcn.h>
 #include <cstdlib>
 #include <exception>
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <chrono>
+#include <filesystem>
+#include <memory>
 
 #if TARGET_OS_SIMULATOR || !defined(__arm64__)
 #error RxProbe requires a physical ARM64 iOS device
@@ -42,6 +46,7 @@ static std::atomic_bool packagingCancelled{false};
 @property(nonatomic, strong) NSURL* generatedImage;
 @property(nonatomic) std::uint16_t generatedChallenge;
 @property(nonatomic) BOOL packagedChallengeChecked;
+@property(nonatomic) BOOL pickingGame;
 @end
 
 @implementation RxProbeController
@@ -175,7 +180,181 @@ static std::atomic_bool packagingCancelled{false};
     [self presentViewController:picker animated:YES completion:nil];
 }
 
+- (void)packageGame:(UIButton*)sender {
+    (void)sender;
+    if (packagingInProgress.load(std::memory_order_acquire)) {
+        packagingCancelled.store(true, std::memory_order_release);
+        [self report:@"Cancellation requested. Packaging stops at its next checkpoint."];
+        return;
+    }
+    [self report:[NSString stringWithFormat:@"\n%@ · Game IPA packaging", NSDate.date]];
+    [self report:@"Choose two files in Files: the unsigned RxPlayer base IPA and the game library (Game.dylib or <TitleID>.dylib)."];
+    UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc]
+        initForOpeningContentTypes:@[UTTypeData] asCopy:YES];
+    picker.allowsMultipleSelection = YES;
+    picker.delegate = self;
+    self.pickingGame = YES;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController*)controller {
+    (void)controller;
+    if (self.pickingGame) [self report:@"Game file selection cancelled."];
+    self.pickingGame = NO;
+}
+
+- (void)packageGameWithURLs:(NSArray<NSURL*>*)urls {
+    NSURL* baseURL = nil;
+    NSURL* libraryURL = nil;
+    for (NSURL* url in urls) {
+        NSFileHandle* handle = [NSFileHandle fileHandleForReadingFromURL:url error:nullptr];
+        NSData* magic = [handle readDataUpToLength:4 error:nullptr];
+        [handle closeAndReturnError:nullptr];
+        const auto* bytes = static_cast<const std::uint8_t*>(magic.bytes);
+        if (magic.length == 4 && bytes[0] == 'P' && bytes[1] == 'K' && bytes[2] == 3 && bytes[3] == 4 && !baseURL) {
+            baseURL = url;
+        } else if (magic.length == 4 && bytes[0] == 0xcf && bytes[1] == 0xfa && bytes[2] == 0xed && bytes[3] == 0xfe && !libraryURL) {
+            libraryURL = url;
+        } else {
+            [self report:[NSString stringWithFormat:@"Not used: %@ is not the only IPA or the only Mach-O library selected.", url.lastPathComponent]];
+            return;
+        }
+    }
+    if (!baseURL || !libraryURL) {
+        [self report:@"Select exactly two files: one RxPlayer base IPA and one game library."];
+        return;
+    }
+    packagingCancelled.store(false, std::memory_order_release);
+    packagingInProgress.store(true, std::memory_order_release);
+    [self report:[NSString stringWithFormat:@"Base IPA: %@. Game library: %@. Tap 4. Package Game again to cancel.",
+        baseURL.lastPathComponent, libraryURL.lastPathComponent]];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      @autoreleasepool {
+        NSURL* ipaURL = nil;
+        NSURL* zipURL = nil;
+        NSURL* reportURL = nil;
+        void (^removeInputs)(void) = ^{
+            [NSFileManager.defaultManager removeItemAtURL:baseURL error:nullptr];
+            [NSFileManager.defaultManager removeItemAtURL:libraryURL error:nullptr];
+        };
+        try {
+            const auto started = std::chrono::steady_clock::now();
+            RxIpa::StreamLimits limits;
+            limits.cancelled = &packagingCancelled;
+            auto lastDecile = std::make_shared<std::uint64_t>(11);
+            RxProbeController* controller = self;
+            limits.progress = [controller, lastDecile](std::uint64_t done, std::uint64_t total) {
+                const auto decile = done * 10 / total;
+                if (decile == *lastDecile) return;
+                *lastDecile = decile;
+                [controller report:[NSString stringWithFormat:@"Progress %llu%%", static_cast<unsigned long long>(decile * 10)]];
+            };
+            NSDictionary* storage = [NSFileManager.defaultManager attributesOfFileSystemForPath:NSHomeDirectory() error:nullptr];
+            NSNumber* freeBytes = storage[NSFileSystemFreeSize];
+            const auto inputBytes = std::filesystem::file_size(baseURL.fileSystemRepresentation) +
+                std::filesystem::file_size(libraryURL.fileSystemRepresentation);
+            if (!freeBytes || freeBytes.unsignedLongLongValue < inputBytes * 2 + (64ull << 20))
+                throw std::runtime_error("insufficient free storage for the game IPA and LiveContainer ZIP");
+            const auto base = RxIpa::InspectBase(baseURL.fileSystemRepresentation, "RxPlayer", limits);
+            NSData* plistData = [NSData dataWithBytes:base.infoPlist.data() length:base.infoPlist.size()];
+            id plist = [NSPropertyListSerialization propertyListWithData:plistData options:NSPropertyListImmutable format:nullptr error:nullptr];
+            NSDictionary* info = [plist isKindOfClass:NSDictionary.class] ? plist : nil;
+            if (![info[@"CFBundleIdentifier"] isEqual:@"com.recompilex.player"] || ![info[@"CFBundleExecutable"] isEqual:@"RxPlayer"] ||
+                ![info[@"CFBundlePackageType"] isEqual:@"APPL"])
+                throw std::runtime_error("base IPA must be the unsigned RecompileX RxPlayer app");
+            [self report:[NSString stringWithFormat:@"Base valid: %u entries, %lu frameworks%@.", base.entries,
+                static_cast<unsigned long>(base.frameworks.size()), base.hasGameLibrary ? @"; its Game.dylib will be replaced" : @""]];
+            NSURL* documents = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+            NSString* stem = [@"RecompileX-Game-" stringByAppendingString:NSUUID.UUID.UUIDString];
+            ipaURL = [documents URLByAppendingPathComponent:[stem stringByAppendingPathExtension:@"ipa"]];
+            zipURL = [ipaURL URLByAppendingPathExtension:@"zip"];
+            reportURL = [documents URLByAppendingPathComponent:[stem stringByAppendingString:@"-package.json"]];
+            [self report:@"Packaging: streaming the base IPA, adding the game library and verifying every member."];
+            const auto package = RxIpa::PackageGame(baseURL.fileSystemRepresentation, libraryURL.fileSystemRepresentation,
+                                                    ipaURL.fileSystemRepresentation, "RxPlayer", limits);
+            [self report:@"Creating and verifying the LiveContainer ZIP."];
+            *lastDecile = 11;
+            const auto wrapped = RxIpa::WrapStored(ipaURL.fileSystemRepresentation, "RecompileX-Game.ipa", zipURL.fileSystemRepresentation, limits);
+            if (wrapped.innerSHA256 != package.ipaSHA256) throw std::runtime_error("LiveContainer ZIP does not contain the packaged IPA");
+            const auto seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+            NSString* (^version)(std::uint32_t) = ^NSString*(std::uint32_t value) {
+                return [NSString stringWithFormat:@"%u.%u", value >> 16, (value >> 8) & 0xffu];
+            };
+            NSDictionary* record = @{@"kind": @"RecompileX game IPA", @"baseFile": baseURL.lastPathComponent,
+                                     @"libraryFile": libraryURL.lastPathComponent, @"bundleIdentifier": info[@"CFBundleIdentifier"],
+                                     @"baseEntries": @(package.base.entries), @"baseBytes": @(package.base.archiveBytes),
+                                     @"replacedGameLibrary": @(package.base.hasGameLibrary),
+                                     @"librarySHA256": [NSString stringWithUTF8String:package.library.sha256.c_str()],
+                                     @"libraryBytes": @(package.library.bytes), @"libraryMinimumOS": version(package.library.minimumOS),
+                                     @"librarySDK": version(package.library.sdk),
+                                     @"libraryDependencies": @(package.library.dependencies.size()),
+                                     @"libraryCodeSignature": @(package.library.codeSignature),
+                                     @"ipaSHA256": [NSString stringWithUTF8String:package.ipaSHA256.c_str()],
+                                     @"ipaBytes": @(package.ipaBytes), @"ipaEntries": @(package.ipaEntries),
+                                     @"zipSHA256": [NSString stringWithUTF8String:wrapped.sha256.c_str()], @"zipBytes": @(wrapped.bytes),
+                                     @"seconds": @(seconds), @"freeBytesBefore": freeBytes};
+            NSData* recordData = [NSJSONSerialization dataWithJSONObject:record options:NSJSONWritingPrettyPrinted error:nullptr];
+            if (!recordData || ![recordData writeToURL:reportURL options:NSDataWritingAtomic error:nullptr])
+                throw std::runtime_error("cannot write the game package record");
+            removeInputs();
+            NSURL* exportIPA = ipaURL;
+            NSURL* exportZIP = zipURL;
+            NSURL* exportReport = reportURL;
+            NSString* summary = [NSString stringWithFormat:@"Game IPA ready in %.1f s. Library SHA-256=%s IPA SHA-256=%s (%llu bytes, %u entries) ZIP SHA-256=%s. Save the files in Files, then import the ZIP or IPA through LiveContainer.",
+                seconds, package.library.sha256.c_str(), package.ipaSHA256.c_str(), static_cast<unsigned long long>(package.ipaBytes),
+                package.ipaEntries, wrapped.sha256.c_str()];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                void (^removeExports)(void) = ^{
+                    [NSFileManager.defaultManager removeItemAtURL:exportIPA error:nullptr];
+                    [NSFileManager.defaultManager removeItemAtURL:exportZIP error:nullptr];
+                    [NSFileManager.defaultManager removeItemAtURL:exportReport error:nullptr];
+                };
+                [self report:summary];
+                void (^showShareSheet)(void) = ^{
+                    if (!self.view.window || self.presentedViewController) {
+                        packagingInProgress.store(false, std::memory_order_release);
+                        [self report:@"The game IPA is ready but cannot be presented now. It stays in RxProbe's Documents folder for Files."];
+                        return;
+                    }
+                    UIActivityViewController* share = [[UIActivityViewController alloc] initWithActivityItems:@[exportZIP, exportIPA, exportReport] applicationActivities:nil];
+                    share.completionWithItemsHandler = ^(UIActivityType activityType, BOOL completed, NSArray* returnedItems, NSError* error) {
+                        (void)activityType; (void)returnedItems; (void)error;
+                        if (completed) removeExports();
+                        packagingInProgress.store(false, std::memory_order_release);
+                        [self report:completed ? @"Game export handoff completed; temporary files removed." :
+                            @"Game export sheet cancelled; the IPA, ZIP and record stay in RxProbe's Documents folder."];
+                    };
+                    UIPopoverPresentationController* popover = share.popoverPresentationController;
+                    if (popover) {
+                        popover.sourceView = self.view;
+                        popover.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
+                    }
+                    [self presentViewController:share animated:YES completion:nil];
+                };
+                if (self.presentedViewController) [self dismissViewControllerAnimated:NO completion:showShareSheet];
+                else showShareSheet();
+            });
+        } catch (const std::exception& error) {
+            if (ipaURL) [NSFileManager.defaultManager removeItemAtURL:ipaURL error:nullptr];
+            if (zipURL) [NSFileManager.defaultManager removeItemAtURL:zipURL error:nullptr];
+            if (reportURL) [NSFileManager.defaultManager removeItemAtURL:reportURL error:nullptr];
+            removeInputs();
+            NSString* message = [NSString stringWithUTF8String:error.what()] ?: @"unknown error";
+            dispatch_async(dispatch_get_main_queue(), ^{
+                packagingInProgress.store(false, std::memory_order_release);
+                [self report:[@"Game IPA packaging failed: " stringByAppendingString:message]];
+            });
+        }
+      }
+    });
+}
+
 - (void)documentPicker:(UIDocumentPickerViewController*)controller didPickDocumentsAtURLs:(NSArray<NSURL*>*)urls {
+    if (self.pickingGame) {
+        self.pickingGame = NO;
+        [self packageGameWithURLs:urls];
+        return;
+    }
     NSURL* templateURL = urls.firstObject;
     if (!templateURL) return;
     packagingCancelled.store(false, std::memory_order_release);
@@ -418,11 +597,14 @@ static std::atomic_bool packagingCancelled{false};
     UIStackView* tests = [[UIStackView alloc] initWithArrangedSubviews:@[
         reference, [self button:@"2. Generate" action:@selector(runProbe:)],
         [self button:@"3. Package IPA" action:@selector(packageChallenge:)]]];
+    UIStackView* games = [[UIStackView alloc] initWithArrangedSubviews:@[
+        [self button:@"4. Package Game" action:@selector(packageGame:)]]];
     UIStackView* sharing = [[UIStackView alloc] initWithArrangedSubviews:@[
         [self button:@"Copy" action:@selector(copyReport)], [self button:@"Export" action:@selector(exportReport:)]]];
     tests.distribution = UIStackViewDistributionFillEqually;
     sharing.distribution = UIStackViewDistributionFillEqually;
-    UIStackView* stack = [[UIStackView alloc] initWithArrangedSubviews:@[tests, self.status, sharing]];
+    games.distribution = UIStackViewDistributionFillEqually;
+    UIStackView* stack = [[UIStackView alloc] initWithArrangedSubviews:@[tests, games, self.status, sharing]];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:stack];

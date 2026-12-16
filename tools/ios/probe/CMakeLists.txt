@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 project(RxProbe LANGUAGES CXX)
 
 set(relinker "${CMAKE_CURRENT_SOURCE_DIR}/../../../core/relinker")
-add_library(probe_image STATIC Probe.cpp Signature.cpp IpaArchive.cpp "${relinker}/elfpatcher/src/macos/MacOsCodeSignature.cpp")
+add_library(probe_image STATIC Probe.cpp Signature.cpp IpaArchive.cpp GamePackage.cpp "${relinker}/elfpatcher/src/macos/MacOsCodeSignature.cpp")
 target_include_directories(probe_image PRIVATE "${relinker}/domain/include" "${relinker}/elfpatcher/include")
 target_compile_features(probe_image PUBLIC cxx_std_20)
 target_link_libraries(probe_image PUBLIC z)
@@ -50,5 +50,9 @@ else()
         target_link_libraries(ipa_archive_host PRIVATE probe_image)
         add_test(NAME ipa_archive_malformed COMMAND Python3::Interpreter
             "${CMAKE_CURRENT_SOURCE_DIR}/test_ipa_archive.py" $<TARGET_FILE:ipa_archive_host>)
+        add_executable(game_package_host GamePackageHost.cpp)
+        target_link_libraries(game_package_host PRIVATE probe_image)
+        add_test(NAME game_package COMMAND Python3::Interpreter
+            "${CMAKE_CURRENT_SOURCE_DIR}/test_game_package.py" $<TARGET_FILE:game_package_host>)
     endif()
 endif()

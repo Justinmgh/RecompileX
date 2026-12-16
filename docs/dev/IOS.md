@@ -170,6 +170,60 @@ returned `PASS`. A packaged challenge continues to `dlopen` even when RxProbe
 cannot parse LiveContainer's re-signed code signature; the native return value
 decides the result.
 
+### Phase B game IPA packaging
+
+`tools/ios/probe/GamePackage.*` packages a game library into an RxPlayer base
+IPA without holding either file in memory. RxProbe's **4. Package Game** button
+uses it: choose the unsigned RxPlayer base IPA (for example
+`RxPlayer-unsigned.ipa`, or an existing unsigned RecompileX game IPA whose
+`Game.dylib` is replaced) and the game library (`Game.dylib` or
+`<TitleID>.dylib`) together in Files. The app tells them apart by their first
+bytes.
+
+The base must be a ZIP32 archive with exactly one `Payload/*.app`, the bundle
+identifier `com.recompilex.player` and the executable `RxPlayer` (checked from
+its `Info.plist`). The executable must be an unsigned ARM64 iPhoneOS
+`MH_EXECUTE`. The archive must contain `libkernel.prx`, `libc.prx`,
+`librx_runtime.dylib` and `libMoltenVK.dylib` in `Frameworks/`, and no code
+signature or provisioning profile. Every member is checked as the Phase A
+reader checks it: safe paths, case collisions, symlinks, encryption, ZIP64,
+local and central records, data descriptors and overlaps.
+
+The game library must be a thin, unencrypted ARM64 iPhoneOS `MH_DYLIB` for
+iOS 18.0 or earlier. Its install name must be `@rpath/Game.dylib`. It must
+export `_rx_module_base` and `_rx_guest_entry`, read from its export trie.
+Every `@rpath/` or `@loader_path/` dependency must be a file in the base's
+`Frameworks/`. Every other dependency must be under `/usr/lib/` or
+`/System/Library/`. An ad hoc signature on the library is allowed, because
+LiveContainer re-signs it.
+
+Packaging copies each base member's compressed data unchanged while inflating
+it to check its CRC. It deflates the library in 1 MiB chunks into
+`Frameworks/Game.dylib` with mode 0755, in place of an existing one or at the
+end. It then writes the central directory. The finished archive is read back:
+every member's CRC is checked again, and the packaged library's SHA-256 must
+equal the source's. It also verifies the stored LiveContainer ZIP around the
+IPA, then promotes both outputs transactionally from a private temporary
+directory. Cancellation is checked at every chunk. The bundle identifier is
+unchanged, so importing the result replaces an installed RecompileX game with
+the same identifier; keep the previous IPA in Files to restore it.
+
+On Linux, packaging Dreaming Sarah's 33 MB `Game.dylib` into a 55 MB RxPlayer
+base (422 members) took 2.0 s with a 13 MB peak resident size. The output was
+deterministic, and every base member and the library were byte-identical when
+read back with Python's `zipfile`. These were local files that are not in the
+repository. `test_game_package.py` covers synthetic success, replacement,
+streamed bases, determinism, refusal to overwrite, and rejection of missing
+or unsupported dependencies, a wrong install name, architecture, exports or
+minimum OS, encryption, symlinks, signed bases, missing runtime libraries,
+members outside `Payload`, traversal, case collisions and corrupted data.
+
+Phase B acceptance on the phone: build RxProbe, choose a base and a game
+library in Files, export the game IPA and ZIP with **4. Package Game**, import
+the result through LiveContainer and reach Dreaming Sarah's interactive
+gameplay. Then compare the packaged library's SHA-256 with the one in the
+exported `-package.json` record.
+
 ## Brand an existing unsigned IPA
 
 The RecompileX artwork can be applied to the known-good Dreaming Sarah IPA

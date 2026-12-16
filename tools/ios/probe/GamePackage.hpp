@@ -1,0 +1,88 @@
+#ifndef RX_IOS_GAME_PACKAGE_HPP
+#define RX_IOS_GAME_PACKAGE_HPP
+
+#include <array>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace RxIpa {
+
+class Sha256 {
+public:
+    Sha256();
+    void Update(std::span<const std::uint8_t> bytes);
+    std::string HexDigest();
+
+private:
+    void Block(const std::uint8_t* block);
+    std::array<std::uint32_t, 8> state_;
+    std::array<std::uint8_t, 64> buffer_{};
+    std::size_t buffered_ = 0;
+    std::uint64_t length_ = 0;
+    bool finished_ = false;
+};
+
+struct StreamLimits {
+    std::uint64_t archiveBytes = 0xfffffffeull;
+    std::uint64_t expandedBytes = 3ull << 30;
+    std::uint64_t entryBytes = 1ull << 30;
+    std::uint64_t metadataBytes = 64ull << 20;
+    std::uint32_t entries = 65535;
+    const std::atomic_bool* cancelled = nullptr;
+    std::function<void(std::uint64_t done, std::uint64_t total)> progress;
+};
+
+struct BaseApplication {
+    std::string appRoot;
+    std::vector<std::uint8_t> infoPlist;
+    std::vector<std::string> frameworks;
+    std::uint32_t entries = 0;
+    std::uint64_t archiveBytes = 0;
+    std::uint64_t expandedBytes = 0;
+    bool hasGameLibrary = false;
+};
+
+struct GameLibrary {
+    std::string sha256;
+    std::uint64_t bytes = 0;
+    std::string installName;
+    std::vector<std::string> dependencies;
+    std::uint32_t minimumOS = 0;
+    std::uint32_t sdk = 0;
+    bool codeSignature = false;
+};
+
+struct GamePackage {
+    BaseApplication base;
+    GameLibrary library;
+    std::string ipaSHA256;
+    std::uint64_t ipaBytes = 0;
+    std::uint32_t ipaEntries = 0;
+};
+
+struct StoredArchive {
+    std::string sha256;
+    std::uint64_t bytes = 0;
+    std::string innerSHA256;
+};
+
+inline constexpr const char* GameLibraryName = "Game.dylib";
+
+BaseApplication InspectBase(const std::filesystem::path& ipa, const std::string& executableName, const StreamLimits& limits = {});
+GameLibrary InspectGameLibrary(const std::filesystem::path& library, const std::vector<std::string>& frameworks, const StreamLimits& limits = {});
+GamePackage PackageGame(const std::filesystem::path& baseIpa, const std::filesystem::path& library,
+                        const std::filesystem::path& outputIpa, const std::string& executableName,
+                        const StreamLimits& limits = {});
+StoredArchive WrapStored(const std::filesystem::path& input, const std::string& memberName,
+                         const std::filesystem::path& outputZip, const StreamLimits& limits = {});
+std::string FileSha256(const std::filesystem::path& path, const StreamLimits& limits = {});
+
+}
+
+#endif

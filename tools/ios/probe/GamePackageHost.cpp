@@ -1,0 +1,44 @@
+#include "GamePackage.hpp"
+#include <iostream>
+#include <string>
+
+namespace {
+
+void PrintLibrary(const RxIpa::GameLibrary& library) {
+    std::cout << "{\"sha256\":\"" << library.sha256 << "\",\"bytes\":" << library.bytes
+              << ",\"minimumOS\":" << library.minimumOS << ",\"sdk\":" << library.sdk
+              << ",\"codeSignature\":" << (library.codeSignature ? "true" : "false")
+              << ",\"dependencies\":" << library.dependencies.size() << "}";
+}
+
+}
+
+int main(int argc, char** argv) {
+    try {
+        const std::string mode = argc > 1 ? argv[1] : "";
+        if (mode == "package" && argc == 6) {
+            const auto package = RxIpa::PackageGame(argv[2], argv[3], argv[4], argv[5]);
+            std::cout << "{\"ipaSHA256\":\"" << package.ipaSHA256 << "\",\"ipaBytes\":" << package.ipaBytes
+                      << ",\"ipaEntries\":" << package.ipaEntries << ",\"baseEntries\":" << package.base.entries
+                      << ",\"appRoot\":\"" << package.base.appRoot << "\",\"replaced\":"
+                      << (package.base.hasGameLibrary ? "true" : "false") << ",\"library\":";
+            PrintLibrary(package.library);
+            std::cout << "}\n";
+            return 0;
+        }
+        if (mode == "wrap" && argc == 5) {
+            const auto wrapped = RxIpa::WrapStored(argv[2], argv[3], argv[4]);
+            std::cout << "{\"sha256\":\"" << wrapped.sha256 << "\",\"bytes\":" << wrapped.bytes
+                      << ",\"innerSHA256\":\"" << wrapped.innerSHA256 << "\"}\n";
+            return 0;
+        }
+        if (mode == "sha256" && argc == 3) {
+            std::cout << RxIpa::FileSha256(argv[2]) << '\n';
+            return 0;
+        }
+        return 2;
+    } catch (const std::exception& error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

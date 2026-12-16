@@ -1,0 +1,305 @@
+import hashlib
+import io
+import json
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+HOST = None
+APP = "Payload/RxPlayer.app/"
+GAME = APP + "Frameworks/Game.dylib"
+FRAMEWORKS = ["libkernel.prx", "libc.prx", "librx_runtime.dylib", "libMoltenVK.dylib", "libSceAgc.prx"]
+
+
+def command(command_type, body):
+    size = (8 + len(body) + 7) & ~7
+    return struct.pack("<II", command_type, size) + body + bytes(size - 8 - len(body))
+
+
+def build_version(minimum=18 << 16):
+    return command(0x32, struct.pack("<IIII", 2, minimum, (26 << 16) | (5 << 8), 0))
+
+
+def dylib_command(command_type, path):
+    return command(command_type, struct.pack("<IIII", 24, 0, 0, 0) + path.encode() + b"\0")
+
+
+def uleb(value):
+    out = bytearray()
+    while True:
+        byte = value & 0x7F
+        value >>= 7
+        out.append(byte | (0x80 if value else 0))
+        if not value:
+            return bytes(out)
+
+
+def export_trie(symbols):
+    root_size = 2 + sum(len(name) + 1 + 1 for name in symbols)
+    nodes = []
+    offset = root_size
+    for _ in symbols:
+        nodes.append(offset)
+        offset += 4
+    root = bytearray(b"\0" + bytes([len(symbols)]))
+    for name, node in zip(symbols, nodes):
+        root += name.encode() + b"\0" + uleb(node)
+    assert len(root) == root_size
+    trie = bytes(root)
+    for _ in symbols:
+        trie += b"\x02\x00\x10\x00"
+    return trie
+
+
+def make_macho(file_type, commands, cpu=0x0100000C, trailer=b""):
+    encoded = b"".join(commands)
+    header = struct.pack("<IiiIIIII", 0xFEEDFACF, cpu, 0, file_type, len(commands), len(encoded), 0, 0)
+    return header + encoded + trailer
+
+
+def make_game(dependencies=None, install="@rpath/Game.dylib", symbols=("_rx_module_base", "_rx_guest_entry"),
+              cpu=0x0100000C, minimum=18 << 16, extra=()):
+    dependencies = ["@rpath/libkernel.prx", "@rpath/librx_runtime.dylib", "/usr/lib/libSystem.B.dylib"] if dependencies is None else dependencies
+    trie = export_trie(list(symbols))
+    commands = [build_version(minimum), dylib_command(0x0D, install), *[dylib_command(0x0C, path) for path in dependencies], *extra]
+    commands_size = sum(len(item) for item in commands) + 16
+    trie_offset = 32 + commands_size + 64
+    commands.append(command(0x80000033, struct.pack("<II", trie_offset, len(trie))))
+    body = make_macho(6, commands, cpu)
+    return body + bytes(trie_offset - len(body)) + trie + bytes(4096)
+
+
+def make_executable(signed=False):
+    commands = [build_version()]
+    if signed:
+        commands.append(command(0x1D, struct.pack("<II", 0, 0)))
+    return make_macho(2, commands) + bytes(1024)
+
+
+def make_base(path, frameworks=FRAMEWORKS, extra=(), executable=None, streamed=False, game=None):
+    members = [("Payload/", None, 0o40755), (APP, None, 0o40755), (APP + "Frameworks/", None, 0o40755),
+               (APP + "Info.plist", b"<plist>RxPlayer</plist>", 0o100644),
+               (APP + "RxPlayer", executable if executable is not None else make_executable(), 0o100755)]
+    members += [(APP + "Frameworks/" + name, name.encode() * 64, 0o100644) for name in frameworks]
+    if game is not None:
+        members.append((GAME, game, 0o100755))
+    members += list(extra)
+    target = io.BytesIO() if streamed else open(path, "wb")
+    if streamed:
+        class NonSeekable(io.BytesIO):
+            def seekable(self):
+                return False
+
+            def seek(self, *args):
+                raise io.UnsupportedOperation("not seekable")
+        target = NonSeekable()
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data, mode in members:
+            info = zipfile.ZipInfo(name)
+            info.external_attr = mode << 16
+            info.compress_type = zipfile.ZIP_STORED if data is None else zipfile.ZIP_DEFLATED
+            archive.writestr(info, data or b"")
+    if streamed:
+        Path(path).write_bytes(target.getvalue())
+    else:
+        target.close()
+
+
+def run(*arguments):
+    return subprocess.run([HOST, *map(str, arguments)], capture_output=True, text=True)
+
+
+class GamePackageTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+        self.base = self.root / "base.ipa"
+        self.game = self.root / "Game.dylib"
+        self.output = self.root / "out.ipa"
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def package(self):
+        return run("package", self.base, self.game, self.output, "RxPlayer")
+
+    def assertRejected(self, pattern):
+        result = self.package()
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertRegex(result.stderr, pattern)
+        self.assertFalse(self.output.exists())
+        self.assertEqual([path.name for path in self.root.iterdir() if path.name.startswith(".recompilex-tmp-")], [])
+
+    def test_packages_game_library_and_preserves_base(self):
+        make_base(self.base)
+        game = make_game()
+        self.game.write_bytes(game)
+        result = self.package()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        with zipfile.ZipFile(self.base) as base, zipfile.ZipFile(self.output) as output:
+            self.assertIsNone(output.testzip())
+            self.assertEqual(output.namelist(), base.namelist() + [GAME])
+            for info in base.infolist():
+                self.assertEqual(base.read(info), output.read(info.filename))
+                self.assertEqual(info.external_attr >> 16, output.getinfo(info.filename).external_attr >> 16)
+            self.assertEqual(output.read(GAME), game)
+            self.assertEqual(output.getinfo(GAME).external_attr >> 16, 0o100755)
+        self.assertEqual(report["ipaSHA256"], hashlib.sha256(self.output.read_bytes()).hexdigest())
+        self.assertEqual(report["library"]["sha256"], hashlib.sha256(game).hexdigest())
+        self.assertFalse(report["replaced"])
+        self.assertEqual(report["ipaEntries"], report["baseEntries"] + 1)
+
+    def test_replaces_existing_game_library_in_place(self):
+        make_base(self.base, game=b"old")
+        game = make_game()
+        self.game.write_bytes(game)
+        result = self.package()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(json.loads(result.stdout)["replaced"])
+        with zipfile.ZipFile(self.base) as base, zipfile.ZipFile(self.output) as output:
+            self.assertEqual(output.namelist(), base.namelist())
+            self.assertEqual(output.read(GAME), game)
+
+    def test_accepts_streamed_base_with_data_descriptors(self):
+        make_base(self.base, streamed=True)
+        self.game.write_bytes(make_game())
+        result = self.package()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with zipfile.ZipFile(self.output) as output:
+            self.assertIsNone(output.testzip())
+            self.assertTrue(all(not info.flag_bits & 8 for info in output.infolist()))
+
+    def test_output_is_deterministic(self):
+        make_base(self.base)
+        self.game.write_bytes(make_game())
+        first = self.package()
+        self.assertEqual(first.returncode, 0, first.stderr)
+        digest = hashlib.sha256(self.output.read_bytes()).hexdigest()
+        self.output.unlink()
+        second = self.package()
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(hashlib.sha256(self.output.read_bytes()).hexdigest(), digest)
+
+    def test_refuses_existing_output(self):
+        make_base(self.base)
+        self.game.write_bytes(make_game())
+        self.output.write_bytes(b"keep")
+        result = self.package()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertRegex(result.stderr, "refusing to overwrite")
+        self.assertEqual(self.output.read_bytes(), b"keep")
+
+    def test_rejects_missing_dependency(self):
+        make_base(self.base)
+        self.game.write_bytes(make_game(["@rpath/libSceMissing.prx"]))
+        self.assertRejected("libSceMissing.prx, which the base IPA does not provide")
+
+    def test_rejects_unsupported_dependency_path(self):
+        make_base(self.base)
+        self.game.write_bytes(make_game(["/var/mobile/evil.dylib"]))
+        self.assertRejected("unsupported dependency path")
+
+    def test_rejects_wrong_install_name(self):
+        make_base(self.base)
+        self.game.write_bytes(make_game(install="@rpath/Other.dylib"))
+        self.assertRejected("install name must be @rpath/Game.dylib")
+
+    def test_rejects_non_arm64_library(self):
+        make_base(self.base)
+        self.game.write_bytes(make_game(cpu=0x01000007))
+        self.assertRejected("not a thin ARM64 Mach-O")
+
+    def test_rejects_missing_guest_entry_export(self):
+        make_base(self.base)
+        self.game.write_bytes(make_game(symbols=("_rx_module_base",)))
+        self.assertRejected("does not export _rx_guest_entry")
+
+    def test_rejects_newer_minimum_os(self):
+        make_base(self.base)
+        self.game.write_bytes(make_game(minimum=19 << 16))
+        self.assertRejected("newer iOS than 18.0")
+
+    def test_rejects_encrypted_library(self):
+        make_base(self.base)
+        self.game.write_bytes(make_game(extra=[command(0x2C, struct.pack("<IIII", 0, 0, 1, 0))]))
+        self.assertRejected("encrypted")
+
+    def test_rejects_symlinked_library(self):
+        make_base(self.base)
+        target = self.root / "real.dylib"
+        target.write_bytes(make_game())
+        os.symlink(target, self.game)
+        self.assertRejected("regular file")
+
+    def test_rejects_signed_base(self):
+        make_base(self.base, extra=[(APP + "_CodeSignature/CodeResources", b"sig", 0o100644)])
+        self.game.write_bytes(make_game())
+        self.assertRejected("signed or provisioned")
+
+    def test_rejects_signed_base_executable(self):
+        make_base(self.base, executable=make_executable(signed=True))
+        self.game.write_bytes(make_game())
+        self.assertRejected("base executable is signed")
+
+    def test_rejects_base_without_required_runtime(self):
+        make_base(self.base, frameworks=[name for name in FRAMEWORKS if name != "libMoltenVK.dylib"])
+        self.game.write_bytes(make_game())
+        self.assertRejected("lacks Frameworks/libMoltenVK.dylib")
+
+    def test_rejects_member_outside_payload(self):
+        make_base(self.base, extra=[("iTunesMetadata.plist", b"x", 0o100644)])
+        self.game.write_bytes(make_game())
+        self.assertRejected("outside Payload")
+
+    def test_rejects_traversal_and_case_collisions(self):
+        make_base(self.base, extra=[(APP + "Frameworks/../../evil", b"x", 0o100644)])
+        self.game.write_bytes(make_game())
+        self.assertRejected("unsafe")
+        make_base(self.base, extra=[(APP + "frameworks/libc.prx", b"x", 0o100644)])
+        self.assertRejected("case-insensitive")
+
+    def test_rejects_corrupted_base_member(self):
+        make_base(self.base)
+        with zipfile.ZipFile(self.base) as archive:
+            info = archive.getinfo(APP + "Frameworks/libSceAgc.prx")
+        data = bytearray(self.base.read_bytes())
+        name_length, extra_length = struct.unpack_from("<HH", data, info.header_offset + 26)
+        data[info.header_offset + 30 + name_length + extra_length + info.compress_size // 2] ^= 0xFF
+        self.base.write_bytes(bytes(data))
+        self.game.write_bytes(make_game())
+        self.assertRejected("CRC mismatch|deflate|size mismatch")
+
+    def test_wraps_ipa_in_stored_zip(self):
+        payload = os.urandom(300000)
+        source = self.root / "game.ipa"
+        source.write_bytes(payload)
+        archive = self.root / "game.ipa.zip"
+        result = run("wrap", source, "game.ipa", archive)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        with zipfile.ZipFile(archive) as wrapped:
+            self.assertEqual(wrapped.namelist(), ["game.ipa"])
+            self.assertEqual(wrapped.getinfo("game.ipa").compress_type, zipfile.ZIP_STORED)
+            self.assertEqual(wrapped.read("game.ipa"), payload)
+        self.assertEqual(report["innerSHA256"], hashlib.sha256(payload).hexdigest())
+        self.assertEqual(report["sha256"], hashlib.sha256(archive.read_bytes()).hexdigest())
+
+    def test_sha256_matches_hashlib(self):
+        for size in (0, 1, 55, 56, 63, 64, 65, 119, 120, 1048579):
+            path = self.root / f"data-{size}"
+            data = os.urandom(size)
+            path.write_bytes(data)
+            result = run("sha256", path)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), hashlib.sha256(data).hexdigest(), size)
+
+
+if __name__ == "__main__":
+    HOST = sys.argv.pop(1)
+    unittest.main()
