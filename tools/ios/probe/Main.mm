@@ -156,6 +156,7 @@ static std::atomic_bool packagingCancelled{false};
 }
 
 - (void)packageChallenge:(UIButton*)sender {
+    (void)sender;
     if (packagingInProgress.load(std::memory_order_acquire)) {
         packagingCancelled.store(true, std::memory_order_release);
         [self report:@"Cancellation requested. The active bounded archive stage will stop at its next checkpoint."];
@@ -167,7 +168,7 @@ static std::atomic_bool packagingCancelled{false};
     }
     [self report:@"Template import: choose the unsigned RxProbe IPA from Files."];
     UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc]
-        initForOpeningContentTypes:@[UTType.data] asCopy:YES];
+        initForOpeningContentTypes:@[UTTypeData] asCopy:YES];
     picker.delegate = self;
     [self presentViewController:picker animated:YES completion:nil];
 }
@@ -231,7 +232,7 @@ static std::atomic_bool packagingCancelled{false};
         NSData* plistData = fileData[[appRoot stringByAppendingString:@"Info.plist"]];
         if (!plistData) throw std::runtime_error("template app Info.plist is missing");
         NSError* plistError = nil;
-        id plist = [NSPropertyListSerialization propertyListWithData:plistData options:NSPropertyListImmutable format:nil error:&plistError];
+        id plist = [NSPropertyListSerialization propertyListWithData:plistData options:NSPropertyListImmutable format:nullptr error:&plistError];
         if (![plist isKindOfClass:NSDictionary.class]) throw std::runtime_error("template Info.plist is invalid");
         NSDictionary* info = plist;
         NSString* bundleID = info[@"CFBundleIdentifier"];
@@ -279,7 +280,7 @@ static std::atomic_bool packagingCancelled{false};
                                      @"LC_LOAD_DYLIB", @"LC_UUID", @"LC_BUILD_VERSION", @"LC_CODE_SIGNATURE"],
                                      @"installName": @"@rpath/RxProbe.dylib", @"exports": @[@"_rx_probe"] },
                                  @"bundleIdentifier": packagedBundleID};
-        NSData* recordData = [NSJSONSerialization dataWithJSONObject:record options:NSJSONWritingPrettyPrinted error:nil];
+        NSData* recordData = [NSJSONSerialization dataWithJSONObject:record options:NSJSONWritingPrettyPrinted error:nullptr];
         if (!recordData) throw std::runtime_error("cannot serialize challenge metadata");
         const auto libraryPath = [[appRoot stringByAppendingString:@"Frameworks/RxProbeChallenge.dylib"] UTF8String];
         const auto recordPath = [[appRoot stringByAppendingString:@"Frameworks/RxProbeChallenge.json"] UTF8String];
@@ -321,31 +322,56 @@ static std::atomic_bool packagingCancelled{false};
                                        @"challengeMachOBytes": @(challengeImage.length),
                                        @"ipaBytes": @(ipa.length), @"zipSHA256": [self sha256:zipData],
                                        @"zipBytes": @(zipData.length)};
-        NSData* exportJSON = [NSJSONSerialization dataWithJSONObject:exportRecord options:NSJSONWritingPrettyPrinted error:nil];
+        NSData* exportJSON = [NSJSONSerialization dataWithJSONObject:exportRecord options:NSJSONWritingPrettyPrinted error:nullptr];
         NSURL* reportURL = [documents URLByAppendingPathComponent:@"RxProbe-Challenge-export.json"];
         if (packagingCancelled.load(std::memory_order_acquire)) throw std::runtime_error("IPA operation cancelled");
-        if (![exportJSON writeToURL:reportURL options:NSDataWritingAtomic error:nil])
+        if (![exportJSON writeToURL:reportURL options:NSDataWritingAtomic error:nullptr])
             throw std::runtime_error("cannot write challenge export integrity record");
         dispatch_async(dispatch_get_main_queue(), ^{
-            [self report:[NSString stringWithFormat:@"Export ready. Challenge=%u Mach-O SHA-256=%@ IPA SHA-256=%@ ZIP SHA-256=%@. Save the ZIP in Files, then import it through LiveContainer.",
-                          challengeValue, hash, exportRecord[@"ipaSHA256"], exportRecord[@"zipSHA256"]]];
-            UIActivityViewController* share = [[UIActivityViewController alloc] initWithActivityItems:@[zipURL, ipaURL, reportURL] applicationActivities:nil];
-            share.completionWithItemsHandler = ^(UIActivityType activityType, BOOL completed, NSArray* returnedItems, NSError* error) {
-                [NSFileManager.defaultManager removeItemAtURL:ipaURL error:nil];
-                [NSFileManager.defaultManager removeItemAtURL:zipURL error:nil];
-                [NSFileManager.defaultManager removeItemAtURL:reportURL error:nil];
-                [NSFileManager.defaultManager removeItemAtURL:challengeURL error:nil];
-                self.generatedImage = nil;
-                packagingInProgress.store(false, std::memory_order_release);
-                [self report:completed ? @"Export handoff completed; temporary files removed." : @"Export sheet cancelled; temporary IPA, ZIP and report removed."];
+            void (^removeExportFiles)(void) = ^{
+                [NSFileManager.defaultManager removeItemAtURL:ipaURL error:nullptr];
+                [NSFileManager.defaultManager removeItemAtURL:zipURL error:nullptr];
+                [NSFileManager.defaultManager removeItemAtURL:reportURL error:nullptr];
             };
-            share.popoverPresentationController.sourceView = sender;
-            share.popoverPresentationController.sourceRect = sender.bounds;
-            [self presentViewController:share animated:YES completion:nil];
+            void (^showShareSheet)(void) = ^{
+                if (!self.view.window || self.presentedViewController) {
+                    removeExportFiles();
+                    packagingInProgress.store(false, std::memory_order_release);
+                    [self report:@"Export is ready, but no presentation window is available. Keep RxProbe open and retry packaging."];
+                    return;
+                }
+                [self report:[NSString stringWithFormat:@"Export ready. Challenge=%u Mach-O SHA-256=%@ IPA SHA-256=%@ ZIP SHA-256=%@. Save the ZIP in Files, then import it through LiveContainer.",
+                              unsigned(challengeValue), hash, exportRecord[@"ipaSHA256"], exportRecord[@"zipSHA256"]]];
+                UIActivityViewController* share = [[UIActivityViewController alloc] initWithActivityItems:@[zipURL, ipaURL, reportURL] applicationActivities:nil];
+                share.completionWithItemsHandler = ^(UIActivityType activityType, BOOL completed, NSArray* returnedItems, NSError* error) {
+                    removeExportFiles();
+                    [NSFileManager.defaultManager removeItemAtURL:challengeURL error:nullptr];
+                    self.generatedImage = nil;
+                    packagingInProgress.store(false, std::memory_order_release);
+                    [self report:completed ? @"Export handoff completed; temporary files removed." : @"Export sheet cancelled; temporary IPA, ZIP and report removed."];
+                };
+                UIPopoverPresentationController* popover = share.popoverPresentationController;
+                if (popover) {
+                    UIView* anchor = self.view;
+                    popover.sourceView = anchor;
+                    popover.sourceRect = CGRectMake(CGRectGetMidX(anchor.bounds), CGRectGetMidY(anchor.bounds), 1, 1);
+                }
+                [self presentViewController:share animated:YES completion:nil];
+            };
+            UIViewController* presented = self.presentedViewController;
+            if (presented == controller) {
+                [self dismissViewControllerAnimated:NO completion:showShareSheet];
+            } else if (!presented) {
+                showShareSheet();
+            } else {
+                removeExportFiles();
+                packagingInProgress.store(false, std::memory_order_release);
+                [self report:@"Export is ready, but another screen is being presented. Return to RxProbe and retry packaging."];
+            }
         });
        } catch (const std::exception& error) {
-        if (ipaURL) [NSFileManager.defaultManager removeItemAtURL:ipaURL error:nil];
-        if (zipURL) [NSFileManager.defaultManager removeItemAtURL:zipURL error:nil];
+        if (ipaURL) [NSFileManager.defaultManager removeItemAtURL:ipaURL error:nullptr];
+        if (zipURL) [NSFileManager.defaultManager removeItemAtURL:zipURL error:nullptr];
         const auto message = [NSString stringWithUTF8String:error.what()];
         dispatch_async(dispatch_get_main_queue(), ^{
             packagingInProgress.store(false, std::memory_order_release);
@@ -416,7 +442,7 @@ static std::atomic_bool packagingCancelled{false};
     NSURL* frameworks = [NSBundle.mainBundle.privateFrameworksURL URLByAppendingPathComponent:@"RxProbeChallenge.dylib"];
     NSURL* metadata = [NSBundle.mainBundle.privateFrameworksURL URLByAppendingPathComponent:@"RxProbeChallenge.json"];
     NSData* recordData = [NSData dataWithContentsOfURL:metadata];
-    NSDictionary* record = recordData ? [NSJSONSerialization JSONObjectWithData:recordData options:0 error:nil] : nil;
+    NSDictionary* record = recordData ? [NSJSONSerialization JSONObjectWithData:recordData options:0 error:nullptr] : nil;
     if (!record) {
         if ([NSFileManager.defaultManager fileExistsAtPath:frameworks.path])
             [self report:@"Packaged challenge image exists but its metadata is missing or invalid"];

@@ -47,13 +47,19 @@ the packaged image and calls `_rx_probe`; only a native return matching the
 recorded challenge passes. The interpreter remains a data diagnostic and is
 not used in this packaged check.
 
-The portable C++ packager tests compile and pass on Linux. This workspace has
-g++ and system zlib but no CMake, Xcode or iOS SDK. The Objective-C++ app,
-UIKit document picker/share integration, iOS system-zlib link and physical
-LiveContainer execution are therefore unverified. The manual
-`.github/workflows/rx-probe.yml` and Codemagic RxProbe targets are the smallest
-build paths; neither was started for this change. A user-authorized RxProbe
-build is now required before the Phase A physical validation.
+The portable C++ packager tests compile and pass on Linux. The user's
+authorized Codemagic build of `4cb646ec152fd65e9873f6b3e9218f32ed6fe1b4`
+reached iPhoneOS SDK 26.5 with Xcode 26.6, ARM64 and iOS 18.0, then failed in
+`Main.mm` because `UTType.data` is not an Objective-C API and the asynchronous
+share block referenced a `sender` outside its scope. The user reports that the
+portable IPA sources compiled and `RxReference` linked. The source correction
+uses `UTTypeData`, an iPad-safe share popover anchor on the RxProbe view, main
+thread presentation with document-picker dismissal handling, and checked
+integer-width conversions. This Linux workspace has g++ and system zlib but no
+CMake, Xcode or iOS SDK, so the corrected Objective-C++ app, UIKit flow and
+iOS link remain uncompiled here. The existing manual
+`.github/workflows/rx-probe.yml` and Codemagic RxProbe targets are still the
+smallest build paths. Do not run another build until the user authorizes it.
 
 Run the portable archive and probe entry points from the repository root with:
 
@@ -64,7 +70,9 @@ tools/ios/probe/test-host.sh
 This script builds in a temporary directory, runs the C++ template/package
 fixtures, checks malformed and streamed ZIP fixtures plus Python ZIP
 interoperability, runs the existing probe-signature regression, and removes
-its temporary binaries when complete.
+its temporary binaries when complete. It also compiles the portable archive
+and Mach-O generator with `-Wconversion -Wsign-conversion -Werror` so ZIP
+width checks do not rely on implicit narrowing.
 
 The current Phase A reader is deliberately bounded and memory-based. It
 rejects ZIP64 and configures a 128 MiB input archive, 256 MiB expanded total

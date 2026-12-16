@@ -38,6 +38,28 @@ void Put32(std::ostream& output, std::uint32_t value) {
     output.write(bytes.data(), bytes.size());
 }
 
+std::uint16_t NarrowU16(std::uint64_t value, const char* field) {
+    if (value > std::numeric_limits<std::uint16_t>::max()) throw std::runtime_error(field);
+    return static_cast<std::uint16_t>(value);
+}
+
+std::uint32_t NarrowU32(std::uint64_t value, const char* field) {
+    if (value > std::numeric_limits<std::uint32_t>::max()) throw std::runtime_error(field);
+    return static_cast<std::uint32_t>(value);
+}
+
+std::streamsize NarrowStreamSize(std::size_t value, const char* field) {
+    if (value > static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max()))
+        throw std::runtime_error(field);
+    return static_cast<std::streamsize>(value);
+}
+
+std::uint64_t OutputOffset(std::ofstream& output) {
+    const auto position = static_cast<std::streamoff>(output.tellp());
+    if (position < 0) throw std::runtime_error("cannot determine temporary ZIP output position");
+    return static_cast<std::uint64_t>(position);
+}
+
 struct Record {
     std::string path;
     std::uint16_t flags;
@@ -106,14 +128,14 @@ std::vector<std::uint8_t> Inflate(const std::vector<std::uint8_t>& input, std::s
     std::vector<std::uint8_t> output(std::max<std::uint32_t>(record.expanded, 1));
     if (record.method == 0) {
         if (record.compressed != record.expanded) throw std::runtime_error("stored ZIP sizes disagree");
-        std::copy_n(input.begin() + inputOffset, record.compressed, output.begin());
+        std::copy_n(input.data() + inputOffset, record.compressed, output.begin());
     } else {
         z_stream stream{};
         if (inflateInit2(&stream, -MAX_WBITS) != Z_OK) throw std::runtime_error("cannot initialize ZIP inflater");
         stream.next_in = const_cast<Bytef*>(input.data() + inputOffset);
         stream.avail_in = record.compressed;
         stream.next_out = output.data();
-        stream.avail_out = output.size();
+        stream.avail_out = static_cast<uInt>(output.size());
         const auto status = inflate(&stream, Z_FINISH);
         const bool valid = status == Z_STREAM_END && stream.total_in == record.compressed && stream.total_out == record.expanded;
         inflateEnd(&stream);
@@ -183,11 +205,13 @@ std::vector<Entry> Read(const std::filesystem::path& path, Limits limits) {
     if (statusError || !std::filesystem::is_regular_file(status))
         throw std::runtime_error("ZIP input must be a regular file, not a symlink or special file");
     const auto size = std::filesystem::file_size(path);
-    if (size < 22 || size > limits.archiveBytes || size > std::numeric_limits<std::size_t>::max())
+    if (size < 22 || size > limits.archiveBytes || size > std::numeric_limits<std::size_t>::max() ||
+        size > static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max()))
         throw std::runtime_error("ZIP archive size is outside configured bounds");
     std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
     std::ifstream file(path, std::ios::binary);
-    if (!file.read(reinterpret_cast<char*>(bytes.data()), bytes.size())) throw std::runtime_error("cannot read complete ZIP archive");
+    if (!file.read(reinterpret_cast<char*>(bytes.data()), NarrowStreamSize(bytes.size(), "ZIP archive read length is too large")))
+        throw std::runtime_error("cannot read complete ZIP archive");
     const auto searchStart = bytes.size() > 65557 ? bytes.size() - 65557 : 0;
     std::size_t eocd = std::string::npos;
     for (std::size_t pos = bytes.size() - 22;; --pos) {
@@ -394,38 +418,44 @@ void Write(const std::filesystem::path& path, const std::vector<Entry>& entries,
                 entry.data.size() > limits.expandedBytes || entry.data.size() > 0xffffffffu)
                 throw std::runtime_error("invalid or oversized IPA entry: " + name);
             if (entry.directory && !entry.data.empty()) throw std::runtime_error("ZIP directory contains data: " + name);
-            const auto offset = static_cast<std::uint64_t>(output.tellp());
+            const auto offset = OutputOffset(output);
             if (offset > 0xffffffffu) throw std::runtime_error("ZIP64 output is not supported by the Phase A packager");
             const auto crc = crc32(0, entry.data.data(), static_cast<uInt>(entry.data.size()));
+            const auto crcValue = static_cast<std::uint32_t>(crc);
+            const auto entrySize = NarrowU32(entry.data.size(), "ZIP entry size exceeds the ZIP32 limit");
+            const auto nameLength = NarrowU16(name.size(), "ZIP entry name exceeds the ZIP32 limit");
             Put32(output, 0x04034b50); Put16(output, 20); Put16(output, 0x0800); Put16(output, 0);
-            Put16(output, 0); Put16(output, 0); Put32(output, crc); Put32(output, entry.data.size());
-            Put32(output, entry.data.size()); Put16(output, name.size()); Put16(output, 0);
-            output.write(name.data(), name.size());
-            output.write(reinterpret_cast<const char*>(entry.data.data()), entry.data.size());
-            if (static_cast<std::uint64_t>(output.tellp()) > limits.archiveBytes)
+            Put16(output, 0); Put16(output, 0); Put32(output, crcValue); Put32(output, entrySize);
+            Put32(output, entrySize); Put16(output, nameLength); Put16(output, 0);
+            output.write(name.data(), NarrowStreamSize(name.size(), "ZIP entry name is too large to write"));
+            output.write(reinterpret_cast<const char*>(entry.data.data()), NarrowStreamSize(entry.data.size(), "ZIP entry data is too large to write"));
+            if (OutputOffset(output) > limits.archiveBytes)
                 throw std::runtime_error("ZIP output exceeds configured archive bound");
             const auto defaultMode = entry.directory ? 0040755u : 0100644u;
             const auto mode = (entry.directory ? 0040000u : 0100000u) | ((entry.mode ? entry.mode : defaultMode) & 0777u);
-            records.push_back({name, static_cast<std::uint32_t>(crc), static_cast<std::uint32_t>(entry.data.size()), static_cast<std::uint32_t>(offset), entry.directory, mode});
+            records.push_back({name, crcValue, entrySize, NarrowU32(offset, "ZIP entry offset exceeds the ZIP32 limit"), entry.directory, mode});
         }
-        const auto centralOffset = static_cast<std::uint64_t>(output.tellp());
+        const auto centralOffset = OutputOffset(output);
         CheckCancelled(limits);
         for (const auto& record : records) {
             Put32(output, 0x02014b50); Put16(output, 0x0314); Put16(output, 20); Put16(output, 0x0800); Put16(output, 0);
             Put16(output, 0); Put16(output, 0); Put32(output, record.crc); Put32(output, record.size); Put32(output, record.size);
-            Put16(output, record.path.size()); Put16(output, 0); Put16(output, 0); Put16(output, 0); Put16(output, 0);
+            Put16(output, NarrowU16(record.path.size(), "ZIP entry name exceeds the ZIP32 limit")); Put16(output, 0); Put16(output, 0); Put16(output, 0); Put16(output, 0);
             Put32(output, record.mode << 16); Put32(output, record.offset);
-            output.write(record.path.data(), record.path.size());
+            output.write(record.path.data(), NarrowStreamSize(record.path.size(), "ZIP entry name is too large to write"));
         }
-        const auto centralSize = static_cast<std::uint64_t>(output.tellp()) - centralOffset;
+        const auto centralSize = OutputOffset(output) - centralOffset;
         if (records.size() > 65535 || centralOffset > 0xffffffffu || centralSize > 0xffffffffu)
             throw std::runtime_error("ZIP64 output is not supported by the Phase A packager");
-        if (static_cast<std::uint64_t>(output.tellp()) + 22 > limits.archiveBytes)
+        if (OutputOffset(output) + 22 > limits.archiveBytes)
             throw std::runtime_error("ZIP output exceeds configured archive bound");
-        Put32(output, 0x06054b50); Put16(output, 0); Put16(output, 0); Put16(output, records.size());
-        Put16(output, records.size()); Put32(output, centralSize); Put32(output, centralOffset); Put16(output, 0);
+        const auto recordCount = NarrowU16(records.size(), "too many entries for ZIP32 output");
+        const auto centralSize32 = NarrowU32(centralSize, "ZIP central directory exceeds the ZIP32 limit");
+        const auto centralOffset32 = NarrowU32(centralOffset, "ZIP central directory offset exceeds the ZIP32 limit");
+        Put32(output, 0x06054b50); Put16(output, 0); Put16(output, 0); Put16(output, recordCount);
+        Put16(output, recordCount); Put32(output, centralSize32); Put32(output, centralOffset32); Put16(output, 0);
         output.flush();
-        if (!output || static_cast<std::uint64_t>(output.tellp()) > limits.archiveBytes)
+        if (!output || OutputOffset(output) > limits.archiveBytes)
             throw std::runtime_error("failed writing bounded temporary IPA archive");
         CheckCancelled(limits);
         output.close();
