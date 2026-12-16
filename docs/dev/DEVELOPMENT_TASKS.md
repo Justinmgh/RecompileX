@@ -179,20 +179,23 @@ reset or discard unique commits or edits to recover repository access.
   run that needs those new measurements must include those binaries too. Do not
   initiate a remote build here. Keep game files and device logs out of GitHub
   and provider uploads.
-- **Current fifth-IPA libc replacement recovery.** The user reproduced a
-  false baseline rejection because baseline generation discarded inspected
-  AGC exports before validating the embedded manifest. Preserve and compare
-  every recorded export list and keep prior AGC replacement history when
-  targeting libc. The successful artifact is
-  `/mnt/c/Games/RecompileX_1_artifacts_lib.zip`; the fifth IPA is
-  `/mnt/c/Games/converted/PPSA02929-agc-vulkan-e7c4084fd565.ipa`. The user's
-  original full-library revision remains
-  `abb1ee929055b745966af8a4d634b5a0ea01b092`. Use the new recovery commands in
-  `DEVELOPMENT_STATUS.md`, preserve both inputs and write a separate IPA. The
-  user confirms that holding the iPhone in landscape before launching this IPA
-  produces centered fullscreen rendering; treat this as a validated
-  workaround. Defer graphics builds until the libc correction is physically
-  tested.
+- **Fifth-IPA AGC-to-libc replacement.** The baseline generator now preserves
+  and verifies every recorded PRX export list. A second historical issue was
+  traced to an older replacement-tool version that updated the AGC hash and
+  size but left its 7,287-entry export list in the embedded manifest. The
+  narrowly scoped recovery accepts only the user-identified AGC binary hash,
+  its verified latest replacement provenance, and exactly the two authorized
+  added exports. It writes a recovery record and complete 7,289-export list to
+  the generated baseline; libc replacement carries that corrected metadata
+  forward. Missing, unknown or duplicate exports, hash/provenance changes and
+  unrelated manifest changes remain rejected. Regression tests execute the
+  baseline and sequential libc replacement end to end, including rejection
+  cases. No native rebuild is needed. The user's WSL run remains pending because
+  `/mnt/c/Games` is not mounted in this workspace. Use the commands in
+  `DEVELOPMENT_STATUS.md`, preserve the IPA and both artifacts, and write a
+  separate output IPA. Holding the iPhone in landscape before launch remains
+  the validated fullscreen workaround. Defer graphics builds until the libc
+  correction is physically tested.
 - **WSL local IPA replacement.** The user's WSL checkout is `$HOME/RecompileX`;
   the original unsigned IPA is `/mnt/c/Games/converted/PPSA02929.ipa`. Preserve
   that IPA and write the replacement to a separate filename. Its supplied

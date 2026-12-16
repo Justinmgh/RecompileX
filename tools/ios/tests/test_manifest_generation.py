@@ -26,7 +26,7 @@ with tempfile.TemporaryDirectory(prefix="recompilex-manifest-e2e-") as temporary
     root = pathlib.Path(temporary)
     ios_tools = root / "tools/ios"
     ios_tools.mkdir(parents=True)
-    for name in ("write-ios-library-manifest.py", "verify-ios-build-provenance.py", "macho_inspect.py", "submodule_status.py", "create-ipa-library-baseline.py", "replace-ios-library-in-ipa.py"):
+    for name in ("write-ios-library-manifest.py", "verify-ios-build-provenance.py", "macho_inspect.py", "submodule_status.py", "ipa_compatibility.py", "create-ipa-library-baseline.py", "replace-ios-library-in-ipa.py"):
         shutil.copy2(source_root / "tools/ios" / name, ios_tools / name)
     (root / ".gitignore").write_text("build-ios-agc-targeted/\nios-build-manifest.json\nXcode/\n__pycache__/\n")
     sdk = root / "Xcode/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.5.sdk"

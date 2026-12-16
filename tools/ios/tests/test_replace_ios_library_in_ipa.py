@@ -84,7 +84,7 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
             if archive.read(name) != expected:
                 sys.exit(f"unexpected content for {name}")
         updated_manifest = json.loads(archive.read(manifest_path))
-        if updated_manifest["build_mode"] != "repacked" or updated_manifest["libraries"][0]["sha256"] != hashlib.sha256(target_prx).hexdigest():
+        if updated_manifest["build_mode"] != "repacked" or updated_manifest["libraries"][0]["sha256"] != hashlib.sha256(target_prx).hexdigest() or updated_manifest["libraries"][0]["exports"] != target_manifest["libraries"][0]["exports"]:
             sys.exit("embedded manifest was not updated for the replacement PRX")
     failed_output = work / "Dreaming-incompatible.ipa"
     incompatible = fixture(dependency="@rpath/extra.prx", install="@rpath/libSceAgcDriver.prx", symbols=target_exports)
@@ -310,11 +310,133 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
             if archive.read(name) != expected:
                 sys.exit(f"targeted libc replacement changed an unexpected member: {name}")
         libc_updated_manifest = json.loads(archive.read(libc_manifest_path))
-        if libc_updated_manifest["libraries"][0]["sha256"] != hashlib.sha256(libc_target_prx).hexdigest() or libc_updated_manifest["replacements"][-1]["name"] != "libc.prx":
+        if libc_updated_manifest["libraries"][0]["sha256"] != hashlib.sha256(libc_target_prx).hexdigest() or libc_updated_manifest["libraries"][0]["exports"] != libc_target_manifest["libraries"][0]["exports"] or libc_updated_manifest["replacements"][-1]["name"] != "libc.prx":
             sys.exit("targeted libc replacement provenance was not updated")
         libc_updated_by_name = {entry["name"]: entry for entry in libc_updated_manifest["libraries"]}
         if libc_updated_by_name["libSceAgcDriver.prx"]["exports"] != agc_exports or libc_updated_manifest["replacements"][:-1] != libc_full_manifest["replacements"]:
             sys.exit("targeted libc replacement changed prior AGC export metadata or replacement history")
+    recovery_previous_exports = [f"_recoverybase{index:05d}" for index in range(7287)]
+    recovery_actual_exports = sorted((*recovery_previous_exports, *relocation_exports))
+    recovery_agc_prx = fixture(install="@rpath/libSceAgcDriver.prx", symbols=recovery_actual_exports)
+    recovery_agc_hash = hashlib.sha256(recovery_agc_prx).hexdigest()
+    if len(recovery_previous_exports) != 7287 or len(inspect(recovery_agc_prx)[0]["exports"]) != 7289:
+        sys.exit("stale AGC export recovery fixture does not reproduce the reported 7,287-to-7,289 export counts")
+    recovery_tools = work / "recovery-tools"
+    recovery_tools.mkdir()
+    for tool_name in ("create-ipa-library-baseline.py", "replace-ios-library-in-ipa.py", "macho_inspect.py", "submodule_status.py", "ipa_compatibility.py"):
+        (recovery_tools / tool_name).write_bytes((root / "tools/ios" / tool_name).read_bytes())
+    recovery_policy_path = recovery_tools / "ipa_compatibility.py"
+    recovery_policy = recovery_policy_path.read_text(encoding="utf-8")
+    recovery_policy = recovery_policy.replace("bda2c7177fa13a87567d07a35fe24daac853fe3e0c1f3ac77740278d301fc454", recovery_agc_hash)
+    recovery_policy_path.write_text(recovery_policy, encoding="utf-8")
+    recovery_full_manifest = json.loads(json.dumps(libc_full_manifest))
+    recovery_agc_entry = next(entry for entry in recovery_full_manifest["libraries"] if entry["name"] == "libSceAgcDriver.prx")
+    recovery_agc_entry.update({"sha256": recovery_agc_hash, "size": len(recovery_agc_prx), "exports": recovery_previous_exports})
+    recovery_full_manifest["replacements"][-1]["sha256"] = recovery_agc_hash
+    recovery_ipa_members = dict(libc_original_members)
+    recovery_ipa_members[f"{libc_app}/Frameworks/libSceAgcDriver.prx"] = recovery_agc_prx
+    recovery_ipa_members[libc_manifest_path] = json.dumps(recovery_full_manifest).encode()
+    recovery_ipa = work / "Dreaming-libc-stale-agc-exports.ipa"
+    with zipfile.ZipFile(recovery_ipa, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, content in recovery_ipa_members.items():
+            archive.writestr(name, content)
+    recovery_baseline_path = work / "Dreaming-libc-recovered-baseline.json"
+    recovery_baseline_result = subprocess.run([sys.executable, str(recovery_tools / "create-ipa-library-baseline.py"), "--ipa", str(recovery_ipa), "--source-commit", libc_base_commit, "--target-manifest", str(libc_target_manifest_path), "--library", "libc", "--output", str(recovery_baseline_path), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if recovery_baseline_result.returncode != 0:
+        sys.exit(f"stale AGC export baseline recovery failed: {recovery_baseline_result.stdout}\n{recovery_baseline_result.stderr}")
+    recovery_baseline = json.loads(recovery_baseline_path.read_text(encoding="utf-8"))
+    recovery_agc_record = {
+        "added_exports": sorted(relocation_exports),
+        "library": "libSceAgcDriver.prx",
+        "previous_export_count": 7287,
+        "previous_exports_sha256": hashlib.sha256(json.dumps(recovery_previous_exports, separators=(",", ":")).encode()).hexdigest(),
+        "sha256": recovery_agc_hash,
+        "source_commit": libc_agc_commit,
+    }
+    recovery_baseline_agc = next(entry for entry in recovery_baseline["libraries"] if entry["name"] == "libSceAgcDriver.prx")
+    if recovery_baseline_agc["exports"] != recovery_actual_exports or recovery_baseline.get("export_recoveries") != [recovery_agc_record]:
+        sys.exit("baseline recovery did not replace only the verified stale AGC export metadata")
+    missing_baseline_output = work / "Dreaming-libc-missing-recovery-baseline.ipa"
+    missing_baseline_result = subprocess.run([sys.executable, str(recovery_tools / "replace-ios-library-in-ipa.py"), "--ipa", str(recovery_ipa), "--target-manifest", str(libc_target_manifest_path), "--library", "libc", "--replacement", str(libc_replacement_path), "--output", str(missing_baseline_output), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if missing_baseline_result.returncode == 0 or missing_baseline_output.exists() or "generate a verified baseline" not in missing_baseline_result.stderr:
+        sys.exit("replacement proceeded without the required verified stale-export baseline")
+    recovery_output = work / "Dreaming-libc-recovered.ipa"
+    recovery_repack_result = subprocess.run([sys.executable, str(recovery_tools / "replace-ios-library-in-ipa.py"), "--ipa", str(recovery_ipa), "--base-manifest", str(recovery_baseline_path), "--target-manifest", str(libc_target_manifest_path), "--library", "libc", "--replacement", str(libc_replacement_path), "--output", str(recovery_output), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if recovery_repack_result.returncode != 0:
+        sys.exit(f"sequential AGC recovery and libc replacement failed: {recovery_repack_result.stdout}\n{recovery_repack_result.stderr}")
+    with zipfile.ZipFile(recovery_output) as archive:
+        if archive.testzip() is not None:
+            sys.exit("recovered AGC and libc replacement fixture ZIP failed integrity validation")
+        for name, content in recovery_ipa_members.items():
+            expected = libc_target_prx if name.endswith("/Frameworks/libc.prx") else content
+            if name == libc_manifest_path:
+                continue
+            if archive.read(name) != expected:
+                sys.exit(f"sequential AGC recovery and libc replacement changed an unexpected member: {name}")
+        recovery_repacked_manifest = json.loads(archive.read(libc_manifest_path))
+        recovery_repacked_entries = {entry["name"]: entry for entry in recovery_repacked_manifest["libraries"]}
+        if recovery_repacked_entries["libSceAgcDriver.prx"]["exports"] != recovery_actual_exports or recovery_repacked_manifest.get("export_recoveries") != [recovery_agc_record]:
+            sys.exit("libc replacement did not carry the verified complete AGC export set and recovery record")
+    recovery_repeat_baseline = work / "Dreaming-libc-recovered-repeat-baseline.json"
+    recovery_repeat_result = subprocess.run([sys.executable, str(recovery_tools / "create-ipa-library-baseline.py"), "--ipa", str(recovery_output), "--source-commit", libc_base_commit, "--target-manifest", str(libc_target_manifest_path), "--library", "libc", "--output", str(recovery_repeat_baseline), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if recovery_repeat_result.returncode != 0:
+        sys.exit(f"subsequent baseline rejected the corrected AGC exports: {recovery_repeat_result.stdout}\n{recovery_repeat_result.stderr}")
+    recovery_rejections = (
+        ("unknown-addition", fixture(install="@rpath/libSceAgcDriver.prx", symbols=(*recovery_previous_exports, *relocation_exports, "_unreviewed"))),
+        ("missing-export", fixture(install="@rpath/libSceAgcDriver.prx", symbols=(*recovery_previous_exports[:-1], *relocation_exports))),
+    )
+    for label, altered_agc in recovery_rejections:
+        altered_hash = hashlib.sha256(altered_agc).hexdigest()
+        altered_manifest = json.loads(json.dumps(recovery_full_manifest))
+        altered_agc_entry = next(entry for entry in altered_manifest["libraries"] if entry["name"] == "libSceAgcDriver.prx")
+        altered_agc_entry.update({"sha256": altered_hash, "size": len(altered_agc)})
+        altered_manifest["replacements"][-1]["sha256"] = altered_hash
+        altered_members = dict(recovery_ipa_members)
+        altered_members[f"{libc_app}/Frameworks/libSceAgcDriver.prx"] = altered_agc
+        altered_members[libc_manifest_path] = json.dumps(altered_manifest).encode()
+        altered_ipa = work / f"Dreaming-libc-recovery-{label}.ipa"
+        with zipfile.ZipFile(altered_ipa, "w", zipfile.ZIP_DEFLATED) as archive:
+            for name, content in altered_members.items():
+                archive.writestr(name, content)
+        altered_baseline_path = work / f"Dreaming-libc-recovery-{label}.json"
+        altered_result = subprocess.run([sys.executable, str(recovery_tools / "create-ipa-library-baseline.py"), "--ipa", str(altered_ipa), "--source-commit", libc_base_commit, "--target-manifest", str(libc_target_manifest_path), "--library", "libc", "--output", str(altered_baseline_path), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if altered_result.returncode == 0 or altered_baseline_path.exists():
+            sys.exit(f"historical AGC export recovery accepted {label}")
+    for label in ("entry-hash", "history-hash", "provenance", "dependency"):
+        altered_manifest = json.loads(json.dumps(recovery_full_manifest))
+        altered_agc_entry = next(entry for entry in altered_manifest["libraries"] if entry["name"] == "libSceAgcDriver.prx")
+        if label == "entry-hash":
+            altered_agc_entry["sha256"] = "0" * 64
+        elif label == "history-hash":
+            altered_manifest["replacements"][-1]["sha256"] = "0" * 64
+        elif label == "provenance":
+            altered_manifest["replacements"][-1]["source_commit"] = "0" * 40
+        else:
+            altered_agc_entry["dependencies"] = ["@rpath/unexpected.prx"]
+        altered_ipa = work / f"Dreaming-libc-recovery-invalid-{label}.ipa"
+        with zipfile.ZipFile(altered_ipa, "w", zipfile.ZIP_DEFLATED) as archive:
+            for name, content in recovery_ipa_members.items():
+                archive.writestr(name, json.dumps(altered_manifest).encode() if name == libc_manifest_path else content)
+        altered_baseline_path = work / f"Dreaming-libc-recovery-invalid-{label}.json"
+        altered_result = subprocess.run([sys.executable, str(recovery_tools / "create-ipa-library-baseline.py"), "--ipa", str(altered_ipa), "--source-commit", libc_base_commit, "--target-manifest", str(libc_target_manifest_path), "--library", "libc", "--output", str(altered_baseline_path), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if altered_result.returncode == 0 or altered_baseline_path.exists():
+            sys.exit(f"historical AGC export recovery accepted altered {label}")
+    altered_recovery_external = json.loads(json.dumps(recovery_baseline))
+    altered_recovery_external["source_revision_provenance"] = "altered provenance"
+    altered_recovery_path = work / "Dreaming-libc-recovery-altered-external.json"
+    altered_recovery_path.write_text(json.dumps(altered_recovery_external), encoding="utf-8")
+    altered_recovery_output = work / "Dreaming-libc-recovery-altered-external.ipa"
+    altered_recovery_result = subprocess.run([sys.executable, str(recovery_tools / "replace-ios-library-in-ipa.py"), "--ipa", str(recovery_ipa), "--base-manifest", str(altered_recovery_path), "--target-manifest", str(libc_target_manifest_path), "--library", "libc", "--replacement", str(libc_replacement_path), "--output", str(altered_recovery_output), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if altered_recovery_result.returncode == 0 or altered_recovery_output.exists() or "external baseline manifest differs" not in altered_recovery_result.stderr:
+        sys.exit("sequential replacement accepted an unrelated external provenance alteration")
+    altered_recovery_exports = json.loads(json.dumps(recovery_baseline))
+    altered_recovery_exports["export_recoveries"][0]["added_exports"] = ["_unapproved"]
+    altered_recovery_exports_path = work / "Dreaming-libc-recovery-altered-exports.json"
+    altered_recovery_exports_path.write_text(json.dumps(altered_recovery_exports), encoding="utf-8")
+    altered_recovery_exports_output = work / "Dreaming-libc-recovery-altered-exports.ipa"
+    altered_recovery_exports_result = subprocess.run([sys.executable, str(recovery_tools / "replace-ios-library-in-ipa.py"), "--ipa", str(recovery_ipa), "--base-manifest", str(altered_recovery_exports_path), "--target-manifest", str(libc_target_manifest_path), "--library", "libc", "--replacement", str(libc_replacement_path), "--output", str(altered_recovery_exports_output), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if altered_recovery_exports_result.returncode == 0 or altered_recovery_exports_output.exists() or "external baseline manifest differs" not in altered_recovery_exports_result.stderr:
+        sys.exit("sequential replacement accepted altered authorized-export recovery metadata")
     incompatible_libc_exports = (
         ("removed", fixture(install="@rpath/libc.prx", symbols=("_sceLocaleRetain",)), "removes or renames libc exports"),
         ("added", fixture(install="@rpath/libc.prx", symbols=("_sceLocaleRetain", "_sceLocaleRelease", "_unreviewed")), "adds libc exports"),
@@ -378,4 +500,4 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     legacy_repack = subprocess.run([sys.executable, str(script), "--ipa", str(legacy_path), "--base-manifest", str(baseline_path), "--target-manifest", str(target_manifest_path), "--replacement", str(replacement_path), "--output", str(legacy_output), "--repository", str(provenance_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if legacy_repack.returncode != 0:
         sys.exit(f"legacy IPA fixture failed: {legacy_repack.stdout}\n{legacy_repack.stderr}")
-print("IPA replacement fixtures passed: AGC additive-export compatibility and rejection cases, AGC export/history preservation through targeted libc baseline and replacement, libc export and Mach-O metadata rejection, unrelated-source rejection, ZIP integrity, exact PRX bytes, unchanged Game.dylib/player/runtime/unrelated libraries and provenance updates")
+print("IPA replacement fixtures passed: AGC additive-export compatibility and rejection cases, hash- and provenance-verified recovery of the exact stale 7,287-export AGC manifest to 7,289 exports, sequential libc replacement, recovery rejection cases, libc export and Mach-O metadata rejection, unrelated-source rejection, ZIP integrity, exact PRX bytes, unchanged Game.dylib/player/runtime/unrelated libraries and provenance updates")

@@ -147,25 +147,51 @@ exports do not match the bundled libSceAgcDriver.prx binary`. Baseline
 generation had replaced inspected exports with `null` for every non-selected
 library before comparing them with the embedded manifest. The fifth IPA
 already records the AGC export list from its earlier replacement, so this
-rejected a valid IPA.
+rejected a valid IPA. That first defect is fixed: baseline generation retains
+inspected exports through validation, verifies every previously recorded list,
+preserves validated metadata and replacement history, and only leaves
+unrecorded exports unset for unrelated libraries.
 
-Baseline generation now keeps inspected exports through validation, checks
-every recorded export list against the corresponding bundled PRX, preserves
-verified metadata and all prior replacement records, and trims unrecorded
-exports only for unrelated libraries. The external-baseline comparator was
-also exercised for an AGC-to-libc sequence: it accepts a verified libc export
-enrichment while requiring exact agreement for prior AGC exports, replacement
-history, hashes, dependencies and source provenance.
+The user's subsequent physical-artifact diagnostic found that the bundled AGC
+PRX has SHA-256
+`bda2c7177fa13a87567d07a35fe24daac853fe3e0c1f3ac77740278d301fc454`, but its
+embedded manifest still lists the prior 7,287 exports. Direct diagnostic
+results report no missing or duplicate symbols and exactly two additions:
+`_9M1E1rWbprA` and `_B5UaduP2azc`. Source history explains the stale metadata:
+the older replacement writer updated the selected PRX hash and size but not
+its exports; commit `e98ae05115` added the export update for future
+replacements, which cannot rewrite an IPA produced by the older tool version.
 
-The regression uses a repacked IPA with two AGC replacement records and
-non-null AGC exports, generates the libc baseline, then replaces libc. It
-asserts preserved AGC exports/history and rejection of altered AGC exports,
-binary hashes, dependencies, source revision, latest replacement hash, and
-an external baseline that differs from the embedded manifest. The existing
-replacement checks still cover architecture, platform, ABI metadata, target
-hash and IPA member integrity. The actual IPA and artifact are on the user's
-WSL filesystem and are not mounted here; this local synthetic regression
-reproduces the reported sequence without modifying or uploading either file.
+The shared `tools/ios/ipa_compatibility.py` recovery policy pins this one
+historical binary hash and requires 7,289 unique actual exports, the exact two
+approved additions over the 7,287 prior entries, matching library metadata,
+and the latest AGC replacement record. The normal baseline history checks
+verify that the recorded source commit exists and follows the original source
+revision. On success, baseline generation emits the complete inspected export
+list and an `export_recoveries` record containing the source revision, binary
+hash, prior-export count/digest and approved additions. Existing recovery
+records must validate against the same binary and latest provenance record.
+The external-baseline comparator permits only that verified AGC export
+correction, its recovery record and the existing selected-library export
+enrichment. Other manifest fields and library metadata must remain equivalent.
+An IPA with stale AGC exports cannot be repacked without this verified
+baseline. Future replacements write the selected binary's complete actual
+export list for both AGC and libc; libc still requires exact export equality.
+
+The end-to-end regression reproduces the 7,287-to-7,289 export counts with a
+correct bundled hash, stale AGC export metadata, two AGC history entries, and a
+subsequent libc baseline and replacement. It verifies the corrected export
+list and recovery record survive another baseline pass. It rejects unknown or
+missing exports, altered binary/history hashes, invalid source provenance,
+dependency changes, unauthorized recovery-record changes, and unrelated
+external-manifest edits. Existing tests retain strict libc export and Mach-O
+metadata checks, ZIP integrity, exact replacement bytes and unchanged
+`Game.dylib`, player, runtime, AGC binary and unrelated IPA members. The
+synthetic fixture substitutes its own PRX digest into a temporary copy of the
+policy so it can exercise the exact hash-gated path; production code remains
+pinned to the user's reported `bda2...` digest. Neither the fifth IPA nor that
+exact PRX is mounted in this workspace, so the physical files remain to be
+validated by the user's WSL command. No archive or binary is committed.
 
 The actual `/savedata0/-saveindex` miss follows a successful mount and precedes
 the callback failure in the log. No evidence connects it to the abort. The
@@ -1159,6 +1185,38 @@ python3 tools/ios/create-ipa-library-baseline.py \
   --target-manifest "$MANIFEST" \
   --library libc \
   --output "$BASELINE"
+python3 - "$IPA" "$BASELINE" <<'PY'
+import hashlib
+import json
+import pathlib
+import sys
+import zipfile
+
+sys.path.insert(0, str(pathlib.Path("tools/ios").resolve()))
+from macho_inspect import inspect
+
+ipa_path, baseline_path = map(pathlib.Path, sys.argv[1:])
+with zipfile.ZipFile(ipa_path) as archive:
+    manifest_path = next(name for name in archive.namelist() if name.endswith("/RecompileXBuildManifest.json"))
+    ipa_manifest = json.loads(archive.read(manifest_path))
+    agc_path = next(name for name in archive.namelist() if name.endswith("/Frameworks/libSceAgcDriver.prx"))
+    agc_bytes = archive.read(agc_path)
+baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
+actual_exports = inspect(agc_bytes)[0]["exports"]
+recorded_exports = next(entry["exports"] for entry in ipa_manifest["libraries"] if entry["name"] == "libSceAgcDriver.prx")
+actual_hash = hashlib.sha256(agc_bytes).hexdigest()
+authorized = {"_9M1E1rWbprA", "_B5UaduP2azc"}
+if actual_hash != "bda2c7177fa13a87567d07a35fe24daac853fe3e0c1f3ac77740278d301fc454":
+    raise SystemExit("IPA AGC binary does not match the pinned historical recovery artifact")
+if len(recorded_exports) != 7287 or len(actual_exports) != 7289 or set(actual_exports) - set(recorded_exports) != authorized or set(recorded_exports) - set(actual_exports):
+    raise SystemExit("IPA AGC export difference is not exactly the reviewed 7,287-to-7,289 additive change")
+latest_agc = next(record for record in reversed(ipa_manifest["replacements"]) if record["name"] == "libSceAgcDriver.prx")
+recovery, = baseline["export_recoveries"]
+baseline_agc = next(entry for entry in baseline["libraries"] if entry["name"] == "libSceAgcDriver.prx")
+if latest_agc["sha256"] != actual_hash or recovery["sha256"] != actual_hash or recovery["source_commit"] != latest_agc["source_commit"] or recovery["added_exports"] != sorted(authorized) or baseline_agc["exports"] != actual_exports:
+    raise SystemExit("generated baseline does not contain the verified full AGC export set and provenance")
+print(f"Verified historical AGC recovery: sha256={actual_hash}, exports={len(actual_exports)}")
+PY
 python3 tools/ios/replace-ios-library-in-ipa.py \
   --ipa "$IPA" \
   --base-manifest "$BASELINE" \

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import zipfile
 from macho_inspect import MachOError, inspect
+from ipa_compatibility import verify_agc_export_recovery
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--ipa", type=pathlib.Path, required=True)
@@ -76,6 +77,7 @@ if not re.fullmatch(r"[0-9a-f]{40}", str(target.get("source_commit", ""))):
     sys.exit("target manifest must contain a full source revision")
 effective_commit = args.source_commit
 replacement_history = []
+agc_recovery = None
 if embedded_manifest:
     if embedded_manifest.get("schema") != 1 or embedded_manifest.get("build_mode") not in ("all", "repacked"):
         sys.exit("embedded IPA manifest must be schema 1 from a full or repacked iOS library build")
@@ -116,21 +118,33 @@ if embedded_manifest:
     embedded_by_name = {entry.get("name"): entry for entry in embedded_manifest["libraries"]}
     if set(actual_by_name) != set(embedded_by_name):
         sys.exit("embedded IPA manifest library set differs from the bundled PRX files")
+    agc_previous_exports = None
     for name, entry in actual_by_name.items():
         recorded = embedded_by_name[name]
         for field in ("sha256", "size", "architecture", "platform", "minimum_os", "sdk_version", "install_name", "dependencies"):
             if recorded.get(field) != entry.get(field):
                 sys.exit(f"embedded IPA manifest {field} does not match the bundled {name} binary")
-        if recorded.get("exports") is not None and recorded.get("exports") != entry.get("exports"):
+        recovery = None
+        if name == "libSceAgcDriver.prx":
+            try:
+                recovery, agc_previous_exports = verify_agc_export_recovery(embedded_manifest, recorded, entry, latest_record.get(name))
+            except ValueError as exc:
+                sys.exit(str(exc))
+            if recovery is not None:
+                agc_recovery = recovery
+        if recorded.get("exports") is not None and recorded.get("exports") != entry.get("exports") and not (recovery is not None and recorded.get("exports") == agc_previous_exports):
             sys.exit(f"embedded IPA manifest exports do not match the bundled {name} binary")
         if name in latest_record and latest_record[name].get("sha256") != entry["sha256"]:
             sys.exit(f"latest embedded replacement record does not match the bundled {name} binary")
-        if recorded.get("exports") is not None:
+        if recorded.get("exports") is not None and recorded.get("exports") == entry.get("exports"):
             entry["exports"] = recorded["exports"]
         elif name != f"{args.library}.prx":
-            entry["exports"] = None
+            if recorded.get("exports") is None:
+                entry["exports"] = None
     if set(latest_record) - set(actual_by_name):
         sys.exit("embedded replacement history names a PRX missing from the IPA")
+    if "export_recoveries" in embedded_manifest and "libSceAgcDriver.prx" not in actual_by_name:
+        sys.exit("embedded AGC export recovery metadata has no bundled AGC binary")
 else:
     for entry in entries:
         if entry["name"] != f"{args.library}.prx":
@@ -161,6 +175,11 @@ manifest.update({
 })
 if not embedded_manifest:
     manifest["source_revision_provenance"] = "operator-supplied Codemagic build revision; binary hashes and Mach-O metadata independently inspected"
+if agc_recovery is not None:
+    recoveries = list(manifest.get("export_recoveries", []))
+    if agc_recovery not in recoveries:
+        recoveries.append(agc_recovery)
+    manifest["export_recoveries"] = recoveries
 if replacement_history or (embedded_manifest and "replacements" in embedded_manifest):
     manifest["replacements"] = replacement_history
 args.output.parent.mkdir(parents=True, exist_ok=True)

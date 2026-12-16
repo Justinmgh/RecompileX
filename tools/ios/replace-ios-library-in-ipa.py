@@ -9,8 +9,7 @@ import subprocess
 import sys
 import zipfile
 from macho_inspect import MachOError, inspect
-
-ADDITIVE_EXPORTS = frozenset(("_9M1E1rWbprA", "_B5UaduP2azc"))
+from ipa_compatibility import AGC_ADDITIVE_EXPORTS, verify_agc_export_recovery, external_baseline_matches
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--ipa", type=pathlib.Path, required=True)
@@ -81,32 +80,53 @@ with zipfile.ZipFile(ipa_path) as archive:
         if len(manifest_members) != 1:
             sys.exit("IPA contains multiple embedded RecompileX build manifests")
         base_manifest = json.loads(archive.read(manifest_members[0]))
+    agc_pattern = re.compile(r"Payload/[^/]+\.app/Frameworks/libSceAgcDriver\.prx")
+    agc_members = [item for item in infos if agc_pattern.fullmatch(item.filename)]
+    agc_bytes = archive.read(agc_members[0]) if len(agc_members) == 1 else None
+
+agc_recovery = None
+agc_previous_exports = None
+agc_actual_exports = None
+if base_manifest:
+    if not isinstance(base_manifest, dict):
+        sys.exit("embedded IPA manifest must be a JSON object")
+    embedded_libraries = base_manifest.get("libraries", [])
+    if not isinstance(embedded_libraries, list):
+        sys.exit("embedded IPA manifest has an invalid library list")
+    embedded_agc_entries = [entry for entry in embedded_libraries if isinstance(entry, dict) and entry.get("name") == "libSceAgcDriver.prx"]
+    embedded_history = base_manifest.get("replacements", [])
+    if not isinstance(embedded_history, list):
+        sys.exit("embedded IPA manifest has an invalid targeted replacement history")
+    embedded_agc_record = next((record for record in reversed(embedded_history) if isinstance(record, dict) and record.get("name") == "libSceAgcDriver.prx"), None)
+    if len(embedded_agc_entries) == 1 and agc_bytes is not None:
+        try:
+            agc_slices = inspect(agc_bytes)
+        except MachOError as exc:
+            sys.exit(f"bundled AGC PRX is not a valid Mach-O binary: {exc}")
+        if len(agc_slices) != 1 or agc_slices[0]["architecture"] != "arm64":
+            sys.exit("bundled AGC PRX is not a single-architecture arm64 binary")
+        agc_info = agc_slices[0]
+        agc_info["architecture"] = [agc_info["architecture"]]
+        agc_actual_exports = agc_info["exports"]
+        agc_actual_entry = {"name": "libSceAgcDriver.prx", "sha256": hashlib.sha256(agc_bytes).hexdigest(), "size": len(agc_bytes), **agc_info}
+        try:
+            agc_recovery, agc_previous_exports = verify_agc_export_recovery(base_manifest, embedded_agc_entries[0], agc_actual_entry, embedded_agc_record)
+        except ValueError as exc:
+            sys.exit(str(exc))
+        if agc_recovery is not None and embedded_agc_entries[0].get("exports") != agc_actual_exports and not args.base_manifest:
+            sys.exit("generate a verified baseline before replacing libc to recover stale AGC export metadata")
+    elif "export_recoveries" in base_manifest:
+        sys.exit("embedded AGC export recovery metadata has no matching bundled AGC binary and manifest entry")
 
 if args.base_manifest:
     external_base = json.loads(args.base_manifest.read_text(encoding="utf-8"))
     if not isinstance(external_base, dict):
         sys.exit("external baseline manifest must be a JSON object")
-    if base_manifest and external_base != base_manifest:
-        equivalent = True
-        for field in (set(base_manifest) | set(external_base)) - {"libraries"}:
-            if field not in base_manifest or field not in external_base or base_manifest[field] != external_base[field]:
-                equivalent = False
-        embedded_libraries = {entry.get("name"): entry for entry in base_manifest.get("libraries", []) if isinstance(entry, dict)}
-        external_libraries = {entry.get("name"): entry for entry in external_base.get("libraries", []) if isinstance(entry, dict)}
-        if len(embedded_libraries) != len(base_manifest.get("libraries", [])) or len(external_libraries) != len(external_base.get("libraries", [])) or set(embedded_libraries) != set(external_libraries):
-            equivalent = False
-        for name, embedded_entry in embedded_libraries.items():
-            external_entry = external_libraries.get(name, {})
-            if embedded_entry == external_entry:
-                continue
-            comparable_embedded = dict(embedded_entry)
-            comparable_external = dict(external_entry)
-            if name == library_name and comparable_embedded.get("exports") is None and isinstance(comparable_external.get("exports"), list):
-                comparable_embedded["exports"] = comparable_external["exports"]
-            if comparable_embedded != comparable_external:
-                equivalent = False
-        if not equivalent:
+    if base_manifest and (external_base != base_manifest or agc_recovery is not None):
+        if not external_baseline_matches(base_manifest, external_base, library_name, agc_recovery, agc_previous_exports, agc_actual_exports):
             sys.exit("external baseline manifest differs from the one embedded in the IPA")
+    if not base_manifest and "export_recoveries" in external_base:
+        sys.exit("historical AGC export recovery requires the original embedded manifest and verified replacement history")
     base_manifest = external_base
 if not isinstance(base_manifest, dict):
     sys.exit("base IPA manifest must be a JSON object")
@@ -196,8 +216,8 @@ removed_exports = baseline_exports - target_exports
 added_exports = target_exports - baseline_exports
 if removed_exports:
     sys.exit(f"replacement removes or renames {args.library} exports; refusing incompatible IPA replacement")
-if args.library == "libSceAgcDriver" and not added_exports.issubset(ADDITIVE_EXPORTS):
-    unexpected_exports = ", ".join(sorted(added_exports - ADDITIVE_EXPORTS))
+if args.library == "libSceAgcDriver" and not added_exports.issubset(AGC_ADDITIVE_EXPORTS):
+    unexpected_exports = ", ".join(sorted(added_exports - AGC_ADDITIVE_EXPORTS))
     sys.exit(f"replacement adds unapproved {args.library} exports; refusing incompatible IPA replacement: {unexpected_exports}")
 if args.library == "libc" and added_exports:
     unexpected_exports = ", ".join(sorted(added_exports))
