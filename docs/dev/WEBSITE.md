@@ -89,6 +89,32 @@ available. Their published SHA-256 digests are:
 | `prx-linux-v0.1.6.zip` | `70b9aeb3e684cff8cf56909214974fcf053f6d60324a76473b45bc62aabe2b7c` |
 | `prx-windows-v0.1.6.zip` | `9d954b01ef723e7b07be51cae78285b6cdaf171665845af9aded1f7f218e3a0a` |
 
+The failed Pages run showed that a release's source revision may be absent
+from the fork checkout. `build_web.py` now retrieves only that exact commit
+from the fixed upstream URL into a temporary bare repository, verifies the
+commit ID and parses `WEB_FILES` with AST; downloaded code is never executed,
+and RecompileX refs are unchanged. Run `bash tools/preflight_pages.sh` from
+the repository root to mirror release download, progress, mapper, history and
+homepage assembly locally. It never uploads or deploys. It reports the stage
+that fails. Run `bash tools/preflight_pages.sh /tmp/rx-pages` to retain the
+assembled artifact for inspection.
+
+The preflight mirrors all local Pages assembly steps: matching converter and
+library release retrieval, progress/open-PR estimate handling, mandatory
+shader-source scan, mapper staging, history generation and website assembly.
+The workflow's read-only `GITHUB_TOKEN` is needed for authenticated GitHub API
+requests in Actions; in WSL, export a token with public repository read access
+as both `GITHUB_TOKEN` and `GH_TOKEN` if rate limits require it. No Pages
+upload/deploy action is part of the script. The workflow itself additionally
+uploads the assembled artifact and deploys it using the existing minimal Pages
+permissions; those hosted steps are not exercised by local preflight.
+
+The checkout supports offline tests for source revision retrieval, including
+malformed IDs, failed fetch, commit mismatch and temporary-directory cleanup.
+Cloud GitHub requests remain blocked by the managed proxy on port 8080, so the
+published release download and complete real-asset preflight must still be
+run from WSL. Passing synthetic assembly tests is not deployment validation.
+
 The live upstream converter also remains at
 https://boykopovar.github.io/AnyPS5/.
 

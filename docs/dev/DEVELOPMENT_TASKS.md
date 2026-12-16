@@ -103,6 +103,7 @@ reset or discard unique commits or edits to recover repository access.
   Pages disabled (`has_pages: false`); verify Pages uses GitHub Actions before
   the next user-authorized run. No workflow was dispatched. See
   `docs/dev/WEBSITE.md` for exact manual instructions.
+- **Pages upstream release revision recovery implemented; real artifact preflight pending.** The release commit may not exist in the RecompileX fork. `build_web.py` retrieves the exact commit from trusted AnyPS5 into a temporary bare repository, validates its SHA and uses AST parsing only. Tests exercise missing commits, malformed revisions, failed fetch, mismatch and cleanup. Use `bash tools/preflight_pages.sh` in WSL for full non-deploying assembly. Cloud GitHub access is blocked by proxy port 8080; no real release archive preflight or deployment is claimed.
 - **Third targeted AGC artifact (complete; physical test recorded).** The
   third user-started Codemagic build
   compiled, linked and NID-patched one library with zero failed steps. Its

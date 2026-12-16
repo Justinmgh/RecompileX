@@ -120,6 +120,16 @@ is enabled with GitHub Actions as the deployment source. This correction was
 not dispatched or deployed. See [website operations](WEBSITE.md) for the exact
 manual steps.
 
+The latest Pages failure occurred because the release metadata's source commit
+was absent from this fork's Git object database. `build_web.py` now fetches
+that exact upstream commit into a temporary bare repository and safely parses
+the packaging file using AST. Regression tests cover malformed revisions,
+fetch failure, SHA mismatch and cleanup. `bash tools/preflight_pages.sh`
+reproduces the artifact assembly locally with stage-specific errors. Local
+synthetic checks pass; actual release retrieval is unverified here because the
+managed Cloud proxy blocks GitHub access on port 8080. Do not treat this as a
+successful Pages deployment; run the documented WSL preflight first.
+
 The local website regression checks relative assets/anchors, homepage claims,
 attribution and responsive CSS without external services. All ten Pages
 assembly and workflow-policy tests passed. They cover the integrated homepage,

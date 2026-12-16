@@ -721,7 +721,7 @@ class WebReleaseValidationTests(unittest.TestCase):
                 self.assertRaises(SystemExit) as exit_error:
             build_web.main(["--build", str(self.build), "--release"])
         self.assertEqual(exit_error.exception.code, 2)
-        self.assertIn("error: Cannot resolve release revision: 0000000000000000000000000000000000000000", stderr.getvalue())
+        self.assertIn("error: Cannot retrieve upstream AnyPS5 release revision 0000000000000000000000000000000000000000", stderr.getvalue())
         self.assertNotIn("Traceback", stderr.getvalue())
         self.assertEqual(marker.read_bytes(), b"preserved site")
 
@@ -792,9 +792,76 @@ class WebReleaseValidationTests(unittest.TestCase):
                         build_web.release_web_files("0" * 40)
 
     def test_historical_web_files_parser_rejects_missing_revision(self):
-        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 128, "", "fatal: bad object")):
-            with self.assertRaisesRegex(ValueError, "Cannot resolve release revision: 0000000000000000000000000000000000000000"):
+        with patch.object(subprocess, "run", side_effect=FileNotFoundError("git")):
+            with self.assertRaisesRegex(ValueError, "Cannot inspect local release revision 0000000000000000000000000000000000000000"):
                 build_web.release_web_files("0" * 40)
+
+    def test_release_revision_rejects_malformed_values_before_git(self):
+        for revision in ("", "A" * 40, "0" * 39, "0" * 40 + "x", None):
+            with self.subTest(revision=revision), patch.object(subprocess, "run") as run:
+                with self.assertRaisesRegex(ValueError, "Invalid release revision"):
+                    build_web.release_web_files(revision)
+                run.assert_not_called()
+
+    def test_upstream_fetch_failure_is_actionable_and_cleans_temporary_repository(self):
+        created = []
+        def run(args, **kwargs):
+            if args[0:2] == ["git", "-C"] and args[-1].endswith(":tools/package_release.py"):
+                return subprocess.CompletedProcess(args, 128, "", "missing")
+            if args[1:3] == ["init", "--quiet"]:
+                created.append(Path(args[-1]).parent)
+                return subprocess.CompletedProcess(args, 0, "", "")
+            if "fetch" in args:
+                return subprocess.CompletedProcess(args, 128, "", "network denied")
+            raise AssertionError(args)
+        with patch.object(build_web, "ROOT", Path("/missing/fork")), patch.object(subprocess, "run", side_effect=run):
+            with self.assertRaisesRegex(ValueError, "Cannot retrieve upstream AnyPS5.*network denied"):
+                build_web.release_web_files("0" * 40)
+        self.assertEqual(len(created), 1)
+        self.assertFalse(created[0].exists())
+
+    def test_fetched_commit_mismatch_is_rejected_and_cleaned(self):
+        created = []
+        def run(args, **kwargs):
+            if args[0:2] == ["git", "-C"] and args[-1].endswith(":tools/package_release.py"):
+                return subprocess.CompletedProcess(args, 128, "", "missing")
+            if args[1:3] == ["init", "--quiet"]:
+                created.append(Path(args[-1]).parent)
+                return subprocess.CompletedProcess(args, 0, "", "")
+            if "fetch" in args:
+                return subprocess.CompletedProcess(args, 0, "", "")
+            if "rev-parse" in args:
+                return subprocess.CompletedProcess(args, 0, "1" * 40 + "\n", "")
+            raise AssertionError(args)
+        with patch.object(build_web, "ROOT", Path("/missing/fork")), patch.object(subprocess, "run", side_effect=run):
+            with self.assertRaisesRegex(ValueError, "does not match requested revision"):
+                build_web.release_web_files("0" * 40)
+        self.assertEqual(len(created), 1)
+        self.assertFalse(created[0].exists())
+
+    def test_missing_fork_revision_is_fetched_from_trusted_upstream_without_history_changes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            upstream = root / "upstream"
+            fork = root / "fork"
+            upstream.mkdir()
+            fork.mkdir()
+            environment = {**os.environ, "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.invalid",
+                           "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.invalid"}
+            for repo in (upstream, fork):
+                subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
+            (upstream / "tools").mkdir()
+            (upstream / "tools/package_release.py").write_text('WEB_FILES = ("index.html", "native/app.js")\n')
+            subprocess.run(["git", "-C", str(upstream), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(upstream), "commit", "--quiet", "-m", "release source"], check=True, env=environment)
+            revision = subprocess.run(["git", "-C", str(upstream), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+            (fork / "local.txt").write_text("fork history stays local\n")
+            subprocess.run(["git", "-C", str(fork), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(fork), "commit", "--quiet", "-m", "fork"], check=True, env=environment)
+            fork_head = subprocess.run(["git", "-C", str(fork), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+            with patch.object(build_web, "ROOT", fork), patch.object(build_web, "UPSTREAM_REPOSITORY", str(upstream)):
+                self.assertEqual(build_web.release_web_files(revision), {"index.html", "native/app.js"})
+            self.assertEqual(subprocess.run(["git", "-C", str(fork), "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip(), fork_head)
 
     def test_request_sends_github_token_only_to_the_github_api(self):
         with patch.dict(os.environ, {"GITHUB_TOKEN": "secret"}), \

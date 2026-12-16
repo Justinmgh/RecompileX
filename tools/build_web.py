@@ -18,9 +18,12 @@ from package_release import WEB_FILES
 
 ROOT = Path(__file__).resolve().parent.parent
 MAX_EXPANDED_BYTES = 512 * 1024 * 1024
+UPSTREAM_REPOSITORY = "https://github.com/boykopovar/AnyPS5.git"
 
 
 def release_web_files(revision):
+    if not isinstance(revision, str) or not re.fullmatch(r"[0-9a-f]{40}", revision):
+        raise ValueError(f"Invalid release revision: {revision!r}; expected a 40-character lowercase Git SHA")
     try:
         result = subprocess.run(
             ["git", "-C", str(ROOT), "show", f"{revision}:tools/package_release.py"],
@@ -30,9 +33,37 @@ def release_web_files(revision):
             errors="replace",
         )
     except OSError as error:
-        raise ValueError(f"Cannot resolve release revision: {revision}") from error
+        raise ValueError(f"Cannot inspect local release revision {revision}: {error}") from error
     if result.returncode != 0:
-        raise ValueError(f"Cannot resolve release revision: {revision}")
+        with tempfile.TemporaryDirectory(prefix="anyps5-release-source-") as temporary:
+            repository = Path(temporary) / "source.git"
+            try:
+                subprocess.run(["git", "init", "--quiet", "--bare", str(repository)], check=True,
+                               capture_output=True, text=True, encoding="utf-8", errors="replace")
+                fetched = subprocess.run(
+                    ["git", "-C", str(repository), "fetch", "--quiet", "--no-tags", "--depth=1",
+                     UPSTREAM_REPOSITORY, revision],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace")
+                if fetched.returncode != 0:
+                    detail = fetched.stderr.strip() or fetched.stdout.strip() or "no details from Git"
+                    raise ValueError(
+                        f"Cannot retrieve upstream AnyPS5 release revision {revision} from "
+                        f"{UPSTREAM_REPOSITORY}: {detail}. Verify the release metadata revision "
+                        "exists in the upstream repository."
+                    )
+                resolved = subprocess.run(
+                    ["git", "-C", str(repository), "rev-parse", "FETCH_HEAD^{commit}"],
+                    check=True, capture_output=True, text=True, encoding="utf-8", errors="replace")
+                if resolved.stdout.strip() != revision:
+                    raise ValueError(f"Fetched upstream revision does not match requested revision {revision}")
+                result = subprocess.run(
+                    ["git", "-C", str(repository), "show", f"{revision}:tools/package_release.py"],
+                    capture_output=True, text=True, encoding="utf-8", errors="replace")
+            except (OSError, subprocess.CalledProcessError) as error:
+                raise ValueError(f"Cannot resolve upstream release revision {revision}: {error}") from error
+            if result.returncode != 0:
+                detail = result.stderr.strip() or "tools/package_release.py is missing from the commit"
+                raise ValueError(f"Cannot read packaging definition at upstream revision {revision}: {detail}")
     try:
         tree = ast.parse(result.stdout)
         for node in tree.body:
