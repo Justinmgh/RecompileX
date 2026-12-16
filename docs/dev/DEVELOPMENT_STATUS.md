@@ -192,6 +192,8 @@ policy so it can exercise the exact hash-gated path; production code remains
 pinned to the user's reported `bda2...` digest. Neither the fifth IPA nor that
 exact PRX is mounted in this workspace, so the physical files remain to be
 validated by the user's WSL command. No archive or binary is committed.
+The implementation, regression coverage and updated WSL recipe were published
+in commit `2429ba5d23dac277a18897f850c338598fc2242e` (`[skip ci]`).
 
 The actual `/savedata0/-saveindex` miss follows a successful mount and precedes
 the callback failure in the log. No evidence connects it to the abort. The
