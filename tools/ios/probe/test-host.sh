@@ -22,6 +22,7 @@ probe_sources=( "$script_dir/Probe.cpp" "$script_dir/Signature.cpp" "$script_dir
 
 for shell_script in \
     "$repo_root/tools/ios/build-rx-probe.sh" \
+    "$script_dir/build-directory.sh" \
     "$repo_root/tools/ios/package-rx-probe-app.sh" \
     "$repo_root/tools/ios/package-unsigned-ipa.sh" \
     "$repo_root/tools/ios/probe/test-host.sh" \
@@ -29,11 +30,13 @@ for shell_script in \
     "$repo_root/tools/ios/prepare-hosted-runner.sh"; do
     bash -n "$shell_script"
 done
-python3 -m py_compile "$script_dir/app_provenance.py" "$script_dir/preflight.py" "$script_dir/test_preflight.py" "$script_dir/verify_artifacts.py" "$script_dir/test_verify_artifacts.py" "$script_dir/test_package_rx_probe_app.py" "$script_dir/test_app_provenance.py" "$script_dir/test_probe.py" "$script_dir/test_ipa_archive.py"
+python3 -m py_compile "$script_dir/app_provenance.py" "$script_dir/preflight.py" "$script_dir/test_preflight.py" "$script_dir/recovery_archive.py" "$script_dir/test_recovery_archive.py" "$script_dir/test_build_directory.py" "$script_dir/verify_artifacts.py" "$script_dir/test_verify_artifacts.py" "$script_dir/test_package_rx_probe_app.py" "$script_dir/test_app_provenance.py" "$script_dir/test_probe.py" "$script_dir/test_ipa_archive.py"
 python3 "$script_dir/preflight.py" --root "$repo_root"
+python3 "$script_dir/test_build_directory.py"
 python3 "$script_dir/test_preflight.py"
 python3 "$script_dir/test_verify_artifacts.py"
 python3 "$script_dir/test_app_provenance.py"
+python3 "$script_dir/test_recovery_archive.py"
 python3 "$script_dir/test_package_rx_probe_app.py"
 
 "$cxx" "${strict[@]}" "$script_dir/IpaArchive.cpp"

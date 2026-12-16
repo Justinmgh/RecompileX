@@ -78,6 +78,111 @@ def linked_frameworks(libraries):
     return frameworks
 
 
+def xcode_objects(text):
+    objects = {}
+    starts = re.finditer(r"(?m)^\s*([A-Fa-f0-9]{24})(?:\s*/\*.*?\*/)?\s*=\s*\{", text)
+    for match in starts:
+        start = text.find("{", match.start(), match.end())
+        depth = 0
+        quoted = False
+        escaped = False
+        end = None
+        for index in range(start, len(text)):
+            character = text[index]
+            if escaped:
+                escaped = False
+            elif character == "\\" and quoted:
+                escaped = True
+            elif character == '"':
+                quoted = not quoted
+            elif not quoted and character == "{":
+                depth += 1
+            elif not quoted and character == "}":
+                depth -= 1
+                if depth == 0:
+                    end = index + 1
+                    break
+        if end is None:
+            return None
+        objects[match.group(1)] = text[start:end]
+    return objects
+
+
+def pbx_value(obj, key):
+    match = re.search(r"(?:^|[;{])\s*" + re.escape(key) + r"\s*=\s*(?:\"((?:\\.|[^\"])*)\"|([^;]+))\s*;", obj, re.M)
+    if not match:
+        return None
+    value = match.group(1) if match.group(1) is not None else match.group(2)
+    value = value.replace('\\"', '"').replace('\\\\', '\\')
+    return re.sub(r"/\*.*?\*/", "", value).strip()
+
+
+def pbx_array(obj, key):
+    match = re.search(r"(?s)\b" + re.escape(key) + r"\s*=\s*\((.*?)\);", obj)
+    if not match:
+        return None
+    return re.findall(r"\b([A-Fa-f0-9]{24})\b", match.group(1))
+
+
+def xcode_target_link_inputs(project_text, target_name="RxProbe"):
+    objects = xcode_objects(project_text)
+    if objects is None:
+        return None
+    target_objects = [obj for obj in objects.values()
+                      if pbx_value(obj, "isa") == "PBXNativeTarget" and pbx_value(obj, "name") == target_name]
+    if len(target_objects) != 1:
+        return None
+    phases = pbx_array(target_objects[0], "buildPhases")
+    if phases is None:
+        return None
+    frameworks = set()
+    found_framework_phase = False
+    for identifier in phases:
+        phase = objects.get(identifier)
+        if phase is None:
+            return None
+        if pbx_value(phase, "isa") != "PBXFrameworksBuildPhase":
+            continue
+        found_framework_phase = True
+        build_files = pbx_array(phase, "files")
+        if build_files is None:
+            return None
+        for build_file_id in build_files:
+            build_file = objects.get(build_file_id)
+            if build_file is None:
+                return None
+            file_reference_id = pbx_value(build_file, "fileRef")
+            file_reference = objects.get(file_reference_id or "")
+            if file_reference is None:
+                return None
+            name = pbx_value(file_reference, "name") or pbx_value(file_reference, "path")
+            if not name:
+                return None
+            name = name.rsplit("/", 1)[-1]
+            if name.endswith(".framework"):
+                frameworks.add(name[:-len(".framework")])
+            elif name in ("libz.tbd", "libz.dylib"):
+                frameworks.add("zlib")
+    if not found_framework_phase:
+        return set()
+    return frameworks
+
+
+def normalized_version(value):
+    match = re.fullmatch(r"\s*(\d+(?:\.\d+){0,2})\s*", value)
+    if not match:
+        return None
+    parts = [int(part) for part in match.group(1).split(".")]
+    while len(parts) > 1 and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts)
+
+
+def sdk_version_from_setting(value):
+    match = re.search(r"(?i)iphoneos(\d+(?:\.\d+){0,2})(?:\.sdk)?/?$", value.strip())
+    return normalized_version(match.group(1)) if match else None
+
+
 def audit_project(root):
     root = Path(root)
     cmake_path = root / "tools/ios/probe/CMakeLists.txt"
@@ -90,11 +195,17 @@ def audit_project(root):
     host_tests_path = root / "tools/ios/probe/test-host.sh"
     artifact_validator_path = root / "tools/ios/probe/verify_artifacts.py"
     app_provenance_path = root / "tools/ios/probe/app_provenance.py"
+    recovery_archive_path = root / "tools/ios/probe/recovery_archive.py"
+    build_directory_path = root / "tools/ios/probe/build-directory.sh"
+    build_directory_test_path = root / "tools/ios/probe/test_build_directory.py"
+    recovery_archive_test_path = root / "tools/ios/probe/test_recovery_archive.py"
     github_workflow_path = root / ".github/workflows/rx-probe.yml"
     codemagic_path = root / "codemagic.yaml"
     errors = []
     required_paths = (cmake_path, source_path, probe_path, archive_path, build_path, package_path, app_packager_path,
-                      host_tests_path, artifact_validator_path, app_provenance_path, github_workflow_path, codemagic_path)
+                      host_tests_path, artifact_validator_path, app_provenance_path, recovery_archive_path,
+                      build_directory_path, build_directory_test_path, recovery_archive_test_path,
+                      github_workflow_path, codemagic_path)
     missing = [str(path.relative_to(root)) for path in required_paths if not path.is_file()]
     if missing:
         return ["required RxProbe build source is missing: " + ", ".join(missing)]
@@ -104,6 +215,7 @@ def audit_project(root):
     build = build_path.read_text()
     package = package_path.read_text()
     app_packager = app_packager_path.read_text()
+    recovery_archive = recovery_archive_path.read_text()
     github_workflow = github_workflow_path.read_text()
     codemagic = codemagic_path.read_text()
     app_libraries = linked_libraries(cmake, "RxProbe")
@@ -162,10 +274,23 @@ def audit_project(root):
         errors.append("Codemagic RxProbe workflow does not retain build and failed-package diagnostics")
     if "rxprobe-app-provenance.json" not in github_workflow or "rxprobe-app-provenance.json" not in codemagic:
         errors.append("RxProbe workflows do not retain compiled-app provenance for package-only recovery")
+    if ("RxProbe-compiled-recovery-not-installable.tar.gz" not in github_workflow or
+            "RxProbe-compiled-recovery-not-installable.tar.gz" not in codemagic or
+            "RxProbe-compiled-recovery-not-installable.tar.gz" not in build or
+            "not installable" not in github_workflow):
+        errors.append("RxProbe workflows do not retain a separately identified non-installable compiled-app recovery archive")
+    if ("--create" not in build or "--extract" not in recovery_archive or
+            "verify_app_provenance" not in recovery_archive or "tarfile" not in recovery_archive):
+        errors.append("RxProbe compiled-app recovery archive is missing source-bound create, safe extraction or provenance verification")
+    if "prepare_rxprobe_build_directory \"$build_dir\"" not in build:
+        errors.append("RxProbe build does not explicitly create its build directory before opening the CMake log")
+    elif (build.find('prepare_rxprobe_build_directory "$build_dir"') > build.find('configure_log="$build_dir/rxprobe-cmake-configure.log"') or
+          build.find('prepare_rxprobe_build_directory "$build_dir"') > build.find('2>&1 | tee "$configure_log"')):
+        errors.append("RxProbe build directory creation occurs after CMake configuration logging starts")
     if any(marker not in github_workflow or marker not in codemagic
            for marker in ("rxprobe-target-settings.log", "rxreference-target-settings.log")):
         errors.append("RxProbe workflows do not retain target-scoped Xcode settings diagnostics")
-    for script_name in ("build-rx-probe.sh", "package-rx-probe-app.sh", "package-unsigned-ipa.sh", "probe/test-host.sh"):
+    for script_name in ("build-rx-probe.sh", "build-directory.sh", "package-rx-probe-app.sh", "package-unsigned-ipa.sh", "probe/test-host.sh"):
         if script_name not in build:
             errors.append(f"RxProbe build does not syntax-check {script_name}")
     if "CODE_SIGNING_ALLOWED=NO" not in build or "CODE_SIGNING_REQUIRED=NO" not in build:
@@ -187,6 +312,8 @@ def audit_project(root):
         errors.append("RxProbe build does not validate effective Xcode target settings before compilation")
     elif build.find("-showBuildSettings") > build.find(" build 2>&1 | tee \"$build_log\""):
         errors.append("RxProbe generated Xcode settings are checked after compilation has started")
+    if "--sdk-version \"$sdk_version\"" not in build:
+        errors.append("RxProbe preflight does not compare effective target SDKs with xcrun's selected iPhoneOS SDK version")
     if "xcrun --find clang++" not in build:
         errors.append("RxProbe macOS host tests do not explicitly select Xcode's Clang compiler")
     if "for shell_script in" not in build or "for shell_script in" not in (root / "tools/ios/probe/test-host.sh").read_text():
@@ -217,8 +344,15 @@ def audit_build_directory(build_directory):
         "CMAKE_OSX_ARCHITECTURES": "arm64",
         "CMAKE_OSX_DEPLOYMENT_TARGET": "18.0",
     }
-    errors = [f"generated CMake cache {key}={cache.get(key)!r}, expected {value!r}"
-              for key, value in expected.items() if cache.get(key) != value]
+    errors = []
+    for key, value in expected.items():
+        actual = cache.get(key)
+        if key == "CMAKE_OSX_DEPLOYMENT_TARGET":
+            matches = normalized_version(actual or "") == normalized_version(value)
+        else:
+            matches = actual == value
+        if not matches:
+            errors.append(f"generated CMake cache {key}={actual!r}, expected {value!r}")
     if "iphoneos" not in cache.get("CMAKE_OSX_SYSROOT", "").lower():
         errors.append("generated CMake cache does not select the iPhoneOS SDK")
     return errors
@@ -240,7 +374,7 @@ def parse_build_settings(text, target, configuration="Release"):
     return None
 
 
-def audit_build_settings(build_settings):
+def audit_build_settings(build_settings, xcode_project=None, advisories=None, sdk_version=None):
     if isinstance(build_settings, Path):
         text = build_settings.read_text(errors="replace")
     else:
@@ -254,7 +388,6 @@ def audit_build_settings(build_settings):
         "IPHONEOS_DEPLOYMENT_TARGET": "18.0",
         "CODE_SIGNING_ALLOWED": "NO",
         "CODE_SIGNING_REQUIRED": "NO",
-        "CLANG_LINK_OBJC_RUNTIME": "YES",
         "CLANG_ENABLE_OBJC_ARC": "YES",
         "GENERATE_INFOPLIST_FILE": "YES",
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES",
@@ -263,20 +396,53 @@ def audit_build_settings(build_settings):
     }
     for key, value in expected.items():
         actual = app.get(key, "").strip()
-        if actual.lower() != value.lower():
+        if key == "IPHONEOS_DEPLOYMENT_TARGET":
+            matches = normalized_version(actual) == normalized_version(value)
+        else:
+            matches = actual.lower() == value.lower()
+        if not matches:
             errors.append(f"RxProbe Release effective setting {key}={actual!r}, expected {value!r}")
-    if "iphoneos" not in app.get("SDKROOT", "").lower():
+    runtime_link = app.get("CLANG_LINK_OBJC_RUNTIME", "").strip()
+    if runtime_link.lower() in ("no", "false", "0"):
+        errors.append("RxProbe Release effective setting CLANG_LINK_OBJC_RUNTIME disables Objective-C runtime linkage")
+    elif runtime_link and runtime_link.lower() not in ("yes", "true", "1") and advisories is not None:
+        advisories.append(f"RxProbe Release Objective-C runtime setting is {runtime_link!r}; confirm Xcode's default runtime linkage is preserved")
+    elif not runtime_link and advisories is not None:
+        advisories.append("RxProbe Release does not print CLANG_LINK_OBJC_RUNTIME; Xcode's default is relied on and post-link Objective-C dependency verification remains required")
+    app_sdk = app.get("SDKROOT", "")
+    if "iphoneos" not in app_sdk.lower():
         errors.append(f"RxProbe Release effective SDKROOT is not iPhoneOS: {app.get('SDKROOT', '')!r}")
+    elif sdk_version:
+        actual_sdk = sdk_version_from_setting(app_sdk)
+        if actual_sdk is None and advisories is not None:
+            advisories.append(f"RxProbe Release SDKROOT {app_sdk!r} omits a version; build command selects iPhoneOS SDK {sdk_version}")
+        elif actual_sdk != normalized_version(sdk_version):
+            errors.append(f"RxProbe Release SDKROOT resolves to {app_sdk!r}, expected iPhoneOS SDK {sdk_version}")
     runpaths = shlex.split(app.get("LD_RUNPATH_SEARCH_PATHS", ""))
     if "@executable_path/Frameworks" not in runpaths:
         errors.append("RxProbe Release effective runpaths omit @executable_path/Frameworks")
     flags = shlex.split(app.get("OTHER_LDFLAGS", ""))
     linked_frameworks = {flags[index + 1] for index, item in enumerate(flags[:-1]) if item == "-framework"}
+    linked_libraries = {flags[index + 1] for index, item in enumerate(flags[:-1]) if item == "-l"}
+    project_link_inputs = None
+    if xcode_project is not None:
+        try:
+            project_text = (Path(xcode_project).read_text(errors="replace")
+                            if isinstance(xcode_project, Path) else str(xcode_project))
+            project_link_inputs = xcode_target_link_inputs(project_text)
+        except (OSError, ValueError):
+            project_link_inputs = None
     for framework in sorted(FRAMEWORKS):
-        if framework not in linked_frameworks:
-            errors.append(f"RxProbe Release effective link flags omit -framework {framework}")
-    if "-lz" not in flags and "-l z" not in " ".join(flags):
-        errors.append("RxProbe Release effective link flags omit zlib (-lz)")
+        if framework not in linked_frameworks and (project_link_inputs is None or framework not in project_link_inputs):
+            if project_link_inputs is None and advisories is not None:
+                advisories.append(f"RxProbe Release OTHER_LDFLAGS omits {framework}; generated target framework phase could not be parsed, so dependency representation is uncertain until post-link Mach-O verification")
+            else:
+                errors.append(f"RxProbe Release effective settings and RxProbe framework build phase omit required {framework}")
+    if "-lz" not in flags and "z" not in linked_libraries and (project_link_inputs is None or "zlib" not in project_link_inputs):
+        if project_link_inputs is None and advisories is not None:
+            advisories.append("RxProbe Release OTHER_LDFLAGS omits zlib; generated target framework phase could not be parsed, so dependency representation is uncertain until post-link Mach-O verification")
+        else:
+            errors.append("RxProbe Release effective settings and RxProbe framework build phase omit required zlib")
     reference = parse_build_settings(text, "RxReference")
     if reference is None:
         errors.append("xcodebuild -showBuildSettings has no RxReference Release target section")
@@ -292,10 +458,21 @@ def audit_build_settings(build_settings):
         }
         for key, value in reference_expected.items():
             actual = reference.get(key, "").strip()
-            if actual.lower() != value.lower():
+            if key == "IPHONEOS_DEPLOYMENT_TARGET":
+                matches = normalized_version(actual) == normalized_version(value)
+            else:
+                matches = actual.lower() == value.lower()
+            if not matches:
                 errors.append(f"RxReference Release effective setting {key}={actual!r}, expected {value!r}")
-        if "iphoneos" not in reference.get("SDKROOT", "").lower():
+        reference_sdk = reference.get("SDKROOT", "")
+        if "iphoneos" not in reference_sdk.lower():
             errors.append("RxReference Release effective SDKROOT is not iPhoneOS")
+        elif sdk_version:
+            actual_sdk = sdk_version_from_setting(reference_sdk)
+            if actual_sdk is None and advisories is not None:
+                advisories.append(f"RxReference Release SDKROOT {reference_sdk!r} omits a version; build command selects iPhoneOS SDK {sdk_version}")
+            elif actual_sdk != normalized_version(sdk_version):
+                errors.append(f"RxReference Release SDKROOT resolves to {reference_sdk!r}, expected iPhoneOS SDK {sdk_version}")
     return errors
 
 
@@ -325,6 +502,8 @@ def main():
     parser.add_argument("--build-dir", type=Path)
     parser.add_argument("--build-log", type=Path)
     parser.add_argument("--build-settings", type=Path)
+    parser.add_argument("--xcode-project", type=Path)
+    parser.add_argument("--sdk-version")
     arguments = parser.parse_args()
     errors = audit_project(arguments.root)
     if arguments.build_dir:
@@ -334,7 +513,11 @@ def main():
         for advisory in build_log_advisories(arguments.build_log):
             print(f"RxProbe advisory: {advisory}", file=sys.stderr)
     if arguments.build_settings:
-        errors.extend(audit_build_settings(arguments.build_settings))
+        advisories = []
+        errors.extend(audit_build_settings(arguments.build_settings, arguments.xcode_project,
+                                           advisories, arguments.sdk_version))
+        for advisory in advisories:
+            print(f"RxProbe advisory: {advisory}", file=sys.stderr)
     if errors:
         print("RxProbe preflight failed:", file=sys.stderr)
         for error in errors:

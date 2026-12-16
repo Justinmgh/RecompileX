@@ -25,6 +25,7 @@ workflows:
       - build-rx-probe/rxprobe-build-settings.log
       - build-rx-probe/rxprobe-xcodebuild.log
       - build-rx-probe/rxprobe-app-provenance.json
+      - build-rx-probe/RxProbe-compiled-recovery-not-installable.tar.gz
       - build-rx-probe/Release-iphoneos/RxProbe.app/**
       - build-rx-probe/unvalidated-candidate.*/**
   recompilex-ios-libraries:

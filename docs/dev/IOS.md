@@ -47,19 +47,33 @@ the packaged image and calls `_rx_probe`; only a native return matching the
 recorded challenge passes. The interpreter remains a data diagnostic and is
 not used in this packaged check.
 
-The latest user-authorized Codemagic build reached final app linking under
-Xcode 26.6, iPhoneOS SDK 26.5, ARM64 and iOS 18.0 after Objective-C++ compiled
-and `RxReference` linked. It failed because `CGRectGetMidX` and
-`CGRectGetMidY` had no CoreGraphics link dependency. CMake now links
-CoreGraphics explicitly. The same link emitted a duplicate `-lobjc` warning;
-the previous runtime linkage worked, so the build preserves Xcode's default
-Objective-C runtime setting. This warning is advisory if linking succeeds.
-The macOS script captures target-scoped Release settings before compilation.
-This Linux workspace has GCC and system zlib but no Clang, CMake, Xcode or
-iOS SDK, so Apple compilation, effective Xcode settings and the real package
-layout remain unverified. One manual RxProbe build is the smallest platform
-check, capped at 30 minutes, after independent review and explicit
-authorization.
+The last user-authorized Codemagic build reached final app linking under Xcode
+26.6, iPhoneOS SDK 26.5, ARM64 and iOS 18.0 after Objective-C++ compiled and
+`RxReference` linked. It failed because `CGRectGetMidX` and `CGRectGetMidY`
+had no CoreGraphics link dependency. The published CMake target links
+CoreGraphics explicitly; no retry has occurred. The same link emitted a
+duplicate `-lobjc` warning. Since the prior runtime linkage worked, the build
+preserves Xcode's default Objective-C runtime setting. The warning is
+advisory if linking succeeds.
+
+Before compilation, target-scoped Release settings are checked for both
+targets, and their effective SDK versions are compared with
+`xcrun --sdk iphoneos --show-sdk-version`. Required frameworks and zlib can be represented in `OTHER_LDFLAGS`
+or the RxProbe target's generated Xcode Frameworks build phase. Confirmed
+absence from both is fatal; an Apple project representation the local parser
+cannot identify is reported as uncertain and remains subject to strict
+post-link Mach-O dependency verification. Deployment versions are normalized
+(`18.0` and `18.0.0` are equivalent); an unset Objective-C runtime setting
+uses Xcode's default with an advisory. Architecture, iPhoneOS SDK, signing,
+bundle settings, the RxReference install name and runpath remain required.
+
+The build script creates its configured build directory before CMake opens
+the tee log. The portable test checks this from a nonexistent nested path.
+This Linux workspace has GCC and system zlib but no AppleClang, CMake, Xcode or
+iOS SDK, so Apple compilation, actual generated-project settings, and the
+provider's artifact layout remain unverified. One manual RxProbe build is the
+smallest platform check, capped at 30 minutes, after independent review and
+explicit authorization.
 
 Run the portable archive and probe entry points from the repository root with:
 
@@ -81,14 +95,19 @@ python3 tools/ios/probe/preflight.py --root . --build-dir build-rx-probe
 
 The `build-rx-probe.sh` workflow runs these checks itself before and after
 Xcode. Before compiling, it captures `xcodebuild -showBuildSettings` and checks
-the effective RxProbe and RxReference Release values. It writes the settings
-and build logs into `build-rx-probe/`. Missing CoreGraphics and actual compile
-or linker failures remain fatal; the duplicate Objective-C warning is
-advisory. On macOS, check the captured configuration and build log with:
+the effective RxProbe and RxReference Release values plus dependencies in
+either linker flags or the target framework phase. It writes settings and
+build logs into `build-rx-probe/`. Confirmed missing dependencies and actual
+compile/link failures remain fatal; uncertain Apple project representations
+are printed as advisories, and the post-link Mach-O dependency check remains
+strict. The duplicate Objective-C warning is advisory. On macOS, check the
+captured configuration and build log with:
 
 ```bash
 python3 tools/ios/probe/preflight.py --root . --build-dir build-rx-probe \
   --build-settings build-rx-probe/rxprobe-build-settings.log \
+  --xcode-project build-rx-probe/RxProbe.xcodeproj/project.pbxproj \
+  --sdk-version "$(xcrun --sdk iphoneos --show-sdk-version)" \
   --build-log build-rx-probe/rxprobe-xcodebuild.log
 ```
 
@@ -285,9 +304,59 @@ The helper refuses to replace existing outputs and does not recompile. It uses
 the source/toolchain values recorded in the app provenance and rejects any
 changed file, mode or directory before packaging. This retry requires macOS
 `ditto`, `zip` and `unzip`; the synthetic Linux test uses a local copy stub and
-does not establish Apple bundle behavior. For
-future unsigned IPA workflows on supported providers, call this shared helper
-and expose both the original IPA and matching ZIP as downloadable artifacts.
+does not establish Apple bundle behavior.
+
+### Recover a compiled app without rebuilding
+
+After app compilation, each provider collects a separate
+`RxProbe-compiled-recovery-not-installable.tar.gz` archive containing the `.app` directory
+tree and `rxprobe-app-provenance.json`. GitHub labels the artifact
+`RxProbe-compiled-app-recovery-not-installable`; on Codemagic, use the archive
+with that filename. It is a recovery input, never an installable IPA. Its
+extractor preserves POSIX file and directory modes, verifies every app file
+against the source/toolchain-bound provenance, and rejects traversal,
+symlinks, special files, duplicates and oversized input.
+
+From a clean repository checkout with the RxProbe tools, verify and extract
+the downloaded archive. The final packaging command requires macOS because
+the existing package helper uses Apple's `ditto`; the Python archive
+verification and extraction are portable.
+
+```bash
+RECOVERY_ARCHIVE="/path/to/RxProbe-compiled-recovery-not-installable.tar.gz"
+RECOVERED="$PWD/rxprobe-recovered"
+python3 tools/ios/probe/recovery_archive.py --verify --archive "$RECOVERY_ARCHIVE"
+python3 tools/ios/probe/recovery_archive.py --extract \
+  --archive "$RECOVERY_ARCHIVE" --destination "$RECOVERED"
+python3 tools/ios/probe/app_provenance.py --verify \
+  --app "$RECOVERED/RxProbe.app" \
+  --metadata "$RECOVERED/rxprobe-app-provenance.json" --print-fields
+```
+
+The `--print-fields` output begins with the source commit. In a clean local
+clone, use that commit to create a separate package-tools worktree, then run
+the package-only command with the recovered app and metadata. Use a new output
+name; only the package helper's verified IPA, ZIP and manifest are validated
+deliverables.
+
+```bash
+SOURCE_REVISION=$(python3 tools/ios/probe/app_provenance.py --verify \
+  --app "$RECOVERED/RxProbe.app" \
+  --metadata "$RECOVERED/rxprobe-app-provenance.json" --print-fields | cut -f1)
+git worktree add --detach "$PWD/rxprobe-recovery-tools" "$SOURCE_REVISION"
+bash "$PWD/rxprobe-recovery-tools/tools/ios/package-rx-probe-app.sh" \
+  "$RECOVERED/RxProbe.app" "$PWD/RxProbe-recovered.ipa" \
+  "$RECOVERED/rxprobe-app-provenance.json" "$PWD/rxprobe-package-work"
+```
+
+The archive itself and the extracted candidate are not installable. Do not
+import them into LiveContainer; import only the IPA/ZIP produced after package
+validation succeeds. The local fixture confirms archive round-trip and
+package-only flow with a `ditto` test stub. Actual macOS metadata preservation
+and provider artifact collection still require the manual Apple-target run.
+
+For future unsigned IPA workflows on supported providers, call this shared
+helper and expose both the original IPA and matching ZIP as downloadable artifacts.
 On iPhone, download the ZIP in Safari and extract the IPA; opening the IPA URL
 directly may invoke iOS app installation instead of saving the file. The iOS
 libraries workflow recursively initializes submodules and reuses the existing

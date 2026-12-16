@@ -41,6 +41,28 @@ def build_settings(rxprobe_overrides="", reference_overrides=""):
     ))
 
 
+def xcode_project(link_inputs):
+    target_id = "A" * 24
+    phase_id = "B" * 24
+    entries = []
+    file_ids = []
+    for index, input_name in enumerate(link_inputs, start=1):
+        build_id = f"{index:024X}"
+        reference_id = f"{index + 100:024X}"
+        file_ids.append(build_id)
+        entries.extend((
+            f"{build_id} /* {input_name} in Frameworks */ = {{ isa = PBXBuildFile; fileRef = {reference_id} /* {input_name} */; }};",
+            f"{reference_id} /* {input_name} */ = {{ isa = PBXFileReference; name = {input_name}; }};",
+        ))
+    return "\n".join((
+        "{",
+        f"{target_id} /* RxProbe */ = {{ isa = PBXNativeTarget; buildPhases = ({phase_id} /* Frameworks */,); name = RxProbe; }};",
+        f"{phase_id} /* Frameworks */ = {{ isa = PBXFrameworksBuildPhase; files = ({', '.join(file_ids)}); }};",
+        *entries,
+        "}",
+    ))
+
+
 class RxProbePreflightTests(unittest.TestCase):
     def test_current_source_and_link_configuration_pass(self):
         self.assertEqual(preflight.audit_project(ROOT), [])
@@ -59,6 +81,10 @@ class RxProbePreflightTests(unittest.TestCase):
                 "tools/ios/probe/test-host.sh",
                 "tools/ios/probe/verify_artifacts.py",
                 "tools/ios/probe/app_provenance.py",
+                "tools/ios/probe/recovery_archive.py",
+                "tools/ios/probe/build-directory.sh",
+                "tools/ios/probe/test_build_directory.py",
+                "tools/ios/probe/test_recovery_archive.py",
                 ".github/workflows/rx-probe.yml",
                 "codemagic.yaml",
             ):
@@ -91,11 +117,50 @@ class RxProbePreflightTests(unittest.TestCase):
             (project / "project.pbxproj").write_text("generated project")
             self.assertEqual(preflight.audit_build_directory(build), [])
             cache = build / "CMakeCache.txt"
+            cache.write_text(cache.read_text().replace("CMAKE_OSX_DEPLOYMENT_TARGET:STRING=18.0",
+                                                      "CMAKE_OSX_DEPLOYMENT_TARGET:STRING=18.0.0"))
+            self.assertEqual(preflight.audit_build_directory(build), [])
             cache.write_text(cache.read_text().replace("arm64", "x86_64"))
             self.assertTrue(any("CMAKE_OSX_ARCHITECTURES" in error for error in preflight.audit_build_directory(build)))
 
     def test_effective_rxprobe_and_reference_release_settings_pass(self):
         self.assertEqual(preflight.audit_build_settings(build_settings()), [])
+
+    def test_framework_dependencies_may_be_in_target_framework_build_phase(self):
+        settings = build_settings().replace(
+            "-framework UIKit -framework Foundation -framework UniformTypeIdentifiers -framework CoreGraphics -lz", "")
+        inputs = ("UIKit.framework", "Foundation.framework", "UniformTypeIdentifiers.framework",
+                  "CoreGraphics.framework", "libz.tbd")
+        self.assertEqual(preflight.audit_build_settings(settings, xcode_project(inputs)), [])
+
+    def test_confirmed_missing_framework_in_both_representations_is_rejected(self):
+        settings = build_settings().replace("-framework CoreGraphics", "")
+        inputs = ("UIKit.framework", "Foundation.framework", "UniformTypeIdentifiers.framework", "libz.tbd")
+        errors = preflight.audit_build_settings(settings, xcode_project(inputs))
+        self.assertTrue(any("framework build phase omit required CoreGraphics" in error for error in errors))
+
+    def test_unparseable_dependency_representation_is_reported_as_advisory(self):
+        settings = build_settings().replace(
+            "-framework UIKit -framework Foundation -framework UniformTypeIdentifiers -framework CoreGraphics -lz", "")
+        advisories = []
+        self.assertEqual(preflight.audit_build_settings(settings, "not a generated project", advisories), [])
+        self.assertTrue(any("dependency representation is uncertain" in item for item in advisories))
+
+    def test_default_objc_runtime_and_normalized_deployment_version_are_accepted(self):
+        settings = build_settings().replace("    CLANG_LINK_OBJC_RUNTIME = YES\n", "")
+        settings = settings.replace("IPHONEOS_DEPLOYMENT_TARGET = 18.0", "IPHONEOS_DEPLOYMENT_TARGET = 18.0.0")
+        advisories = []
+        self.assertEqual(preflight.audit_build_settings(settings, advisories=advisories), [])
+        self.assertTrue(any("Xcode's default is relied on" in item for item in advisories))
+
+    def test_effective_sdk_is_compared_to_selected_xcode_sdk(self):
+        settings = build_settings().replace("SDKROOT = iphoneos26.5", "SDKROOT = iphoneos26.4", 1)
+        errors = preflight.audit_build_settings(settings, sdk_version="26.5")
+        self.assertTrue(any("expected iPhoneOS SDK 26.5" in error for error in errors))
+        settings = build_settings().replace("SDKROOT = iphoneos26.5", "SDKROOT = iphoneos", 1)
+        advisories = []
+        self.assertEqual(preflight.audit_build_settings(settings, advisories=advisories, sdk_version="26.5"), [])
+        self.assertTrue(any("omits a version" in item for item in advisories))
 
     def test_unrelated_target_and_debug_settings_cannot_satisfy_release_audit(self):
         text = "\n".join((

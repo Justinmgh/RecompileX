@@ -42,6 +42,7 @@ export DEVELOPER_DIR="$developer_dir"
 
 for shell_script in \
     "$script_dir/build-rx-probe.sh" \
+    "$script_dir/probe/build-directory.sh" \
     "$script_dir/package-rx-probe-app.sh" \
     "$script_dir/package-unsigned-ipa.sh" \
     "$script_dir/probe/test-host.sh" \
@@ -63,7 +64,8 @@ if [ -n "$(git -C "$repo_root" status --porcelain --untracked-files=all)" ]; the
     exit 1
 fi
 source_revision=$(git -C "$repo_root" rev-parse --verify 'HEAD^{commit}')
-if [ -e "$build_dir/Release-iphoneos/RxProbe.app" ] || [ -e "$build_dir/rxprobe-app-provenance.json" ]; then
+if [ -e "$build_dir/Release-iphoneos/RxProbe.app" ] || [ -e "$build_dir/rxprobe-app-provenance.json" ] ||
+   [ -e "$build_dir/RxProbe-compiled-recovery-not-installable.tar.gz" ]; then
     echo "RxProbe build directory already contains a compiled app or provenance. Repackage it with package-rx-probe-app.sh, or choose a fresh RXPROBE_BUILD_DIR." >&2
     exit 1
 fi
@@ -98,6 +100,8 @@ xcode_build=$(awk '$1 == "Build" && $2 == "version" { print $3; exit }' <<<"$xco
 sdk_version=$(xcrun --sdk iphoneos --show-sdk-version)
 printf 'iPhoneOS SDK: %s\n' "$sdk_version"
 
+source "$script_dir/probe/build-directory.sh"
+prepare_rxprobe_build_directory "$build_dir"
 configure_log="$build_dir/rxprobe-cmake-configure.log"
 cmake -S "$repo_root/tools/ios/probe" -B "$build_dir" -G Xcode \
     -DCMAKE_SYSTEM_NAME=iOS \
@@ -130,7 +134,10 @@ if ! xcodebuild -project "$build_dir/RxProbe.xcodeproj" \
     exit 1
 fi
 cat "$app_settings_log" "$reference_settings_log" >"$settings_log"
-python3 "$script_dir/probe/preflight.py" --root "$repo_root" --build-dir "$build_dir" --build-settings "$settings_log"
+python3 "$script_dir/probe/preflight.py" --root "$repo_root" --build-dir "$build_dir" \
+    --build-settings "$settings_log" \
+    --xcode-project "$build_dir/RxProbe.xcodeproj/project.pbxproj" \
+    --sdk-version "$sdk_version"
 
 build_log="$build_dir/rxprobe-xcodebuild.log"
 set +e
@@ -192,6 +199,12 @@ if ! python3 "$script_dir/probe/app_provenance.py" \
     --xcode-version "$xcode_version" --xcode-build "$xcode_build" \
     --sdk-version "$sdk_version" --metadata "$provenance_path"; then
     echo "RxProbe compiled-app provenance recording failed; the .app and build logs are retained" >&2
+    exit 1
+fi
+recovery_archive="$build_dir/RxProbe-compiled-recovery-not-installable.tar.gz"
+if ! python3 "$script_dir/probe/recovery_archive.py" \
+    --create --app "$app" --metadata "$provenance_path" --archive "$recovery_archive"; then
+    echo "RxProbe compiled-app recovery archive creation failed; the .app, provenance and build logs are retained" >&2
     exit 1
 fi
 bash "$script_dir/package-rx-probe-app.sh" \
