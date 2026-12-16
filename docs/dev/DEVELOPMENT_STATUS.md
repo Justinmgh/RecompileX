@@ -83,6 +83,30 @@ explicitly. The portable suite passes with both `clang++-18` and `g++` on Linux;
 run it with `RXPROBE_HOST_CXX=clang++-18` before recommending another provider
 build, because GCC does not report this class of warning.
 
+**Second authorized build of `ccd07f0d` (Codemagic run 9, December 16, 2026):
+succeeded; artifacts independently verified; physical Phase A not yet run.**
+Xcode 26.6 (17F113), iPhoneOS SDK 26.5, arm64, deployment target 18.0; the
+only linker diagnostic was the known advisory duplicate `-lobjc`. Downloaded
+artifacts and their SHA-256:
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `RxProbe-unsigned.ipa` (79,931 bytes, 9 members) | `a17281a4f2cd4af4078600b6bdae9ff9613f1643d99a9517d57d82ef480c1636` |
+| `RxProbe-unsigned.zip` (LiveContainer ZIP, 78,568 bytes) | `8f1c885bc821933471dddd27d6d061a889da6b015571612113152f8e7e63a044` |
+| `RxProbe` executable (MH_EXECUTE, 233,168 bytes, unsigned) | `9be979d543a95634e44518089007c96c15fe9a432b92ed97cd158b78c5307696` |
+| `RxReference` framework (MH_DYLIB, 32,904 bytes, unsigned) | `12c7d5351c1eb222456b603314bfd3650ba6571f7e83b169ccc4c4902a51e1e8` |
+
+On Linux, `recovery_archive.py --verify` and `--extract` accepted
+`RxProbe-compiled-recovery-not-installable.tar.gz` for source `ccd07f0d`;
+`verify_artifacts.py` rechecked the downloaded IPA and ZIP against the
+recovered app and produced a manifest identical to the provider's
+`RxProbe-unsigned-manifest.json`; the separately downloaded `RxProbe.app`
+contents match the recovered app byte for byte. The app is iPhoneOS arm64,
+minimum iOS 18.0, bundle `com.recompilex.RxProbe`, with no code signature or
+provisioning profile. Next gate: physical Phase A acceptance through
+LiveContainer (bundled reference returns 42; two fresh on-device challenges
+packaged, imported and returning their recorded values).
+
 The final host entry-point run passed: 3 fresh-directory tests, 14 preflight
 tests, 10 artifact-verifier tests, 3 app-provenance tests, 4 recovery-archive
 tests and 2 package-helper tests, plus native archive/challenge fixtures and
