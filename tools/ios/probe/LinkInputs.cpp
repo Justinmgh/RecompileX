@@ -190,7 +190,8 @@ void CheckCancelled(const StreamLimits& limits) {
 std::vector<std::uint8_t> ReadWhole(const std::filesystem::path& path, const StreamLimits& limits) {
     std::error_code error;
     const auto status = std::filesystem::symlink_status(path, error);
-    if (error || !std::filesystem::is_regular_file(status))
+    if (error) throw std::runtime_error("cannot open input " + path.filename().string() + ": " + error.message());
+    if (!std::filesystem::is_regular_file(status))
         throw std::runtime_error("input must be a regular file, not a symlink or special file: " + path.filename().string());
     const auto size = std::filesystem::file_size(path, error);
     if (error || size > limits.entryBytes) throw std::runtime_error("input is too large: " + path.filename().string());

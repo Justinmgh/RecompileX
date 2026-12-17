@@ -360,8 +360,8 @@ before.
 ### Phase D on-device conversion
 
 `tools/ios/convert/Convert.*` runs the whole of `convert_game.py` in one
-process, in the same order and file layout: unwrap `eboot.bin`, relink it,
-translate it to C++, write the guest image, compile and assemble on all
+process, in the same order and file layout: copy the base IPA into its work
+folder and check it, unwrap `eboot.bin`, relink it, translate it to C++, write the guest image, compile and assemble on all
 cores, write the link inputs from the base IPA, link `Game.dylib`, then
 package the IPA and the LiveContainer ZIP. Nothing runs as a child process.
 
@@ -380,6 +380,12 @@ package the IPA and the LiveContainer ZIP. Nothing runs as a child process.
   count (four per job, at least 32) and entry point.
 - **Compiling, link inputs, linking and packaging** are Phase B and C's
   `CompileAll`, `WriteLinkInputs`, `Link`, `PackageGame` and `WrapStored`.
+- **The base IPA** is copied into the work folder and checked with
+  `InspectBase` first, and the later stages read only that copy. On the
+  iPhone the document picker's copy sits in a temporary folder that iOS may
+  clear while the app runs: the first phone run compiled all 35 files and then
+  found the base gone. Any Phase B game IPA also works as the base; its
+  `Game.dylib` is replaced. Every stage logs its time as `<stage> done in N s`.
 
 With `RX_LLVM_IOS_PREFIX`, RxProbe also builds the relinker library, Zydis
 (the workflows check out `3rdparty/zydis`) and the converter, and gains

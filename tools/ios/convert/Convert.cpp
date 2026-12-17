@@ -6,6 +6,7 @@
 #include <relinker/pipeline/Conversion.hpp>
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -35,10 +36,28 @@ void CheckCancelled(const std::atomic_bool* cancelled) {
     if (cancelled && cancelled->load()) throw std::runtime_error("conversion cancelled");
 }
 
-std::vector<std::uint8_t> ReadFile(const std::filesystem::path& path) {
+void CheckRegular(const std::filesystem::path& path) {
     std::error_code error;
-    if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(path, error)))
-        throw std::runtime_error("not a regular file: " + path.filename().string());
+    const auto status = std::filesystem::symlink_status(path, error);
+    if (error) throw std::runtime_error("cannot open " + path.filename().string() + ": " + error.message());
+    if (!std::filesystem::is_regular_file(status)) throw std::runtime_error("not a regular file: " + path.filename().string());
+}
+
+void CopyBase(const std::filesystem::path& from, const std::filesystem::path& to) {
+    CheckRegular(from);
+    std::error_code error;
+    if (!std::filesystem::copy_file(from, to, error) || error)
+        throw std::runtime_error("cannot copy the base IPA " + from.filename().string() + ": " + error.message());
+}
+
+std::string Seconds(double seconds) {
+    char text[32];
+    std::snprintf(text, sizeof text, "%.1f", seconds);
+    return text;
+}
+
+std::vector<std::uint8_t> ReadFile(const std::filesystem::path& path) {
+    CheckRegular(path);
     std::ifstream file(path, std::ios::binary);
     if (!file) throw std::runtime_error("cannot read " + path.filename().string());
     return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(file), {});
@@ -123,10 +142,20 @@ ConvertReport ConvertGame(const std::filesystem::path& game, const std::filesyst
         say(std::string(name) + "...");
         const auto start = Clock::now();
         body();
-        result.stages.push_back({name, std::chrono::duration<double>(Clock::now() - start).count()});
+        const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
+        result.stages.push_back({name, seconds});
+        say(std::string(name) + " done in " + Seconds(seconds) + " s");
     };
     result.titleId = TitleId(game);
     say("title " + result.titleId);
+
+    const auto base = root / "base.ipa";
+    stage("base", [&] {
+        CopyBase(baseIpa, base);
+        const auto inspected = RxIpa::InspectBase(base, options.executableName);
+        say("base " + baseIpa.filename().string() + ": " + std::to_string(inspected.frameworks.size()) + " frameworks" +
+            (inspected.hasGameLibrary ? ", its Game.dylib will be replaced" : ""));
+    });
 
     std::vector<std::uint8_t> elf;
     stage("unwrap", [&] {
@@ -205,7 +234,7 @@ ConvertReport ConvertGame(const std::filesystem::path& game, const std::filesyst
     stage("link inputs", [&] {
         for (const auto& entry : std::filesystem::directory_iterator(objects)) objectFiles.push_back(entry.path());
         std::sort(objectFiles.begin(), objectFiles.end());
-        result.link = RxIpa::WriteLinkInputs(baseIpa, options.executableName, objectFiles, result.application, root / "link");
+        result.link = RxIpa::WriteLinkInputs(base, options.executableName, objectFiles, result.application, root / "link");
     });
 
     result.gameLibrary = root / "Game.dylib";
@@ -217,7 +246,7 @@ ConvertReport ConvertGame(const std::filesystem::path& game, const std::filesyst
     });
 
     stage("package", [&] {
-        result.package = RxIpa::PackageGame(baseIpa, result.gameLibrary, outputIpa, options.executableName);
+        result.package = RxIpa::PackageGame(base, result.gameLibrary, outputIpa, options.executableName);
         result.stored = RxIpa::WrapStored(outputIpa, "RecompileX-" + result.titleId + ".ipa", outputZip);
         result.ipa = outputIpa;
         result.zip = outputZip;
