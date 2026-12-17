@@ -631,16 +631,17 @@ static std::atomic_bool compilingInProgress{false};
         NSData* zipData = [NSData dataWithContentsOfURL:zipURL];
         if (!zipData) throw std::runtime_error("cannot read back completed LiveContainer ZIP export");
         [self report:@"IPA and ZIP read-back integrity checks passed. Preparing the Files/share export."];
-        NSDictionary* exportRecord = @{@"challenge": @(challengeValue), @"expected": @(challengeValue),
+        NSMutableDictionary* exportRecord = [@{@"challenge": @(challengeValue), @"expected": @(challengeValue),
                                        @"architecture": @"arm64", @"cpuType": @"CPU_TYPE_ARM64",
                                        @"cpuSubtype": @"CPU_SUBTYPE_ARM64_ALL", @"fileType": @"MH_DYLIB",
                                        @"platform": @"iPhoneOS", @"minimumOS": @"18.0", @"sdk": @"18.0",
-                                       @"macho": record[@"machO"],
                                        @"bundleIdentifier": packagedBundleID,
                                        @"challengeMachOSHA256": hash, @"ipaSHA256": [self sha256:ipa],
                                        @"challengeMachOBytes": @(challengeImage.length),
                                        @"ipaBytes": @(ipa.length), @"zipSHA256": [self sha256:zipData],
-                                       @"zipBytes": @(zipData.length)};
+                                       @"zipBytes": @(zipData.length)} mutableCopy];
+        if (record[@"machO"]) exportRecord[@"macho"] = record[@"machO"];
+        if (record[@"generator"]) exportRecord[@"generator"] = record[@"generator"];
         NSData* exportJSON = [NSJSONSerialization dataWithJSONObject:exportRecord options:NSJSONWritingPrettyPrinted error:nullptr];
         NSURL* reportURL = [documents URLByAppendingPathComponent:@"RxProbe-Challenge-export.json"];
         if (packagingCancelled.load(std::memory_order_acquire)) throw std::runtime_error("IPA operation cancelled");
