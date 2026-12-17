@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#090a0d">
-  <meta name="description" content="RecompileX is an experimental native PS5-to-ARM64 game recompilation project for iOS. Recompile locally. Play natively.">
+  <meta name="description" content="RecompileX is an experimental native PS5-to-ARM64 game recompilation project for iOS, now with the compiler running on the iPhone itself. Recompile locally. Play natively.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="RecompileX — Recompile locally. Play natively.">
   <meta property="og:description" content="Native PS5-to-ARM64 game recompilation for iOS, with demonstrated gameplay through LiveContainer.">
@@ -26,6 +26,7 @@
       <a href="#gameplay">Gameplay</a>
       <a href="#architecture">Architecture</a>
       <a href="#roadmap">Roadmap</a>
+      <a href="#get-started">Get started</a>
       <a href="#about">About</a>
       <a href="./converter/">Converter</a>
       <a class="nav-repository" href="https://github.com/icbto09/RecompileX" target="_blank" rel="noopener noreferrer">Repository <span aria-hidden="true">↗</span></a>
@@ -38,7 +39,7 @@
         <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> Native game recompilation for iOS</p>
         <h1 id="hero-title">Recompile locally.<br><span>Play natively.</span></h1>
         <p class="hero-lede">RecompileX is an experimental project translating PS5 game code into native ARM64 programs for iOS.</p>
-        <p class="hero-detail">Dreaming Sarah has reached interactive gameplay through LiveContainer. The next milestone is moving the complete recompilation and unsigned app export workflow onto the device.</p>
+        <p class="hero-detail">Dreaming Sarah has reached interactive gameplay through LiveContainer. The iPhone now runs the compiler itself: on December 17, 2026 it compiled every part of the game on the device. Full offline conversion to gameplay is in testing.</p>
         <div class="hero-actions">
           <a class="button button-primary" href="#gameplay">See the gameplay <span aria-hidden="true">↓</span></a>
           <a class="button button-secondary" href="https://github.com/icbto09/RecompileX" target="_blank" rel="noopener noreferrer">Explore the repository <span aria-hidden="true">↗</span></a>
@@ -47,6 +48,7 @@
           <span>Native ARM64</span>
           <span>iOS</span>
           <span>LiveContainer</span>
+          <span>On-device compiler</span>
         </div>
       </div>
       <div class="hero-art" aria-label="RecompileX official logo">
@@ -118,7 +120,7 @@
           <article class="flow-card">
             <span class="flow-index">02</span>
             <h3>Static translation</h3>
-            <p>The relinker translates x86-64 game code into C++ for native compilation.</p>
+            <p>Game code becomes C++ and then native ARM64, on a computer or on the iPhone.</p>
           </article>
           <span class="flow-arrow" aria-hidden="true">→</span>
           <article class="flow-card">
@@ -133,7 +135,7 @@
             <p>Import the unsigned iOS app and launch it on the device.</p>
           </article>
         </div>
-        <p class="architecture-caption"><span class="red-rule" aria-hidden="true"></span> The current conversion workflow runs on a computer. The fully offline, on-device compiler and unsigned IPA export are development goals, not features we claim are complete.</p>
+        <p class="architecture-caption"><span class="red-rule" aria-hidden="true"></span> The proven conversion path runs on a computer. The fully offline, on-device compiler is in testing: the iPhone already generates, compiles, links and packages native code, and has compiled all of Dreaming Sarah. We will mark it complete only after a game converted on the phone is played.</p>
       </div>
     </section>
 
@@ -141,26 +143,76 @@
       <div class="section-heading">
         <p class="eyebrow">Built in measured steps</p>
         <h2 id="roadmap-title">Roadmap</h2>
-        <p>The first gameplay milestone establishes a working native path. The next P0 is the complete on-device workflow.</p>
+        <p>Each step is checked on a physical iPhone before it is marked done. Dates show when the result was confirmed.</p>
       </div>
       <ol class="roadmap-list">
         <li class="roadmap-item is-done">
           <span class="roadmap-state" aria-label="Complete">✓</span>
-          <div><span class="roadmap-label">Validated</span><h3>Native ARM64 execution on iOS</h3><p>Recompiled game code runs in the native player through LiveContainer.</p></div>
+          <div><p class="roadmap-meta"><span class="roadmap-label">Validated</span><time class="roadmap-date" datetime="2026-12-15">Dec 15, 2026</time></p><h3>Native ARM64 execution on iOS</h3><p>Recompiled game code runs in the native player through LiveContainer and renders its first frame.</p></div>
         </li>
         <li class="roadmap-item is-done">
           <span class="roadmap-state" aria-label="Complete">✓</span>
-          <div><span class="roadmap-label">First milestone</span><h3>Interactive Dreaming Sarah gameplay</h3><p>Graphics, audio and controller input confirmed in tested scenes.</p></div>
+          <div><p class="roadmap-meta"><span class="roadmap-label">First milestone</span><time class="roadmap-date" datetime="2026-12-15">Dec 15, 2026</time></p><h3>Interactive Dreaming Sarah gameplay</h3><p>Graphics, audio and controller input confirmed in tested scenes, with the game converted on a computer.</p></div>
+        </li>
+        <li class="roadmap-item is-done">
+          <span class="roadmap-state" aria-label="Complete">✓</span>
+          <div><p class="roadmap-meta"><span class="roadmap-label">On device · Phase A</span><time class="roadmap-date" datetime="2026-12-16">Dec 16, 2026</time></p><h3>Native code generated on the iPhone</h3><p>Fresh ARM64 programs made on the phone, packaged as apps and run natively after LiveContainer signs them, including in Airplane Mode.</p></div>
+        </li>
+        <li class="roadmap-item is-done">
+          <span class="roadmap-state" aria-label="Complete">✓</span>
+          <div><p class="roadmap-meta"><span class="roadmap-label">On device · Phase B</span><time class="roadmap-date" datetime="2026-12-16">Dec 16, 2026</time></p><h3>Game packaging on the iPhone</h3><p>The phone builds the installable game app from the player and the game's native library.</p></div>
+        </li>
+        <li class="roadmap-item is-done">
+          <span class="roadmap-state" aria-label="Complete">✓</span>
+          <div><p class="roadmap-meta"><span class="roadmap-label">On device · Phase C</span><time class="roadmap-date" datetime="2026-12-17">Dec 17, 2026</time></p><h3>Compiler and linker on the iPhone</h3><p>Clang and LLD run inside the app. A real Dreaming Sarah part compiles in under 5 seconds, byte-identical to the desktop build.</p></div>
         </li>
         <li class="roadmap-item is-next">
-          <span class="roadmap-state" aria-label="Next">03</span>
-          <div><span class="roadmap-label">Next P0</span><h3>On-device native compilation and IPA export</h3><p>Move local extraction, relinking, ARM64 compilation, linking and unsigned packaging onto the iPhone.</p></div>
+          <span class="roadmap-state" aria-label="In testing">06</span>
+          <div><p class="roadmap-meta"><span class="roadmap-label">In testing · Phase D</span><span class="roadmap-date">Started <time datetime="2026-12-17">Dec 17, 2026</time></span></p><h3>Whole-game conversion on the iPhone</h3><p>The first run compiled all 35 parts of Dreaming Sarah on the phone. A fix for the final steps is in testing.</p></div>
         </li>
         <li class="roadmap-item">
-          <span class="roadmap-state" aria-label="Planned">04</span>
-          <div><span class="roadmap-label">Long-term</span><h3>Offline conversion from game files to play</h3><p>Keep the game data on the device and make the full native conversion pipeline work without remote compilation or uploads.</p></div>
+          <span class="roadmap-state" aria-label="Next">07</span>
+          <div><p class="roadmap-meta"><span class="roadmap-label">Next</span><span class="roadmap-date roadmap-date-pending">Awaiting confirmation</span></p><h3>Offline conversion from game files to gameplay</h3><p>Original game files in, playable native app out, entirely on the iPhone with no computer or network.</p></div>
+        </li>
+        <li class="roadmap-item">
+          <span class="roadmap-state" aria-label="Planned">08</span>
+          <div><p class="roadmap-meta"><span class="roadmap-label">Planned</span></p><h3>Game library, menus and controls</h3><p>One player holding all converted games, with RecompileX menus, on-screen controls and a diagnostics overlay.</p></div>
         </li>
       </ol>
+    </section>
+
+    <section class="start-section" id="get-started" aria-labelledby="start-title">
+      <div class="section-shell section-space">
+        <div class="section-heading">
+          <p class="eyebrow">Your files stay on your device</p>
+          <h2 id="start-title">Get started</h2>
+          <p>Convert a PS5 game you own into a native iPhone app, on the phone itself or on a computer. RecompileX does not decrypt, download or share games.</p>
+        </div>
+        <div class="start-grid">
+          <article class="start-card">
+            <p class="start-status is-testing">In testing</p>
+            <h3>Convert on your iPhone</h3>
+            <p>Pick your game's folder and the RecompileX player, and the phone does the rest. No computer, no uploads.</p>
+            <ul class="start-needs">
+              <li>iPhone with iOS 18 or newer</li>
+              <li>LiveContainer</li>
+              <li>Your own decrypted game files</li>
+            </ul>
+            <a class="text-link" href="https://github.com/icbto09/RecompileX/blob/main/docs/user/IOS-PLAY.md" target="_blank" rel="noopener noreferrer">Read the iPhone guide <span aria-hidden="true">↗</span></a>
+          </article>
+          <article class="start-card">
+            <p class="start-status">Working</p>
+            <h3>Convert on a PC</h3>
+            <p>Let a Linux or Windows PC do the heavy lifting, then copy the finished app to your iPhone.</p>
+            <ul class="start-needs">
+              <li>Ubuntu, or Windows with WSL</li>
+              <li>LiveContainer on the iPhone</li>
+              <li>Your own decrypted game files</li>
+            </ul>
+            <a class="text-link" href="https://github.com/icbto09/RecompileX/blob/main/docs/user/PC-CONVERT.md" target="_blank" rel="noopener noreferrer">Read the PC guide <span aria-hidden="true">↗</span></a>
+          </article>
+        </div>
+      </div>
     </section>
 
     <section class="about-section" id="about" aria-labelledby="about-title">

@@ -1,13 +1,20 @@
 <p align="center"><img src="docs/assets/branding/recompilex-logo.webp" width="300" alt="RecompileX logo"></p>
 <h1 align="center">RecompileX</h1>
 <p align="center"><strong>Recompile locally. Play natively.</strong></p>
-<p align="center">An experimental native PS5-to-ARM64 game recompilation project targeting iOS, with demonstrated gameplay through LiveContainer and the goal of fully offline, on-device recompilation.</p>
+<p align="center">An experimental native PS5-to-ARM64 game recompilation project targeting iOS, with demonstrated gameplay through LiveContainer and the compiler now running on the iPhone itself.</p>
 
 ## About
 
 RecompileX builds on AnyPS5 to translate PS5 x86-64 game code into native ARM64 code and run it on iOS through RxPlayer and LiveContainer. Our goal is fully offline, on-device recompilation, with no game uploads, cloud compilation dependency or CPU interpreter backend.
 
-Today, conversion runs locally on a computer; the resulting native game executes on iOS. On-device compilation and packaging remain development objectives.
+Games can be converted on a computer today, and the resulting native game runs on iOS. The fully offline, on-device converter is in testing: the iPhone already generates, compiles, links and packages native code, and on December 17, 2026 it compiled all of Dreaming Sarah on the device.
+
+## Get started
+
+RecompileX converts a PS5 game you own into a native iPhone app. Your files stay on your device; RecompileX does not decrypt, download or share games.
+
+- **[Convert and play a game on your iPhone](docs/user/IOS-PLAY.md)**: no computer needed (in testing).
+- **[Convert a game on a PC](docs/user/PC-CONVERT.md)**: Linux, or Windows with WSL.
 
 ## First playable title — Dreaming Sarah
 
@@ -36,18 +43,27 @@ Local PS5 game files
 
 ## Roadmap
 
-- [x] Native ARM64 game execution on iOS
-- [x] First interactive gameplay with audio and controller input
+Each step is checked on a physical iPhone before it is marked done; dates show when the result was confirmed.
+
+- [x] Native ARM64 game execution on iOS, first rendered frame (December 15, 2026)
+- [x] First interactive gameplay with audio and controller input (December 15, 2026)
+- [x] Phase A: native code generated on the iPhone, packaged and run natively, including in Airplane Mode (December 16, 2026)
+- [x] Phase B: game packaging on the iPhone (December 16, 2026)
+- [x] Phase C: clang and LLD on the iPhone, byte-identical to the desktop build (December 17, 2026)
+- [ ] Phase D: whole-game conversion on the iPhone (in testing since December 17, 2026)
+- [ ] Offline conversion from game files to gameplay, end to end on the iPhone (awaiting confirmation)
+- [ ] Game library, RecompileX menus, on-screen controls and diagnostics in RxPlayer
 - [ ] Generic display lifecycle fixes and sustained gameplay validation
 - [ ] Additional game compatibility and performance improvements
-- [ ] On-device extraction, relinking, translation, compilation and packaging
-- [ ] Integrated local game library and offline conversion experience
 
 ## Documentation
 
+- [Convert and play on your iPhone](docs/user/IOS-PLAY.md)
+- [Convert on a PC](docs/user/PC-CONVERT.md)
 - [Development status](docs/dev/DEVELOPMENT_STATUS.md)
 - [Development tasks](docs/dev/DEVELOPMENT_TASKS.md)
 - [Recompiler](docs/dev/RECOMPILER.md)
+- [iOS port and on-device conversion](docs/dev/IOS.md)
 - [Build instructions](docs/dev/BUILD.md)
 - [Architecture](docs/dev/ARCHITECTURE.md)
 - [Input mapping](docs/user/INPUT_MAPPING.md)
