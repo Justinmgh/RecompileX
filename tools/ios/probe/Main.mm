@@ -502,7 +502,7 @@ static std::atomic_bool compilingInProgress{false};
         RxIpa::Limits limits;
         limits.archiveBytes = 128ull * 1024 * 1024;
         limits.expandedBytes = 256ull * 1024 * 1024;
-        limits.entryBytes = 64ull * 1024 * 1024;
+        limits.entryBytes = 128ull * 1024 * 1024;
         limits.cancelled = &packagingCancelled;
         const auto templateBytes = std::filesystem::file_size(std::filesystem::path(templateURL.fileSystemRepresentation));
         if (templateBytes > limits.archiveBytes) throw std::runtime_error("template IPA exceeds the configured archive size bound");
