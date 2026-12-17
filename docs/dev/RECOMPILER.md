@@ -15,6 +15,10 @@ x86-64 image ──► decode (Zydis) ──► one C++ function per guest funct
 
 `rx <input> -o <file.cpp>` writes one file. For a title, `rx <input> --output-dir <directory> --parts <count>` writes `Module.hpp` with every function's declaration, `Module.cpp` with `rx_module_base`, the lookup table and the registration, and `Part0000.cpp` onwards with the functions in address order, balanced by size so the parts compile in parallel. The functions have hidden visibility, so they link across the parts without being exported; a guest module is one library.
 
+### Compiling without system headers
+
+The generated files include only the `rx` headers, and with `RX_FREESTANDING` defined `rx/Std.hpp` supplies the few standard names they use (fixed-width integers, `numeric_limits`, `bit_cast`, `std::array`, `memcpy` and the float math functions) from compiler builtins. Build them with `-nostdinc -nostdinc++ -DRX_FREESTANDING -I core/recompiler/include` and no other include paths: no SDK, libc++ or clang resource headers are needed, which is what lets the phone compile them. `memcpy`, `memmove`, `memset` and the `double` math functions are declared as the C library functions, as the system headers declare them, so the compiler optimizes them the same way: Dreaming Sarah's 32 parts, `Module.cpp` and `Image.cpp` compile at `-O1` for `arm64-apple-ios18.0` to the same bytes as with the Linux C and C++ headers. Without `RX_FREESTANDING`, `rx/Std.hpp` includes the standard headers instead. `rx/Bridge.hpp` is for native host code and still needs them. Configure with `-DRX_TEST_FREESTANDING=ON` to build the differential tests' generated code this way.
+
 ### The guest image
 
 The translated code reads and writes the guest's memory at `rx_module_base` plus the guest address, so a title's data has to be laid out as its executable describes it. `rx_image <relinked.elf> -o <directory> [--macho] [--entry <address>]` does that from the relinker's Linux output, which turns the console's dynamic tables into standard ones. It writes:

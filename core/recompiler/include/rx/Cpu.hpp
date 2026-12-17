@@ -1,8 +1,7 @@
 #ifndef CORE_RECOMPILER_INCLUDE_RX_CPU_HPP
 #define CORE_RECOMPILER_INCLUDE_RX_CPU_HPP
 
-#include <array>
-#include <cstdint>
+#include "rx/Std.hpp"
 
 namespace rx {
 

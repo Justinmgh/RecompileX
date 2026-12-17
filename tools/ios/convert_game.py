@@ -77,23 +77,13 @@ def find_artifact(libs):
     return prx[0], runtime, player
 
 
-def host_headers(clang):
-    resource = subprocess.run([clang, "-print-resource-dir"], capture_output=True, text=True, check=True).stdout.strip()
-    versions = sorted((path for path in pathlib.Path("/usr/include/c++").iterdir() if path.name.isdigit()), key=lambda path: int(path.name))
-    if not versions:
-        sys.exit("convert: no libstdc++ headers in /usr/include/c++; install g++")
-    version = versions[-1].name
-    triple = next((path.parent.parent for path in pathlib.Path("/usr/include").glob(f"*-linux-gnu/c++/{version}")), None)
-    if triple is None:
-        sys.exit(f"convert: no /usr/include/<triple>/c++/{version}")
-    return ["-nostdinc++", "-nostdinc", "-isystem", f"{resource}/include", "-isystem", REPO / "tools" / "ios" / "host-headers",
-            "-isystem", f"/usr/include/c++/{version}", "-isystem", f"{triple}/c++/{version}", "-isystem", triple, "-isystem", "/usr/include"]
+RX_HEADERS = REPO / "core" / "recompiler" / "include"
 
 
 def compile_all(clang, flags, sources, objects, jobs):
     objects.mkdir(parents=True, exist_ok=True)
-    shims = sorted((REPO / "tools" / "ios" / "host-headers").rglob("*.h"))
-    signature = " ".join(str(flag) for flag in flags) + "".join(path.read_text() for path in shims)
+    headers = sorted((RX_HEADERS / "rx").glob("*.hpp"))
+    signature = " ".join(str(flag) for flag in flags) + "".join(path.read_text() for path in headers)
 
     def one(source):
         target = objects / (source.stem + ".o")
@@ -237,7 +227,7 @@ def main():
     run([image_tool, app, "-o", image, "--macho", "--entry", hex(low + entry)])
 
     flags = ["--target=" + TARGET, "-std=c++20", "-w", "-O1", "-ffp-contract=off", "-fPIC", "-mcpu=apple-a12",
-             "-U__nonnull", "-U__nullable", "-U__null_unspecified", *host_headers(clang), "-I", REPO / "core" / "recompiler" / "include"]
+             "-nostdinc", "-nostdinc++", "-DRX_FREESTANDING", "-I", RX_HEADERS]
     sources = sorted(translated.glob("*.cpp"), key=lambda path: -path.stat().st_size) + [image / "Image.cpp"]
     objects = work / "objects"
     for stale in objects.glob("Part*.o") if objects.exists() else []:

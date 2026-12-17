@@ -3,8 +3,7 @@
 
 #include "rx/GuestContext.hpp"
 
-#include <cstdint>
-#include <cstring>
+#include "rx/Std.hpp"
 
 namespace rx {
 

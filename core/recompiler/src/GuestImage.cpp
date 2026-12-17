@@ -257,7 +257,7 @@ void WriteGuestImage(const GuestImageLayout& layout, const std::filesystem::path
 
     const ImageTls tls = layout.tls.value_or(ImageTls{});
     std::string source;
-    source += "#include \"rx/Runtime.hpp\"\n\n#include <cstdint>\n\n";
+    source += "#include \"rx/Runtime.hpp\"\n\n";
     source += "extern \"C\" unsigned char rx_guest_image[];\n\n";
     source += std::format("extern \"C\" const std::uint64_t rx_guest_image_low = {:#x}ull;\n", layout.low);
     source += std::format("extern \"C\" const std::uint64_t rx_guest_image_size = {:#x}ull;\n", layout.bytes.size());

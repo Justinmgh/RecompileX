@@ -1,8 +1,7 @@
 #ifndef CORE_RECOMPILER_INCLUDE_RX_GUESTCONTEXT_HPP
 #define CORE_RECOMPILER_INCLUDE_RX_GUESTCONTEXT_HPP
 
-#include <cstddef>
-#include <cstdint>
+#include "rx/Std.hpp"
 
 namespace rx {
 

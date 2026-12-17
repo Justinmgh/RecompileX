@@ -3,10 +3,7 @@
 
 #include "rx/Runtime.hpp"
 
-#include <cstdint>
-#include <cstring>
-#include <limits>
-#include <type_traits>
+#include "rx/Std.hpp"
 
 namespace rx {
 

@@ -20,9 +20,9 @@ and `rx_image`, `clang++-18` for generated C++, `clang-18` for assembly,
 `llvm-readelf`, `llvm-nm`, `llvm-objdump`, `ld64.lld-18`, and external `zip`.
 The relinker, recompiler/translator, Zydis decoder, runtime and Mach-O
 validation logic are reusable native source. The current driver and packaging
-steps are desktop-only because they require Python, subprocess executables,
-Linux host C++ headers and ZIP extraction/creation. The Linux host headers are
-not a substitute for iOS SDK/libc++ headers.
+steps are desktop-only because they require Python, subprocess executables
+and ZIP extraction/creation. The generated C++ needs no system headers (see
+Phase C below), so neither Linux nor iOS SDK headers are part of the compile.
 
 The planned port keeps the C++ translator as the reference, exposes relinking
 and translation through in-process APIs, uses an iOS-compatible Clang
@@ -224,6 +224,34 @@ library in Files, export the game IPA and ZIP with **4. Package Game**, import
 the result through LiveContainer and reach Dreaming Sarah's interactive
 gameplay. Then compare the packaged library's SHA-256 with the one in the
 exported `-package.json` record.
+
+### Phase C on-device compilation and linking
+
+Phase C runs clang and lld inside an app on the phone. The plan has five steps:
+
+1. Make the generated C++ compile without SDK or C++ library headers. Done.
+2. Generate the link inputs on the phone: text stubs (`.tbd`) for the RxPlayer
+   libraries, made from their export tries, so the game links without the
+   libraries' own files or an SDK.
+3. Drive clang and lld in-process from C++ on Linux first, against LLVM 18
+   built from source, with the same API the phone uses.
+4. Build LLVM, clang and lld for iOS ARM64 once as static libraries. This is a
+   macOS build and needs explicit authorization.
+5. On the phone: compile and link a small challenge, then one real Dreaming
+   Sarah part, and compare the object with the Linux reference.
+
+Step 1: with `RX_FREESTANDING` defined, `rx/Std.hpp` provides the standard
+names the generated code uses from compiler builtins, and the generator no
+longer includes `<cstdint>` in `Image.cpp`. The generated files then need
+only the seven `rx` headers, which the compiler app can carry, and no clang
+resource headers either. Compiled with
+`-nostdinc -nostdinc++ -DRX_FREESTANDING` at `-O1` for
+`arm64-apple-ios18.0`, all 33 generated Dreaming Sarah files and `Image.cpp`
+are byte-identical to the objects built with the Linux C and C++ headers.
+`convert_game.py` now uses these flags, so the PC converter compiles exactly
+what the phone will, and `tools/ios/host-headers` is gone. The differential
+tests pass with their generated code built this way
+(`-DRX_TEST_FREESTANDING=ON`) and normally.
 
 ## Brand an existing unsigned IPA
 
@@ -568,7 +596,7 @@ Until the player can convert games itself, `tools/ios/convert_game.py` makes a g
 python3 tools/ios/convert_game.py --game <folder with eboot.bin> --libs <unzipped artifact> --out <output folder>
 ```
 
-It unwraps `eboot.bin` (an already decrypted container), relinks it, recompiles it to C++, compiles that for iOS ARM64 and links `<title ID>.dylib` against the artifact's libraries. If the artifact has `RxPlayer-unsigned.ipa`, it also writes `<title ID>.ipa` with the library added as `Frameworks/Game.dylib`. A second run with the same recompiler skips the files that did not change. The compile uses the PC's own C++ headers with Apple's integer types (`tools/ios/host-headers`), because no iOS SDK is available off a Mac. Keep the game directory local; do not upload it to GitHub or Codemagic.
+It unwraps `eboot.bin` (an already decrypted container), relinks it, recompiles it to C++, compiles that for iOS ARM64 and links `<title ID>.dylib` against the artifact's libraries. If the artifact has `RxPlayer-unsigned.ipa`, it also writes `<title ID>.ipa` with the library added as `Frameworks/Game.dylib`. A second run with the same recompiler skips the files that did not change. The generated C++ is compiled without system headers (`-nostdinc -nostdinc++ -DRX_FREESTANDING`), so no iOS SDK is needed off a Mac; `g++` is only for building the tools. Keep the game directory local; do not upload it to GitHub or Codemagic.
 
 ## Decisions
 

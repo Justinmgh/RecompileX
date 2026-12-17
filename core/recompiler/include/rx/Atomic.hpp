@@ -3,7 +3,7 @@
 
 #include "rx/Arithmetic.hpp"
 
-#include <cstdint>
+#include "rx/Std.hpp"
 
 namespace rx {
 
