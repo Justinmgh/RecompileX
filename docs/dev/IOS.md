@@ -317,7 +317,7 @@ where they are installed. The tests need an LLVM build, so they are not part
 of `test-host.sh`.
 
 Step 4 is prepared and has not run. `3rdparty/llvm-project` is pinned to
-`llvmorg-18.1.3` (`ae96967dcb2001160069230bbb94d549384b28c1`) with
+the `llvmorg-18.1.3` release commit (`c13b7485b87909fcf739f62cfa382b55407433c0`; the tag itself is the annotated tag object `ae96967d…`) with
 `update = none`, so `git submodule update --init` and the existing iOS builds
 skip it; `tools/ios/submodule_status.py` now accepts an optional submodule at
 the top level as well as inside another submodule. `tools/ios/build-llvm-ios.sh <prefix>`

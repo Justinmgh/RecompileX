@@ -33,7 +33,8 @@ if [ ! -e "$source_dir/.git" ] || [ "$(git -C "$source_dir" rev-parse HEAD 2>/de
     git -C "$source_dir" fetch -q --depth 1 --filter=blob:none origin "$revision"
     git -C "$source_dir" checkout -q FETCH_HEAD
 fi
-[ "$(git -C "$source_dir" rev-parse HEAD)" = "$revision" ] || { echo "build-llvm-ios: llvm-project is not at $revision" >&2; exit 1; }
+checked_out=$(git -C "$source_dir" rev-parse HEAD)
+[ "$checked_out" = "$revision" ] || { echo "build-llvm-ios: llvm-project is at $checked_out, not at the pinned commit $revision" >&2; exit 1; }
 
 launcher=()
 if command -v ccache >/dev/null 2>&1; then
