@@ -269,6 +269,10 @@ static std::atomic_bool conversionCancelled{false};
         try {
             RxConvert::ConvertOptions options;
             options.jobs = jobs;
+#if defined(RXPROBE_PLAYER_UPDATE)
+            NSString* playerUpdate = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"PlayerUpdate.zip"];
+            if ([NSFileManager.defaultManager fileExistsAtPath:playerUpdate]) options.playerUpdate = playerUpdate.fileSystemRepresentation;
+#endif
             const auto result = RxConvert::ConvertGame(folder.fileSystemRepresentation, base.fileSystemRepresentation, work.fileSystemRepresentation,
                 ipaURL.fileSystemRepresentation, zipURL.fileSystemRepresentation, RxToolchain::EmbeddedHeaders(), options,
                 [self](const std::string& message) { [self report:[NSString stringWithUTF8String:message.c_str()]]; }, &conversionCancelled);
@@ -277,8 +281,15 @@ static std::atomic_bool conversionCancelled{false};
             for (const auto& stage : result.stages) stages[[NSString stringWithUTF8String:stage.name.c_str()]] = @(stage.seconds);
             NSMutableArray* libraries = [NSMutableArray array];
             for (const auto& library : result.link.plan.libraries) [libraries addObject:[NSString stringWithUTF8String:library.c_str()]];
+            NSMutableArray* games = [NSMutableArray array];
+            for (const auto& game : result.package.games) [games addObject:[NSString stringWithUTF8String:game.c_str()]];
+            NSString* title = [NSString stringWithUTF8String:result.title.c_str()] ?: @"";
             NSDictionary* record = @{@"kind": @"RecompileX on-device game conversion",
                                      @"titleId": [NSString stringWithUTF8String:result.titleId.c_str()],
+                                     @"title": title,
+                                     @"libraryLayout": @(result.package.libraryLayout),
+                                     @"playerUpdated": @(result.package.playerUpdated),
+                                     @"libraryGames": games,
                                      @"jobs": @(jobs), @"seconds": @(seconds), @"stages": stages,
                                      @"functions": @(result.functions), @"instructions": @(result.instructions),
                                      @"untranslatedInstructions": @(result.untranslated), @"compiledFiles": @(result.sources),
@@ -292,8 +303,14 @@ static std::atomic_bool conversionCancelled{false};
             NSData* json = [NSJSONSerialization dataWithJSONObject:record options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys error:nullptr];
             [json writeToURL:reportURL atomically:YES];
             dispatch_async(dispatch_get_main_queue(), ^{
-                [self report:[NSString stringWithFormat:@"Converted %@ in %.0f s: Game.dylib SHA-256 %@, IPA SHA-256 %@. Import the ZIP through LiveContainer.",
-                    record[@"titleId"], seconds, record[@"gameLibrarySHA256"], record[@"ipaSHA256"]]];
+                [self report:[NSString stringWithFormat:@"Converted %@ (%@) in %.0f s: game library SHA-256 %@, IPA SHA-256 %@.",
+                    title, record[@"titleId"], seconds, record[@"gameLibrarySHA256"], record[@"ipaSHA256"]]];
+                if (result.package.libraryLayout) {
+                    [self report:[NSString stringWithFormat:@"The RecompileX player now holds %lu game(s): %@. Import the ZIP through LiveContainer to replace your RecompileX app; its Documents folder stays. Copy each game's folder into that Documents folder, then pick the game in the library.",
+                        static_cast<unsigned long>(games.count), [games componentsJoinedByString:@", "]]];
+                } else {
+                    [self report:@"Import the ZIP through LiveContainer, then copy the game's folder into the app's Documents folder as app0."];
+                }
                 UIActivityViewController* share = [[UIActivityViewController alloc] initWithActivityItems:@[zipURL, ipaURL, reportURL] applicationActivities:nil];
                 share.popoverPresentationController.sourceView = self.view;
                 share.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
@@ -582,7 +599,7 @@ static std::atomic_bool conversionCancelled{false};
     if (self.pickingConvertFolder) {
         self.pickingConvertFolder = NO;
         self.convertFolder = urls.firstObject;
-        [self report:[NSString stringWithFormat:@"Game folder: %@. Step 2 of 2: choose the unsigned RxPlayer base IPA.", self.convertFolder.lastPathComponent]];
+        [self report:[NSString stringWithFormat:@"Game folder: %@. Step 2 of 2: choose a RecompileX player IPA: RxPlayer-unsigned.ipa, or a RecompileX-Game IPA you made before to add this game to it.", self.convertFolder.lastPathComponent]];
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeData] asCopy:YES];
             picker.delegate = self;

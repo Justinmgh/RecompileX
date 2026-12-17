@@ -64,8 +64,10 @@ python3 tools/ios/convert_game.py --game ~/games/"Dreaming Sarah" --libs ~/rx-li
 
 When it finishes, `~/rx-out` contains:
 
-- **`<TitleID>.ipa`**, the app to install (for example `PPSA02929.ipa`);
+- **`<TitleID>.ipa`**, the app to install (for example `PPSA02929.ipa`), or **`RecompileX-Player.ipa`** if your libraries package has a player with the game library;
 - `<TitleID>.dylib`, the converted game code by itself.
+
+**Adding a game to your library:** with a libraries package whose player has the game library, add `--player <path to your last RecompileX-Player.ipa>` to put the new game next to the ones you already converted. Without it, the new IPA holds only this game. Older libraries packages make one app per game, as before.
 
 **Windows:** to see the files in File Explorer, open `\\wsl$\Ubuntu-24.04\home\<you>\rx-out`.
 

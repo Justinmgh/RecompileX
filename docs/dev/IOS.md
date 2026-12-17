@@ -738,17 +738,32 @@ The player is one iOS app, `RxPlayer`, that runs a recompiled game. It holds no 
 - `Payload/RxPlayer.app/RxPlayer`, built from `core/recompiler/player/Player.mm`.
 - `Frameworks/`: the 414 libraries, `librx_runtime.dylib` and MoltenVK (`libMoltenVK.dylib`, from the MoltenVK release named in the workflow) as the Vulkan driver.
 
-The base player contains no game. `tools/ios/convert_game.py` adds a locally
-recompiled `Game.dylib` to `Frameworks/` when it creates a title IPA.
+The base player contains no game. A converted game is added outside GitHub, by RxProbe on the iPhone or by `tools/ios/convert_game.py` on a PC, and LiveContainer (or another signer) signs the app when it is installed.
 
-A game is added outside GitHub: its recompiled library goes into the app as `Frameworks/Game.dylib`, and its data folder goes into the app's Documents folder as `app0`. LiveContainer (or another signer) signs the app when it is installed.
+### Game library
 
-When the app opens it:
+One player holds every converted game. A player that can show a library carries `RecompileXLibrary.json` (`{"format":1}`) at the app root; `package-player.sh` checks that the built player has it. In such a player each game is two members:
 
-1. writes everything the game and the libraries print to `Documents/player.log`;
-2. stops with a message on screen if `Documents/app0` or `Game.dylib` is missing;
-3. points `ANYPS5_VULKAN_LIBRARY` and `SDL_VULKAN_LIBRARY` at the bundled MoltenVK, and makes Documents the working folder, so `/app0` is `Documents/app0`;
-4. loads `Game.dylib` and starts the guest with `Aps5StartGuest_nid_no_patch`, which runs the game on its own thread while the main thread serves the run loop that UIKit and SDL need. The game thread enters the guest's entry point through `EnterGuestMainStack_nid_no_patch`, which on Apple with `APS5_RX_GUEST` gives the guest an 8 MiB stack.
+- `Frameworks/Game-<title ID>.dylib`, the game's library (title IDs are 1 to 16 characters from `A`–`Z` and `0`–`9`);
+- `RxGame-<title ID>.json` at the app root, with `titleId`, `title` (the default language's `titleName` from `sce_sys/param.json`) and `library`.
+
+A converter adds or replaces the converted title's two members and keeps every other member of the chosen base IPA, so converting onto the previous player keeps its games, and converting a title again replaces it in place. A legacy `Frameworks/Game.dylib` is kept too. A base without the marker, or a title ID outside the rule, gets the single-game layout (`Frameworks/Game.dylib`), so older players and the PC converter's existing artifacts behave as before. Other games' libraries are never link inputs: `InspectBase` reports them in `games` and leaves them out of `frameworks`.
+
+RxProbe embeds the new player as `PlayerUpdate.zip` (the `RxPlayer` executable and the marker), built from `core/recompiler/player/Player.mm` by the `RxPlayerUpdate` target. It is a ZIP so that LiveContainer, which signs the Mach-O files of an app it installs, cannot sign or change the player inside RxProbe. **7. Convert Game** passes it to `PackageGame`, which extracts it into the transaction's private folder, requires exactly those two entries and an unsigned `MH_EXECUTE`, and swaps in the executable and the marker. The base's `Info.plist`, icons and libraries are kept, so a player IPA made before the library (for example the P0 game IPA) becomes a library without rebuilding the 416 libraries. `verify_artifacts.py` checks the embedded update of each RxProbe build: the two entries, an executable unsigned arm64 `MH_EXECUTE` for iOS 18.0 linked against the build's SDK, and UIKit, Foundation and QuartzCore.
+
+On Linux, linking Dreaming Sarah's objects against the real base with the update gave `Frameworks/Game-PPSA02929.dylib` byte-identical to the legacy link (`a8e37a32…34af`) and kept every member of the base, its `Info.plist` included; using that output as the next base for the same title reproduced the same IPA, and the legacy path still reproduces IPA `85a2c1df…7821`.
+
+### When the player opens
+
+1. It shows the **game library**: every `Game-<title ID>.dylib`, with the title and `sce_sys/icon0.png` of its data folder, and a legacy `Game.dylib` with `Documents/app0` (hidden when the library also holds that title). A row without data says to add the game's folder to Documents. **Settings** has *Show diagnostics in games*, stored in `NSUserDefaults` as `RXShowDiagnostics`.
+2. It finds each game's data in `Documents`: a top-level folder or a folder one level down whose `sce_sys/param.json` has the title ID, or `Documents/RecompileX/<title ID>/app0`. `Documents/app0` wins for its title, so existing installs keep working.
+3. Choosing a game sets the game root: `Documents` when the data is `Documents/app0` (so Dreaming Sarah keeps the saves it already has under `Documents/_sd`), otherwise `Documents/RecompileX/<title ID>`, where `app0` is a relative link to the data folder. Each game therefore has its own `_sd`, `run/data` and `run/download0`.
+4. It writes everything the game and the libraries print to `Documents/player.log` (the previous run's log moves to `player-previous.log`), points `ANYPS5_VULKAN_LIBRARY` and `SDL_VULKAN_LIBRARY` at the bundled MoltenVK, makes the game root the working folder, so `/app0` is `<root>/app0`, and loads the game's library.
+5. It starts the guest with `Aps5StartGuest_nid_no_patch`, which runs the game on its own thread while the main thread serves the run loop that UIKit and SDL need. The game thread enters the guest's entry point through `EnterGuestMainStack_nid_no_patch`, which on Apple with `APS5_RX_GUEST` gives the guest an 8 MiB stack.
+
+A **three-finger tap** on the game opens the in-game menu: *Show/Hide diagnostics*, *Quit to library* and *Resume*. Quitting asks for confirmation, calls `SyncWrittenPaths_nid_no_patch` and ends the process; opening RecompileX again shows the library. A running guest cannot be unloaded, so there is no return without ending the process.
+
+The **diagnostics overlay** is a small window above the game that ignores touches and updates twice a second: frames per second (counted from `-[CAMetalLayer nextDrawable]`), CPU use of the process (sum of its threads), memory (`phys_footprint` and `os_proc_available_memory`), heat (`NSProcessInfo.thermalState`: normal, warm, hot or critical) and battery level and charging state. iOS has no public battery-temperature API.
 
 SDL is built with `SDL_MAIN_HANDLED` on iOS, because the player and not SDL owns `main` and the app delegate.
 
@@ -760,7 +775,7 @@ Until the player can convert games itself, `tools/ios/convert_game.py` makes a g
 python3 tools/ios/convert_game.py --game <folder with eboot.bin> --libs <unzipped artifact> --out <output folder>
 ```
 
-It unwraps `eboot.bin` (an already decrypted container), relinks it, recompiles it to C++, compiles that for iOS ARM64 and links `<title ID>.dylib` against the artifact's libraries. If the artifact has `RxPlayer-unsigned.ipa`, it also writes `<title ID>.ipa` with the library added as `Frameworks/Game.dylib`. A second run with the same recompiler skips the files that did not change. The generated C++ is compiled without system headers (`-nostdinc -nostdinc++ -DRX_FREESTANDING`), so no iOS SDK is needed off a Mac; `g++` is only for building the tools. Keep the game directory local; do not upload it to GitHub or Codemagic.
+It unwraps `eboot.bin` (an already decrypted container), relinks it, recompiles it to C++, compiles that for iOS ARM64 and links `<title ID>.dylib` against the artifact's libraries. If the artifact has `RxPlayer-unsigned.ipa`, it also packages the game: into the game library as `RecompileX-Player.ipa` when the player has `RecompileXLibrary.json`, otherwise as `<title ID>.ipa` with the library added as `Frameworks/Game.dylib`. `--player <ipa>` adds the game to a player IPA made before instead, keeping its games. `tools/ios/tests/test_convert_game_package.py` covers both layouts. A second run with the same recompiler skips the files that did not change. The generated C++ is compiled without system headers (`-nostdinc -nostdinc++ -DRX_FREESTANDING`), so no iOS SDK is needed off a Mac; `g++` is only for building the tools. Keep the game directory local; do not upload it to GitHub or Codemagic.
 
 ## Decisions
 

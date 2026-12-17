@@ -47,7 +47,7 @@ When it's done, a share sheet opens. Save all three files to Files:
 ## Step 4: Install your game
 
 1. In **LiveContainer**, tap **+** and choose the new `RecompileX-Game-….ipa.zip` (or the `.ipa`).
-2. It installs as **RecompileX**. Installing another converted game later replaces this one for now; a game library is planned.
+2. It installs as **RecompileX**. With the current RxProbe, installing another converted game replaces this one; the game library below changes that.
 
 ## Step 5: Add the game's data
 
@@ -62,6 +62,20 @@ The app holds the game's code. The game's pictures, sounds and other data go int
 1. Launch **RecompileX** from LiveContainer.
 2. Connect a controller (a GameSir G8+ and a DualShock 4 have been tested). On-screen controls are coming.
 3. **Foldable iPhones:** if you see a black screen with sound, close the app, then launch it folded in landscape and unfold it afterwards.
+
+## Coming next: a game library
+
+> **Being tested.** This needs the next RxProbe build, which hasn't been made yet. Until then, the steps above are how it works.
+
+With the next RxProbe, RecompileX becomes one app that holds all your converted games:
+
+- **Add a game:** in Step 3, choose your **current RecompileX game IPA** (the last `RecompileX-Game-….ipa` you made) as the second file. The new game is added and your other games stay. Choosing `RxPlayer-unsigned.ipa` instead starts an empty library.
+- **Install it:** import the new ZIP in LiveContainer and replace the existing **RecompileX** app. Your saves and game folders are in its Documents folder, which LiveContainer normally keeps when you replace an app. If your games don't show up, check that their folders are in the Documents folder of the data folder RecompileX uses.
+- **Game data:** copy each game's folder into the app's **Documents** folder as it is; there's no need to rename it. A Dreaming Sarah folder already named `app0` keeps working, saves included.
+- **Play:** RecompileX opens on a **library** with each game's title and icon. Tap a game to start it.
+- **In-game menu:** tap the screen with **three fingers**. You can show or hide the **diagnostics**, **quit to the library** or resume. Quitting closes RecompileX; open it again from LiveContainer to pick another game. Save in the game first, because unsaved progress is lost.
+- **Diagnostics:** a small overlay with frames per second, CPU and memory use, how hot the phone is running and the battery level. Turn it on for every game in the library's **Settings**, or from the in-game menu. iPhones don't let apps read the battery's temperature, so the overlay shows the phone's heat level (normal, warm, hot or critical) instead.
+- **On-screen controls** are planned for later. For now, use a controller.
 
 ## If something goes wrong
 

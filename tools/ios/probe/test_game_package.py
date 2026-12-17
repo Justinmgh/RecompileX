@@ -166,6 +166,126 @@ class GamePackageTests(unittest.TestCase):
             self.assertEqual(output.namelist(), base.namelist())
             self.assertEqual(output.read(GAME), game)
 
+    def library(self, title_id="PPSA02929", title="Dreaming Sarah", update=None):
+        arguments = ["library", self.base, self.game, self.output, "RxPlayer", title_id, title]
+        if update is not None:
+            arguments.append(update)
+        return run(*arguments)
+
+    def player_update(self, executable=None, entries=None):
+        update = self.root / "PlayerUpdate.zip"
+        update.unlink(missing_ok=True)
+        if entries is None:
+            entries = [("RxPlayer", executable if executable is not None else make_executable() + b"new player", 0o100755),
+                       ("RecompileXLibrary.json", b'{"format":1}\n', 0o100644)]
+        with zipfile.ZipFile(update, "w", zipfile.ZIP_DEFLATED) as archive:
+            for name, data, mode in entries:
+                info = zipfile.ZipInfo(name)
+                info.external_attr = mode << 16
+                info.compress_type = zipfile.ZIP_DEFLATED
+                archive.writestr(info, data)
+        return update
+
+    def test_library_player_receives_named_game_and_metadata(self):
+        make_base(self.base, extra=[(APP + "RecompileXLibrary.json", b'{"format":1}\n', 0o100644),
+                                    (APP + "Frameworks/Game-CUSA00001.dylib", b"other game", 0o100755)])
+        game = make_game()
+        self.game.write_bytes(game)
+        result = self.library(title='Dreaming "Sarah"')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertTrue(report["libraryLayout"])
+        self.assertFalse(report["playerUpdated"])
+        self.assertEqual(report["games"], ["CUSA00001", "PPSA02929"])
+        with zipfile.ZipFile(self.output) as output:
+            self.assertIsNone(output.testzip())
+            self.assertEqual(output.read(APP + "Frameworks/Game-PPSA02929.dylib"), game)
+            self.assertEqual(output.read(APP + "Frameworks/Game-CUSA00001.dylib"), b"other game")
+            self.assertNotIn(GAME, output.namelist())
+            metadata = json.loads(output.read(APP + "RxGame-PPSA02929.json"))
+            self.assertEqual(metadata, {"titleId": "PPSA02929", "title": 'Dreaming "Sarah"', "library": "Game-PPSA02929.dylib"})
+
+    def test_library_player_replaces_same_title_and_keeps_legacy_game(self):
+        make_base(self.base, game=b"legacy", extra=[(APP + "RecompileXLibrary.json", b"{}", 0o100644),
+                                                    (APP + "Frameworks/Game-PPSA02929.dylib", b"old build", 0o100755)])
+        game = make_game()
+        self.game.write_bytes(game)
+        result = self.library()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["games"], ["PPSA02929"])
+        with zipfile.ZipFile(self.output) as output:
+            names = output.namelist()
+            self.assertEqual(names.count(APP + "Frameworks/Game-PPSA02929.dylib"), 1)
+            self.assertEqual(output.read(APP + "Frameworks/Game-PPSA02929.dylib"), game)
+            self.assertEqual(output.read(GAME), b"legacy")
+
+    def test_player_update_turns_a_legacy_player_into_a_library(self):
+        make_base(self.base, game=b"legacy")
+        game = make_game()
+        self.game.write_bytes(game)
+        update = self.player_update()
+        result = self.library(update=update)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertTrue(report["libraryLayout"])
+        self.assertTrue(report["playerUpdated"])
+        with zipfile.ZipFile(self.output) as output, zipfile.ZipFile(update) as sealed:
+            self.assertIsNone(output.testzip())
+            self.assertEqual(output.read(APP + "RxPlayer"), sealed.read("RxPlayer"))
+            self.assertEqual(output.getinfo(APP + "RxPlayer").external_attr >> 16, 0o100755)
+            self.assertEqual(output.read(APP + "Info.plist"), b"<plist>RxPlayer</plist>")
+            self.assertEqual(output.read(APP + "RecompileXLibrary.json"), b'{"format":1}\n')
+            self.assertEqual(output.read(APP + "Frameworks/Game-PPSA02929.dylib"), game)
+            self.assertEqual(output.read(GAME), b"legacy")
+            for name in FRAMEWORKS:
+                self.assertEqual(output.read(APP + "Frameworks/" + name), name.encode() * 64)
+
+    def test_legacy_player_without_update_keeps_single_game_layout(self):
+        make_base(self.base, game=b"old")
+        game = make_game()
+        self.game.write_bytes(game)
+        result = self.library()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertFalse(report["libraryLayout"])
+        self.assertEqual(report["gameMember"], GAME)
+        with zipfile.ZipFile(self.base) as base, zipfile.ZipFile(self.output) as output:
+            self.assertEqual(output.namelist(), base.namelist())
+            self.assertEqual(output.read(GAME), game)
+
+    def test_unusable_title_id_falls_back_to_single_game_layout(self):
+        make_base(self.base, extra=[(APP + "RecompileXLibrary.json", b"{}", 0o100644)])
+        self.game.write_bytes(make_game())
+        result = self.library(title_id="Dreaming Sarah")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(json.loads(result.stdout)["libraryLayout"])
+
+    def test_rejects_signed_or_incomplete_player_update(self):
+        make_base(self.base)
+        self.game.write_bytes(make_game())
+        update = self.player_update(make_executable(signed=True))
+        result = self.library(update=update)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertRegex(result.stderr, "player update is signed")
+        self.assertFalse(self.output.exists())
+        update = self.player_update(entries=[("RxPlayer", make_executable(), 0o100755)])
+        result = self.library(update=update)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertRegex(result.stderr, "player update must hold RxPlayer and RecompileXLibrary.json")
+        update = self.player_update(entries=[("RxPlayer", make_executable(), 0o100755),
+                                             ("RecompileXLibrary.json", b"{}", 0o100644),
+                                             ("Info.plist", b"<plist/>", 0o100644)])
+        result = self.library(update=update)
+        self.assertRegex(result.stderr, "player update has an unexpected entry: Info.plist")
+        update = self.player_update(entries=[("RxPlayer", make_executable(), 0o120777),
+                                             ("RecompileXLibrary.json", b"{}", 0o100644)])
+        result = self.library(update=update)
+        self.assertRegex(result.stderr, "symlinks and special files are rejected")
+        result = self.library(update=self.root)
+        self.assertRegex(result.stderr, "player update is not a regular file")
+        self.assertFalse(self.output.exists())
+        self.assertEqual([path.name for path in self.output.parent.iterdir() if path.name.startswith(".recompilex-tmp-")], [])
+
     def test_accepts_streamed_base_with_data_descriptors(self):
         make_base(self.base, streamed=True)
         self.game.write_bytes(make_game())

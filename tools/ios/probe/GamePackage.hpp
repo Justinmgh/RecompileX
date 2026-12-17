@@ -46,6 +46,8 @@ struct BaseApplication {
     std::uint64_t archiveBytes = 0;
     std::uint64_t expandedBytes = 0;
     bool hasGameLibrary = false;
+    bool libraryPlayer = false;
+    std::vector<std::string> games;
 };
 
 struct GameLibrary {
@@ -64,6 +66,20 @@ struct GamePackage {
     std::string ipaSHA256;
     std::uint64_t ipaBytes = 0;
     std::uint32_t ipaEntries = 0;
+    bool libraryLayout = false;
+    bool playerUpdated = false;
+    std::string gameMember;
+    std::vector<std::string> games;
+};
+
+struct LibraryGame {
+    std::string titleId;
+    std::string title;
+};
+
+struct PackageOptions {
+    LibraryGame game;
+    std::filesystem::path playerUpdate;
 };
 
 struct StoredArchive {
@@ -73,6 +89,12 @@ struct StoredArchive {
 };
 
 inline constexpr const char* GameLibraryName = "Game.dylib";
+inline constexpr const char* LibraryMarkerName = "RecompileXLibrary.json";
+
+bool LibraryTitleId(const std::string& titleId);
+std::string LibraryGameName(const std::string& titleId);
+std::string LibraryMetadataName(const std::string& titleId);
+std::string LibraryMetadata(const LibraryGame& game);
 
 using FrameworkFilter = std::function<bool(const std::string& name)>;
 using FrameworkVisitor = std::function<void(const std::string& name, std::span<const std::uint8_t> bytes)>;
@@ -84,6 +106,9 @@ GameLibrary InspectGameLibrary(const std::filesystem::path& library, const std::
 GamePackage PackageGame(const std::filesystem::path& baseIpa, const std::filesystem::path& library,
                         const std::filesystem::path& outputIpa, const std::string& executableName,
                         const StreamLimits& limits = {});
+GamePackage PackageGame(const std::filesystem::path& baseIpa, const std::filesystem::path& library,
+                        const std::filesystem::path& outputIpa, const std::string& executableName,
+                        const PackageOptions& options, const StreamLimits& limits = {});
 StoredArchive WrapStored(const std::filesystem::path& input, const std::string& memberName,
                          const std::filesystem::path& outputZip, const StreamLimits& limits = {});
 std::string FileSha256(const std::filesystem::path& path, const StreamLimits& limits = {});

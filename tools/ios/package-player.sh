@@ -20,6 +20,7 @@ printf '%s\n' "$icon_names" | grep -Fq 'RecompileXIcon-60@3x' || { echo "missing
 for icon in "$script_dir/../../core/recompiler/player/AppIcons"/*.png; do
     [ -f "$app/$(basename "$icon")" ] || { echo "missing app icon $(basename "$icon")" >&2; exit 1; }
 done
+[ -f "$app/RecompileXLibrary.json" ] || { echo "missing the game library marker in $app" >&2; exit 1; }
 prx_count=$(find "$build/core/libs/libs" -type f -name '*.prx' -print | wc -l | tr -d ' ')
 [ "$prx_count" -gt 0 ] || { echo "no iOS PRX libraries were built" >&2; exit 1; }
 

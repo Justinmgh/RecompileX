@@ -105,6 +105,50 @@ std::uint64_t LowestLoad(std::span<const std::uint8_t> elf) {
 
 }
 
+std::string JsonText(const std::string& text, std::size_t& cursor) {
+    std::string value;
+    for (++cursor; cursor < text.size(); ++cursor) {
+        const char character = text[cursor];
+        if (character == '"') return value;
+        if (character != '\\') {
+            value += character;
+            continue;
+        }
+        if (++cursor >= text.size()) break;
+        const char escaped = text[cursor];
+        if (escaped == 'n') value += '\n';
+        else if (escaped == 't') value += '\t';
+        else if (escaped == 'r') value += '\r';
+        else if (escaped == 'b') value += '\b';
+        else if (escaped == 'f') value += '\f';
+        else if (escaped == 'u' && cursor + 4 < text.size()) {
+            const auto code = static_cast<unsigned>(std::stoul(text.substr(cursor + 1, 4), nullptr, 16));
+            cursor += 4;
+            if (code < 0x80) {
+                value += static_cast<char>(code);
+            } else if (code < 0x800) {
+                value += static_cast<char>(0xC0 | (code >> 6));
+                value += static_cast<char>(0x80 | (code & 0x3F));
+            } else {
+                value += static_cast<char>(0xE0 | (code >> 12));
+                value += static_cast<char>(0x80 | ((code >> 6) & 0x3F));
+                value += static_cast<char>(0x80 | (code & 0x3F));
+            }
+        } else value += escaped;
+    }
+    return {};
+}
+
+std::string JsonValueAfter(const std::string& text, const std::string& key, std::size_t from) {
+    const auto found = text.find("\"" + key + "\"", from);
+    if (found == std::string::npos) return {};
+    auto cursor = text.find_first_not_of(" \t\r\n", found + key.size() + 2);
+    if (cursor == std::string::npos || text[cursor] != ':') return {};
+    cursor = text.find_first_not_of(" \t\r\n", cursor + 1);
+    if (cursor == std::string::npos || text[cursor] != '"') return {};
+    return JsonText(text, cursor);
+}
+
 std::string TitleId(const std::filesystem::path& game) {
     const auto parameters = game / "sce_sys" / "param.json";
     std::error_code error;
@@ -122,6 +166,31 @@ std::string TitleId(const std::filesystem::path& game) {
                     if (!value.empty() && value.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") == std::string::npos) return value;
                 }
             }
+        }
+    }
+    auto name = game.filename().string();
+    if (name.empty()) name = game.parent_path().filename().string();
+    return name;
+}
+
+std::string TitleName(const std::filesystem::path& game) {
+    const auto parameters = game / "sce_sys" / "param.json";
+    std::error_code error;
+    if (std::filesystem::is_regular_file(parameters, error)) {
+        try {
+            const auto bytes = ReadFile(parameters);
+            const std::string text(bytes.begin(), bytes.end());
+            const auto language = JsonValueAfter(text, "defaultLanguage", 0);
+            if (!language.empty()) {
+                const auto section = text.find("\"" + language + "\"", text.find("\"localizedParameters\""));
+                if (section != std::string::npos) {
+                    const auto name = JsonValueAfter(text, "titleName", section);
+                    if (!name.empty()) return name;
+                }
+            }
+            const auto name = JsonValueAfter(text, "titleName", 0);
+            if (!name.empty()) return name;
+        } catch (const std::exception&) {
         }
     }
     auto name = game.filename().string();
@@ -147,7 +216,8 @@ ConvertReport ConvertGame(const std::filesystem::path& game, const std::filesyst
         say(std::string(name) + " done in " + Seconds(seconds) + " s");
     };
     result.titleId = TitleId(game);
-    say("title " + result.titleId);
+    result.title = TitleName(game);
+    say("title " + result.titleId + " (" + result.title + ")");
 
     const auto base = root / "base.ipa";
     stage("base", [&] {
@@ -246,7 +316,17 @@ ConvertReport ConvertGame(const std::filesystem::path& game, const std::filesyst
     });
 
     stage("package", [&] {
-        result.package = RxIpa::PackageGame(base, result.gameLibrary, outputIpa, options.executableName);
+        RxIpa::PackageOptions package;
+        package.game = {result.titleId, result.title};
+        package.playerUpdate = options.playerUpdate;
+        result.package = RxIpa::PackageGame(base, result.gameLibrary, outputIpa, options.executableName, package);
+        if (result.package.libraryLayout) {
+            std::string games;
+            for (const auto& game : result.package.games) games += (games.empty() ? "" : ", ") + game;
+            say(std::string("player library") + (result.package.playerUpdated ? " (player updated)" : "") + ": " + games);
+        } else {
+            say("player holds one game in Game.dylib");
+        }
         result.stored = RxIpa::WrapStored(outputIpa, "RecompileX-" + result.titleId + ".ipa", outputZip);
         result.ipa = outputIpa;
         result.zip = outputZip;

@@ -16,6 +16,7 @@ struct ConvertOptions {
     unsigned jobs = 2;
     std::size_t parts = 0;
     std::string executableName = "RxPlayer";
+    std::filesystem::path playerUpdate;
 };
 
 struct StageTime {
@@ -25,6 +26,7 @@ struct StageTime {
 
 struct ConvertReport {
     std::string titleId;
+    std::string title;
     std::filesystem::path application;
     std::filesystem::path gameLibrary;
     std::filesystem::path ipa;
@@ -42,6 +44,7 @@ struct ConvertReport {
 using Reporter = std::function<void(const std::string& message)>;
 
 std::string TitleId(const std::filesystem::path& game);
+std::string TitleName(const std::filesystem::path& game);
 ConvertReport ConvertGame(const std::filesystem::path& game, const std::filesystem::path& baseIpa, const std::filesystem::path& work,
                           const std::filesystem::path& outputIpa, const std::filesystem::path& outputZip,
                           const std::vector<RxToolchain::VirtualFile>& headers, const ConvertOptions& options,

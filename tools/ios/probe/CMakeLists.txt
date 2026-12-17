@@ -76,6 +76,28 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
         target_link_libraries(rx_convert PUBLIC rx_toolchain probe_image relinker_core Zydis)
         target_link_libraries(RxProbe PRIVATE rx_convert)
         target_compile_definitions(RxProbe PRIVATE RXPROBE_CONVERT=1)
+        set(rx_player_dir "${rx_root}/core/recompiler/player")
+        add_executable(RxPlayerUpdate MACOSX_BUNDLE "${rx_player_dir}/Player.mm")
+        set_target_properties(RxPlayerUpdate PROPERTIES
+            OUTPUT_NAME RxPlayer
+            MACOSX_BUNDLE_INFO_PLIST "${rx_player_dir}/Info.plist"
+            XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER "com.recompilex.player"
+            XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED NO
+            XCODE_ATTRIBUTE_CLANG_ENABLE_OBJC_ARC YES
+            XCODE_ATTRIBUTE_LD_RUNPATH_SEARCH_PATHS "@executable_path/Frameworks"
+            OBJCXX_STANDARD 20)
+        target_link_libraries(RxPlayerUpdate PRIVATE "-framework UIKit" "-framework Foundation" "-framework CoreGraphics" "-framework QuartzCore")
+        add_dependencies(RxProbe RxPlayerUpdate)
+        set(rx_player_update "${CMAKE_CURRENT_BINARY_DIR}/player-update/$<CONFIG>")
+        add_custom_command(TARGET RxProbe POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E rm -rf "${rx_player_update}"
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${rx_player_update}"
+            COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:RxPlayerUpdate>" "${rx_player_update}/RxPlayer"
+            COMMAND "${CMAKE_COMMAND}" -E copy "${rx_player_dir}/RecompileXLibrary.json" "${rx_player_update}/RecompileXLibrary.json"
+            COMMAND "${CMAKE_COMMAND}" -E rm -f "$<TARGET_BUNDLE_DIR:RxProbe>/PlayerUpdate.zip"
+            COMMAND "${CMAKE_COMMAND}" -E chdir "${rx_player_update}" "${CMAKE_COMMAND}" -E tar cf "$<TARGET_BUNDLE_DIR:RxProbe>/PlayerUpdate.zip" --format=zip RxPlayer RecompileXLibrary.json
+            VERBATIM)
+        target_compile_definitions(RxProbe PRIVATE RXPROBE_PLAYER_UPDATE=1)
         target_sources(RxProbe PRIVATE "${RX_LLVM_IOS_PREFIX}/LLVM-LICENSE.txt")
         set_source_files_properties("${RX_LLVM_IOS_PREFIX}/LLVM-LICENSE.txt" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     endif()

@@ -1,9 +1,13 @@
 #import <UIKit/UIKit.h>
+#import <objc/runtime.h>
 
 #include <crt_externs.h>
 #include <dlfcn.h>
+#include <mach/mach.h>
+#include <os/proc.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -15,19 +19,45 @@ namespace {
 using GuestEntry = void (*)(void*);
 using StartGuest = void (*)(void (*)(void*, void*), void*);
 using EnterGuestMainStack = void (*)(void*, GuestEntry);
+using SyncWrittenPaths = void (*)();
 
 int processArgumentCount = 0;
 char** processArguments = nullptr;
 std::vector<std::uint64_t> guestArguments;
 GuestEntry guestEntry = nullptr;
 EnterGuestMainStack enterGuestMainStack = nullptr;
+std::atomic<std::uint64_t> presentedFrames{0};
+
+NSString* const DiagnosticsKey = @"RXShowDiagnostics";
+
+UIColor* AccentColor() {
+    return [UIColor colorWithRed:0.89 green:0.23 blue:0.26 alpha:1.0];
+}
+
+UIColor* SilverColor() {
+    return [UIColor colorWithRed:0.78 green:0.80 blue:0.84 alpha:1.0];
+}
+
+UIColor* PanelColor() {
+    return [UIColor colorWithRed:0.06 green:0.07 blue:0.08 alpha:1.0];
+}
 
 bool IsDirectory(NSString* path) {
     BOOL directory = NO;
     return [[NSFileManager defaultManager] fileExistsAtPath:path isDirectory:&directory] && directory;
 }
 
+NSString* DocumentsPath() {
+    return NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+}
+
 void RedirectOutput(NSString* path) {
+    NSFileManager* files = [NSFileManager defaultManager];
+    NSString* previous = [[path stringByDeletingPathExtension] stringByAppendingString:@"-previous.log"];
+    if ([files fileExistsAtPath:path]) {
+        [files removeItemAtPath:previous error:nil];
+        [files moveItemAtPath:path toPath:previous error:nil];
+    }
     if (std::freopen(path.fileSystemRepresentation, "w", stderr) == nullptr) return;
     std::setvbuf(stderr, nullptr, _IONBF, 0);
     if (dup2(fileno(stderr), fileno(stdout)) >= 0) std::setvbuf(stdout, nullptr, _IOLBF, 0);
@@ -50,58 +80,633 @@ void RunGuest(void* block, void*) {
     std::abort();
 }
 
+void CountPresentedFrames() {
+    Class layer = NSClassFromString(@"CAMetalLayer");
+    SEL selector = NSSelectorFromString(@"nextDrawable");
+    Method method = layer ? class_getInstanceMethod(layer, selector) : nullptr;
+    if (method == nullptr) return;
+    IMP original = method_getImplementation(method);
+    method_setImplementation(method, imp_implementationWithBlock(^id(id target) {
+        presentedFrames.fetch_add(1, std::memory_order_relaxed);
+        return reinterpret_cast<id (*)(id, SEL)>(original)(target, selector);
+    }));
 }
 
-@interface RxPlayerDelegate : UIResponder <UIApplicationDelegate>
+bool ValidTitleId(NSString* value) {
+    if (value.length == 0 || value.length > 16) return false;
+    NSCharacterSet* allowed = [NSCharacterSet characterSetWithCharactersInString:@"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"];
+    return [value rangeOfCharacterFromSet:allowed.invertedSet].location == NSNotFound;
+}
+
+NSDictionary* ReadJson(NSString* path) {
+    NSData* data = [NSData dataWithContentsOfFile:path];
+    if (data == nil) return nil;
+    id object = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+    return [object isKindOfClass:[NSDictionary class]] ? object : nil;
+}
+
+NSString* StringValue(id value) {
+    return [value isKindOfClass:[NSString class]] && [value length] > 0 ? value : nil;
+}
+
+NSDictionary* GameParameters(NSString* folder) {
+    return ReadJson([folder stringByAppendingPathComponent:@"sce_sys/param.json"]);
+}
+
+NSString* ParameterTitleId(NSDictionary* parameters) {
+    NSString* titleId = StringValue(parameters[@"titleId"]);
+    return ValidTitleId(titleId) ? titleId : nil;
+}
+
+NSString* ParameterTitle(NSDictionary* parameters) {
+    NSDictionary* localized = [parameters[@"localizedParameters"] isKindOfClass:[NSDictionary class]] ? parameters[@"localizedParameters"] : nil;
+    NSString* language = StringValue(localized[@"defaultLanguage"]);
+    NSDictionary* entry = language && [localized[language] isKindOfClass:[NSDictionary class]] ? localized[language] : nil;
+    return StringValue(entry[@"titleName"]);
+}
+
+void Report(NSString* message) {
+    std::fprintf(stderr, "player: %s\n", message.UTF8String);
+}
+
+}
+
+@interface RxGame : NSObject
+@property(nonatomic, copy) NSString* titleId;
+@property(nonatomic, copy) NSString* title;
+@property(nonatomic, copy) NSString* library;
+@property(nonatomic, copy) NSString* data;
+@property(nonatomic, assign) BOOL legacy;
+- (NSString*)displayTitle;
+- (UIImage*)icon;
+@end
+
+@implementation RxGame
+
+- (NSString*)displayTitle {
+    if (self.title.length) return self.title;
+    if (self.titleId.length) return self.titleId;
+    return @"Game";
+}
+
+- (UIImage*)icon {
+    if (self.data == nil) return nil;
+    return [UIImage imageWithContentsOfFile:[self.data stringByAppendingPathComponent:@"sce_sys/icon0.png"]];
+}
+
+@end
+
+@interface RxLibrary : NSObject
++ (NSArray<RxGame*>*)scan;
++ (NSString*)prepareRootForGame:(RxGame*)game error:(NSString**)error;
+@end
+
+@implementation RxLibrary
+
++ (NSMutableDictionary<NSString*, NSString*>*)dataFolders {
+    NSString* documents = DocumentsPath();
+    NSFileManager* files = [NSFileManager defaultManager];
+    NSMutableDictionary<NSString*, NSString*>* found = [NSMutableDictionary dictionary];
+    void (^consider)(NSString*) = ^(NSString* folder) {
+        NSString* titleId = ParameterTitleId(GameParameters(folder));
+        if (titleId == nil) return;
+        BOOL legacy = [folder isEqualToString:[documents stringByAppendingPathComponent:@"app0"]];
+        if (found[titleId] == nil || legacy) found[titleId] = folder;
+    };
+    NSString* roots = [documents stringByAppendingPathComponent:@"RecompileX"];
+    for (NSString* titleId in [files contentsOfDirectoryAtPath:roots error:nil] ?: @[]) {
+        NSString* app0 = [[roots stringByAppendingPathComponent:titleId] stringByAppendingPathComponent:@"app0"];
+        NSDictionary* attributes = [files attributesOfItemAtPath:app0 error:nil];
+        if ([attributes.fileType isEqualToString:NSFileTypeDirectory]) consider(app0);
+    }
+    for (NSString* name in [files contentsOfDirectoryAtPath:documents error:nil] ?: @[]) {
+        if ([name hasPrefix:@"."] || [name isEqualToString:@"RecompileX"]) continue;
+        NSString* folder = [documents stringByAppendingPathComponent:name];
+        if (!IsDirectory(folder)) continue;
+        consider(folder);
+        if ([name isEqualToString:@"app0"]) continue;
+        for (NSString* inner in [files contentsOfDirectoryAtPath:folder error:nil] ?: @[]) {
+            NSString* nested = [folder stringByAppendingPathComponent:inner];
+            if (![inner hasPrefix:@"."] && IsDirectory(nested)) consider(nested);
+        }
+    }
+    return found;
+}
+
++ (NSArray<RxGame*>*)scan {
+    NSString* documents = DocumentsPath();
+    NSString* frameworks = NSBundle.mainBundle.privateFrameworksPath;
+    NSString* bundle = NSBundle.mainBundle.bundlePath;
+    NSFileManager* files = [NSFileManager defaultManager];
+    NSMutableDictionary<NSString*, NSString*>* data = [self dataFolders];
+    NSMutableArray<RxGame*>* games = [NSMutableArray array];
+    NSMutableSet<NSString*>* titled = [NSMutableSet set];
+    for (NSString* name in [files contentsOfDirectoryAtPath:frameworks error:nil] ?: @[]) {
+        if (![name hasPrefix:@"Game-"] || ![name hasSuffix:@".dylib"]) continue;
+        NSString* titleId = [name substringWithRange:NSMakeRange(5, name.length - 11)];
+        if (!ValidTitleId(titleId)) continue;
+        RxGame* game = [[RxGame alloc] init];
+        game.titleId = titleId;
+        game.library = [frameworks stringByAppendingPathComponent:name];
+        game.data = data[titleId];
+        NSDictionary* metadata = ReadJson([bundle stringByAppendingPathComponent:[NSString stringWithFormat:@"RxGame-%@.json", titleId]]);
+        game.title = (game.data ? ParameterTitle(GameParameters(game.data)) : nil) ?: StringValue(metadata[@"title"]);
+        [games addObject:game];
+        [titled addObject:titleId];
+    }
+    NSString* legacyLibrary = [frameworks stringByAppendingPathComponent:@"Game.dylib"];
+    if ([files fileExistsAtPath:legacyLibrary]) {
+        NSString* app0 = [documents stringByAppendingPathComponent:@"app0"];
+        NSDictionary* parameters = IsDirectory(app0) ? GameParameters(app0) : nil;
+        NSString* titleId = ParameterTitleId(parameters);
+        if (titleId == nil || ![titled containsObject:titleId]) {
+            RxGame* game = [[RxGame alloc] init];
+            game.titleId = titleId;
+            game.title = ParameterTitle(parameters);
+            game.library = legacyLibrary;
+            game.data = IsDirectory(app0) ? app0 : nil;
+            game.legacy = YES;
+            [games addObject:game];
+        }
+    }
+    [games sortUsingComparator:^NSComparisonResult(RxGame* left, RxGame* right) {
+        return [[left displayTitle] localizedCaseInsensitiveCompare:[right displayTitle]];
+    }];
+    return games;
+}
+
++ (NSString*)prepareRootForGame:(RxGame*)game error:(NSString**)error {
+    NSString* documents = DocumentsPath();
+    NSString* legacyData = [documents stringByAppendingPathComponent:@"app0"];
+    if (game.legacy || [game.data isEqualToString:legacyData]) return documents;
+    NSFileManager* files = [NSFileManager defaultManager];
+    NSString* root = [[documents stringByAppendingPathComponent:@"RecompileX"] stringByAppendingPathComponent:game.titleId];
+    NSString* app0 = [root stringByAppendingPathComponent:@"app0"];
+    if ([game.data isEqualToString:app0]) return root;
+    NSError* failure = nil;
+    if (![files createDirectoryAtPath:root withIntermediateDirectories:YES attributes:nil error:&failure]) {
+        *error = [NSString stringWithFormat:@"Cannot create the game folder: %@", failure.localizedDescription];
+        return nil;
+    }
+    if (![game.data hasPrefix:[documents stringByAppendingString:@"/"]]) {
+        *error = @"The game data must be inside this app's Documents folder.";
+        return nil;
+    }
+    NSString* relative = [@"../.." stringByAppendingPathComponent:[game.data substringFromIndex:documents.length + 1]];
+    NSDictionary* attributes = [files attributesOfItemAtPath:app0 error:nil];
+    if (attributes != nil) {
+        if ([attributes.fileType isEqualToString:NSFileTypeSymbolicLink] &&
+            [[files destinationOfSymbolicLinkAtPath:app0 error:nil] isEqualToString:relative]) return root;
+        if (![files removeItemAtPath:app0 error:&failure]) {
+            *error = [NSString stringWithFormat:@"Cannot update the game folder link: %@", failure.localizedDescription];
+            return nil;
+        }
+    }
+    if (![files createSymbolicLinkAtPath:app0 withDestinationPath:relative error:&failure]) {
+        *error = [NSString stringWithFormat:@"Cannot link the game data: %@", failure.localizedDescription];
+        return nil;
+    }
+    return root;
+}
+
+@end
+
+@interface RxPassthroughWindow : UIWindow
+@end
+
+@implementation RxPassthroughWindow
+
+- (UIView*)hitTest:(CGPoint)point withEvent:(UIEvent*)event {
+    return nil;
+}
+
+@end
+
+@interface RxDiagnostics : NSObject
+@property(nonatomic, strong) UIWindow* window;
+@property(nonatomic, strong) UILabel* label;
+@property(nonatomic, strong) NSTimer* timer;
+@property(nonatomic, assign) std::uint64_t lastFrames;
+@property(nonatomic, assign) CFTimeInterval lastTime;
+@end
+
+@implementation RxDiagnostics
+
++ (BOOL)enabled {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:DiagnosticsKey];
+}
+
++ (void)setEnabled:(BOOL)enabled {
+    [[NSUserDefaults standardUserDefaults] setBool:enabled forKey:DiagnosticsKey];
+}
+
+- (void)showInScene:(UIWindowScene*)scene {
+    if (self.window == nil) {
+        self.window = scene ? [[RxPassthroughWindow alloc] initWithWindowScene:scene] : [[RxPassthroughWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+        self.window.windowLevel = UIWindowLevelNormal + 50;
+        self.window.backgroundColor = UIColor.clearColor;
+        self.window.userInteractionEnabled = NO;
+        UIViewController* controller = [[UIViewController alloc] init];
+        controller.view.backgroundColor = UIColor.clearColor;
+        controller.view.userInteractionEnabled = NO;
+        self.window.rootViewController = controller;
+        self.label = [[UILabel alloc] init];
+        self.label.translatesAutoresizingMaskIntoConstraints = NO;
+        self.label.numberOfLines = 0;
+        self.label.font = [UIFont monospacedDigitSystemFontOfSize:11 weight:UIFontWeightSemibold];
+        self.label.textColor = UIColor.whiteColor;
+        self.label.backgroundColor = [UIColor colorWithWhite:0 alpha:0.6];
+        self.label.layer.cornerRadius = 6;
+        self.label.layer.masksToBounds = YES;
+        [controller.view addSubview:self.label];
+        UILayoutGuide* safe = controller.view.safeAreaLayoutGuide;
+        [NSLayoutConstraint activateConstraints:@[
+            [self.label.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:8],
+            [self.label.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8],
+        ]];
+    }
+    self.window.hidden = NO;
+    self.lastFrames = presentedFrames.load(std::memory_order_relaxed);
+    self.lastTime = CACurrentMediaTime();
+    [self update];
+    if (self.timer == nil) {
+        self.timer = [NSTimer timerWithTimeInterval:0.5 target:self selector:@selector(update) userInfo:nil repeats:YES];
+        [[NSRunLoop mainRunLoop] addTimer:self.timer forMode:NSRunLoopCommonModes];
+    }
+    UIDevice.currentDevice.batteryMonitoringEnabled = YES;
+}
+
+- (void)hide {
+    [self.timer invalidate];
+    self.timer = nil;
+    self.window.hidden = YES;
+}
+
+- (double)cpuPercent {
+    thread_act_array_t threads = nullptr;
+    mach_msg_type_number_t count = 0;
+    if (task_threads(mach_task_self(), &threads, &count) != KERN_SUCCESS) return -1;
+    double total = 0;
+    for (mach_msg_type_number_t index = 0; index < count; ++index) {
+        thread_basic_info_data_t info{};
+        mach_msg_type_number_t size = THREAD_BASIC_INFO_COUNT;
+        if (thread_info(threads[index], THREAD_BASIC_INFO, reinterpret_cast<thread_info_t>(&info), &size) == KERN_SUCCESS &&
+            (info.flags & TH_FLAGS_IDLE) == 0)
+            total += static_cast<double>(info.cpu_usage) / TH_USAGE_SCALE * 100.0;
+        mach_port_deallocate(mach_task_self(), threads[index]);
+    }
+    vm_deallocate(mach_task_self(), reinterpret_cast<vm_address_t>(threads), count * sizeof(thread_t));
+    return total;
+}
+
+- (double)footprintMB {
+    task_vm_info_data_t info{};
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS) return -1;
+    return static_cast<double>(info.phys_footprint) / (1024.0 * 1024.0);
+}
+
+- (NSString*)heat {
+    switch (NSProcessInfo.processInfo.thermalState) {
+    case NSProcessInfoThermalStateNominal: return @"Normal";
+    case NSProcessInfoThermalStateFair: return @"Warm";
+    case NSProcessInfoThermalStateSerious: return @"Hot";
+    case NSProcessInfoThermalStateCritical: return @"Critical";
+    }
+    return @"Unknown";
+}
+
+- (NSString*)battery {
+    UIDevice* device = UIDevice.currentDevice;
+    if (device.batteryLevel < 0) return @"n/a";
+    NSString* state = device.batteryState == UIDeviceBatteryStateCharging ? @" charging" : device.batteryState == UIDeviceBatteryStateFull ? @" full" : @"";
+    return [NSString stringWithFormat:@"%.0f%%%@", device.batteryLevel * 100.0, state];
+}
+
+- (void)update {
+    const CFTimeInterval now = CACurrentMediaTime();
+    const std::uint64_t frames = presentedFrames.load(std::memory_order_relaxed);
+    const double elapsed = now - self.lastTime;
+    const double fps = elapsed > 0 ? static_cast<double>(frames - self.lastFrames) / elapsed : 0;
+    self.lastFrames = frames;
+    self.lastTime = now;
+    const double available = static_cast<double>(os_proc_available_memory()) / (1024.0 * 1024.0);
+    self.label.text = [NSString stringWithFormat:@"  FPS %.0f   CPU %.0f%%  \n  Memory %.0f MB, %.0f MB free  \n  Heat %@   Battery %@  ",
+                       fps, [self cpuPercent], [self footprintMB], available, [self heat], [self battery]];
+}
+
+@end
+
+@interface RxLibraryController : UITableViewController
+@property(nonatomic, copy) NSArray<RxGame*>* games;
+@property(nonatomic, copy) void (^launch)(RxGame* game);
+@end
+
+@implementation RxLibraryController
+
+- (instancetype)init {
+    return [super initWithStyle:UITableViewStyleInsetGrouped];
+}
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = UIColor.blackColor;
+    self.tableView.backgroundColor = UIColor.blackColor;
+    self.tableView.rowHeight = 76;
+    self.tableView.cellLayoutMarginsFollowReadableWidth = YES;
+    [self.tableView registerClass:[UITableViewCell class] forCellReuseIdentifier:@"game"];
+    [self.tableView registerClass:[UITableViewCell class] forCellReuseIdentifier:@"setting"];
+    self.tableView.tableHeaderView = [self header];
+    UIRefreshControl* refresh = [[UIRefreshControl alloc] init];
+    [refresh addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
+    self.refreshControl = refresh;
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(reload) name:UIApplicationWillEnterForegroundNotification object:nil];
+    [self reload];
+}
+
+- (UIView*)header {
+    UIView* header = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 104)];
+    UIImageView* logo = [[UIImageView alloc] initWithImage:[UIImage imageWithContentsOfFile:[NSBundle.mainBundle pathForResource:@"RecompileXIcon-1024" ofType:@"png"]]];
+    logo.translatesAutoresizingMaskIntoConstraints = NO;
+    logo.layer.cornerRadius = 12;
+    logo.layer.masksToBounds = YES;
+    UILabel* eyebrow = [[UILabel alloc] init];
+    eyebrow.text = @"GAME LIBRARY";
+    eyebrow.font = [UIFont systemFontOfSize:11 weight:UIFontWeightHeavy];
+    eyebrow.textColor = AccentColor();
+    UILabel* title = [[UILabel alloc] init];
+    title.text = @"RecompileX";
+    title.font = [UIFont systemFontOfSize:30 weight:UIFontWeightBold];
+    title.textColor = UIColor.whiteColor;
+    UIStackView* words = [[UIStackView alloc] initWithArrangedSubviews:@[eyebrow, title]];
+    words.axis = UILayoutConstraintAxisVertical;
+    words.spacing = 2;
+    UIStackView* row = [[UIStackView alloc] initWithArrangedSubviews:@[logo, words]];
+    row.axis = UILayoutConstraintAxisHorizontal;
+    row.alignment = UIStackViewAlignmentCenter;
+    row.spacing = 14;
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    [header addSubview:row];
+    [NSLayoutConstraint activateConstraints:@[
+        [logo.widthAnchor constraintEqualToConstant:56],
+        [logo.heightAnchor constraintEqualToConstant:56],
+        [row.leadingAnchor constraintEqualToAnchor:header.readableContentGuide.leadingAnchor constant:4],
+        [row.centerYAnchor constraintEqualToAnchor:header.centerYAnchor],
+    ]];
+    return header;
+}
+
+- (void)reload {
+    self.games = [RxLibrary scan];
+    Report([NSString stringWithFormat:@"library has %lu game(s)", static_cast<unsigned long>(self.games.count)]);
+    [self.tableView reloadData];
+    [self.refreshControl endRefreshing];
+}
+
+- (NSInteger)numberOfSectionsInTableView:(UITableView*)tableView {
+    return 2;
+}
+
+- (NSInteger)tableView:(UITableView*)tableView numberOfRowsInSection:(NSInteger)section {
+    if (section != 0) return 1;
+    return self.games.count > 0 ? static_cast<NSInteger>(self.games.count) : 1;
+}
+
+- (NSString*)tableView:(UITableView*)tableView titleForHeaderInSection:(NSInteger)section {
+    return section == 0 ? @"Games" : @"Settings";
+}
+
+- (NSString*)tableView:(UITableView*)tableView titleForFooterInSection:(NSInteger)section {
+    if (section == 0) return @"Copy each game's folder, the one with eboot.bin and sce_sys, into this app's Documents folder. Pull down to refresh.";
+    return @"In a game, tap the screen with three fingers for the RecompileX menu: diagnostics and quitting to this library.";
+}
+
+- (UITableViewCell*)tableView:(UITableView*)tableView cellForRowAtIndexPath:(NSIndexPath*)indexPath {
+    if (indexPath.section == 1) {
+        UITableViewCell* cell = [tableView dequeueReusableCellWithIdentifier:@"setting" forIndexPath:indexPath];
+        UIListContentConfiguration* content = [UIListContentConfiguration valueCellConfiguration];
+        content.text = @"Show diagnostics in games";
+        cell.contentConfiguration = content;
+        UISwitch* toggle = [[UISwitch alloc] init];
+        toggle.on = [RxDiagnostics enabled];
+        toggle.onTintColor = AccentColor();
+        [toggle addTarget:self action:@selector(toggleDiagnostics:) forControlEvents:UIControlEventValueChanged];
+        cell.accessoryView = toggle;
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        cell.backgroundColor = PanelColor();
+        return cell;
+    }
+    UITableViewCell* cell = [tableView dequeueReusableCellWithIdentifier:@"game" forIndexPath:indexPath];
+    UIListContentConfiguration* content = [UIListContentConfiguration subtitleCellConfiguration];
+    content.textProperties.color = UIColor.whiteColor;
+    content.textProperties.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+    content.secondaryTextProperties.color = SilverColor();
+    content.imageProperties.maximumSize = CGSizeMake(52, 52);
+    content.imageProperties.reservedLayoutSize = CGSizeMake(52, 52);
+    content.imageProperties.cornerRadius = 10;
+    cell.backgroundColor = PanelColor();
+    if (self.games.count == 0) {
+        content.text = @"No games yet";
+        content.secondaryText = @"Convert a game with RxProbe, then import the new RecompileX player into LiveContainer.";
+        content.image = [UIImage systemImageNamed:@"square.stack.3d.up"];
+        content.imageProperties.tintColor = SilverColor();
+        cell.contentConfiguration = content;
+        cell.accessoryType = UITableViewCellAccessoryNone;
+        cell.selectionStyle = UITableViewCellSelectionStyleNone;
+        return cell;
+    }
+    RxGame* game = self.games[static_cast<NSUInteger>(indexPath.row)];
+    content.text = [game displayTitle];
+    NSString* titleId = game.titleId ?: @"Game.dylib";
+    content.secondaryText = game.data ? [NSString stringWithFormat:@"%@  ·  Ready", titleId]
+                                      : [NSString stringWithFormat:@"%@  ·  Add the game's folder to Documents", titleId];
+    content.image = [game icon] ?: [UIImage systemImageNamed:@"gamecontroller.fill"];
+    content.imageProperties.tintColor = AccentColor();
+    cell.contentConfiguration = content;
+    cell.accessoryType = game.data ? UITableViewCellAccessoryDisclosureIndicator : UITableViewCellAccessoryNone;
+    cell.selectionStyle = game.data ? UITableViewCellSelectionStyleDefault : UITableViewCellSelectionStyleNone;
+    return cell;
+}
+
+- (void)tableView:(UITableView*)tableView didSelectRowAtIndexPath:(NSIndexPath*)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.section != 0 || self.games.count == 0) return;
+    RxGame* game = self.games[static_cast<NSUInteger>(indexPath.row)];
+    if (game.data == nil) {
+        UIAlertController* alert = [UIAlertController alertControllerWithTitle:[game displayTitle]
+            message:@"Copy this game's folder, the one with eboot.bin and sce_sys, into the RecompileX Documents folder in the Files app, then pull down to refresh."
+            preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+    if (self.launch) self.launch(game);
+}
+
+- (void)toggleDiagnostics:(UISwitch*)toggle {
+    [RxDiagnostics setEnabled:toggle.on];
+}
+
+@end
+
+@interface RxPlayerDelegate : UIResponder <UIApplicationDelegate, UIGestureRecognizerDelegate>
 @property(nonatomic, strong) UIWindow* window;
 @property(nonatomic, strong) UILabel* status;
+@property(nonatomic, strong) RxGame* game;
+@property(nonatomic, strong) RxDiagnostics* diagnostics;
+@property(nonatomic, strong) UIWindow* menuWindow;
+@property(nonatomic, strong) NSHashTable<UIWindow*>* watchedWindows;
 @end
 
 @implementation RxPlayerDelegate
 
 - (BOOL)application:(UIApplication*)application didFinishLaunchingWithOptions:(NSDictionary*)options {
+    CountPresentedFrames();
+    self.watchedWindows = [NSHashTable weakObjectsHashTable];
+    self.diagnostics = [[RxDiagnostics alloc] init];
     self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    self.window.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    self.window.tintColor = AccentColor();
+    RxLibraryController* library = [[RxLibraryController alloc] init];
+    __weak RxPlayerDelegate* weakSelf = self;
+    library.launch = ^(RxGame* game) {
+        [weakSelf showStarting:game];
+    };
+    self.window.rootViewController = library;
+    [self.window makeKeyAndVisible];
+    return YES;
+}
+
+- (void)showStarting:(RxGame*)game {
+    self.game = game;
     UIViewController* controller = [[UIViewController alloc] init];
     controller.view.backgroundColor = UIColor.blackColor;
     self.status = [[UILabel alloc] initWithFrame:CGRectInset(controller.view.bounds, 24, 24)];
     self.status.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.status.numberOfLines = 0;
     self.status.textAlignment = NSTextAlignmentCenter;
-    self.status.textColor = UIColor.whiteColor;
-    self.status.text = @"Starting the game";
+    self.status.textColor = SilverColor();
+    self.status.font = [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold];
+    self.status.text = [NSString stringWithFormat:@"Starting %@", [game displayTitle]];
     [controller.view addSubview:self.status];
     self.window.rootViewController = controller;
-    [self.window makeKeyAndVisible];
-    [self performSelector:@selector(startGame) withObject:nil afterDelay:0.0];
-    return YES;
+    [self performSelector:@selector(startGame) withObject:nil afterDelay:0.1];
 }
 
 - (void)report:(NSString*)message {
-    std::fprintf(stderr, "player: %s\n", message.UTF8String);
+    Report(message);
     self.status.text = message;
 }
 
+- (void)watchWindows {
+    for (UIScene* scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+        for (UIWindow* window in ((UIWindowScene*)scene).windows) [self watchWindow:window];
+    }
+}
+
+- (void)windowBecameVisible:(NSNotification*)notification {
+    if ([notification.object isKindOfClass:[UIWindow class]]) [self watchWindow:notification.object];
+}
+
+- (void)watchWindow:(UIWindow*)window {
+    if (window == self.menuWindow || window == self.diagnostics.window || [self.watchedWindows containsObject:window]) return;
+    [self.watchedWindows addObject:window];
+    UITapGestureRecognizer* tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(showMenu:)];
+    tap.numberOfTouchesRequired = 3;
+    tap.cancelsTouchesInView = NO;
+    tap.delaysTouchesBegan = NO;
+    tap.delaysTouchesEnded = NO;
+    tap.delegate = self;
+    [window addGestureRecognizer:tap];
+}
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer*)gestureRecognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer*)other {
+    return YES;
+}
+
+- (void)showMenu:(UITapGestureRecognizer*)tap {
+    if (tap.state != UIGestureRecognizerStateEnded || (self.menuWindow != nil && !self.menuWindow.hidden)) return;
+    UIWindowScene* scene = tap.view.window.windowScene ?: self.window.windowScene;
+    if (self.menuWindow == nil) {
+        self.menuWindow = scene ? [[UIWindow alloc] initWithWindowScene:scene] : [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+        self.menuWindow.windowLevel = UIWindowLevelAlert;
+        self.menuWindow.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+        self.menuWindow.tintColor = AccentColor();
+        UIViewController* controller = [[UIViewController alloc] init];
+        controller.view.backgroundColor = UIColor.clearColor;
+        self.menuWindow.rootViewController = controller;
+    }
+    self.menuWindow.hidden = NO;
+    BOOL showing = self.diagnostics.window != nil && !self.diagnostics.window.hidden;
+    UIAlertController* menu = [UIAlertController alertControllerWithTitle:[self.game displayTitle] message:@"RecompileX" preferredStyle:UIAlertControllerStyleAlert];
+    __weak RxPlayerDelegate* weakSelf = self;
+    [menu addAction:[UIAlertAction actionWithTitle:showing ? @"Hide diagnostics" : @"Show diagnostics" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+        [weakSelf setDiagnosticsVisible:!showing];
+        [weakSelf closeMenu];
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"Quit to library" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*) {
+        [weakSelf confirmQuit];
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:@"Resume" style:UIAlertActionStyleCancel handler:^(UIAlertAction*) {
+        [weakSelf closeMenu];
+    }]];
+    [self.menuWindow.rootViewController presentViewController:menu animated:YES completion:nil];
+}
+
+- (void)closeMenu {
+    self.menuWindow.hidden = YES;
+}
+
+- (void)confirmQuit {
+    UIAlertController* confirm = [UIAlertController alertControllerWithTitle:@"Quit to library?"
+        message:@"Progress since your last save is lost. RecompileX closes; open it again to choose a game."
+        preferredStyle:UIAlertControllerStyleAlert];
+    __weak RxPlayerDelegate* weakSelf = self;
+    [confirm addAction:[UIAlertAction actionWithTitle:@"Quit" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*) {
+        [weakSelf quitToLibrary];
+    }]];
+    [confirm addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction*) {
+        [weakSelf closeMenu];
+    }]];
+    [self.menuWindow.rootViewController presentViewController:confirm animated:YES completion:nil];
+}
+
+- (void)quitToLibrary {
+    Report(@"quitting to the library");
+    const auto sync = reinterpret_cast<SyncWrittenPaths>(dlsym(RTLD_DEFAULT, "SyncWrittenPaths_nid_no_patch"));
+    if (sync != nullptr) sync();
+    std::fflush(stdout);
+    std::fflush(stderr);
+    _exit(0);
+}
+
+- (void)setDiagnosticsVisible:(BOOL)visible {
+    [RxDiagnostics setEnabled:visible];
+    if (visible) [self.diagnostics showInScene:self.window.windowScene];
+    else [self.diagnostics hide];
+}
+
 - (void)startGame {
-    NSString* documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    RxGame* game = self.game;
+    NSString* documents = DocumentsPath();
     RedirectOutput([documents stringByAppendingPathComponent:@"player.log"]);
-    NSString* frameworks = NSBundle.mainBundle.privateFrameworksPath;
-    NSString* game = [frameworks stringByAppendingPathComponent:@"Game.dylib"];
-    NSString* vulkan = [frameworks stringByAppendingPathComponent:@"libMoltenVK.dylib"];
-    if (!IsDirectory([documents stringByAppendingPathComponent:@"app0"])) {
-        [self report:@"Copy the game's data folder into this app's Documents folder, name it app0, and open the app again."];
+    Report([NSString stringWithFormat:@"starting %@ (%@) from %@", [game displayTitle], game.titleId ?: @"Game.dylib", game.library.lastPathComponent]);
+    NSString* failure = nil;
+    NSString* root = [RxLibrary prepareRootForGame:game error:&failure];
+    if (root == nil) {
+        [self report:failure];
         return;
     }
-    if (![[NSFileManager defaultManager] fileExistsAtPath:game]) {
-        [self report:@"This player has no game library. Add Game.dylib to its Frameworks folder."];
-        return;
-    }
+    NSString* vulkan = [NSBundle.mainBundle.privateFrameworksPath stringByAppendingPathComponent:@"libMoltenVK.dylib"];
     setenv("ANYPS5_VULKAN_LIBRARY", vulkan.fileSystemRepresentation, 1);
     setenv("SDL_VULKAN_LIBRARY", vulkan.fileSystemRepresentation, 1);
-    if (chdir(documents.fileSystemRepresentation) != 0) {
-        [self report:@"Cannot open the Documents folder."];
+    if (chdir(root.fileSystemRepresentation) != 0) {
+        [self report:@"Cannot open the game's folder."];
         return;
     }
-    void* handle = dlopen(game.fileSystemRepresentation, RTLD_NOW | RTLD_GLOBAL);
+    Report([NSString stringWithFormat:@"game root %@", root]);
+    void* handle = dlopen(game.library.fileSystemRepresentation, RTLD_NOW | RTLD_GLOBAL);
     if (handle == nullptr) {
         [self report:[NSString stringWithFormat:@"Cannot load the game library: %s", dlerror()]];
         return;
@@ -116,6 +721,10 @@ void RunGuest(void* block, void*) {
     }
     guestEntry = reinterpret_cast<GuestEntry>(*base + *entry);
     BuildGuestArguments();
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(windowBecameVisible:) name:UIWindowDidBecomeVisibleNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(windowBecameVisible:) name:UIWindowDidBecomeKeyNotification object:nil];
+    [self watchWindows];
+    if ([RxDiagnostics enabled]) [self.diagnostics showInScene:self.window.windowScene];
     std::fprintf(stderr, "player: starting the game at %#llx\n", static_cast<unsigned long long>(*base + *entry));
     start(RunGuest, guestArguments.data());
 }

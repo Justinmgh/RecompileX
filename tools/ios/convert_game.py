@@ -168,17 +168,55 @@ def title_id(game):
     return game.name
 
 
-def package(player, library, out, name):
+def title_name(game, fallback):
+    try:
+        data = json.loads((game / "sce_sys" / "param.json").read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        return fallback
+    localized = data.get("localizedParameters") if isinstance(data, dict) else None
+    if isinstance(localized, dict):
+        default = localized.get(localized.get("defaultLanguage", ""))
+        if isinstance(default, dict) and isinstance(default.get("titleName"), str) and default["titleName"]:
+            return default["titleName"]
+        for value in localized.values():
+            if isinstance(value, dict) and isinstance(value.get("titleName"), str) and value["titleName"]:
+                return value["titleName"]
+    return fallback
+
+
+def library_title_id(value):
+    return re.fullmatch(r"[A-Z0-9]{1,16}", value) is not None
+
+
+def package(player, library, out, name, title=None):
     staging = out / "ipa"
     shutil.rmtree(staging, ignore_errors=True)
     with zipfile.ZipFile(player) as archive:
+        for member in archive.namelist():
+            parts = pathlib.PurePosixPath(member).parts
+            if member.startswith("/") or ".." in parts or not parts or parts[0] != "Payload":
+                sys.exit(f"convert: {player} has an unsafe or unexpected member: {member}")
         archive.extractall(staging)
     apps = list((staging / "Payload").glob("*.app"))
     if len(apps) != 1:
         sys.exit(f"convert: {player} has no single app in Payload")
-    (apps[0] / "RxPlayer").chmod(0o755)
-    shutil.copy2(library, apps[0] / "Frameworks" / "Game.dylib")
-    target = out / f"{name}.ipa"
+    app = apps[0]
+    if not (app / "RxPlayer").is_file():
+        sys.exit(f"convert: {player} is not a RecompileX player")
+    (app / "RxPlayer").chmod(0o755)
+    frameworks = app / "Frameworks"
+    library_layout = (app / "RecompileXLibrary.json").is_file() and library_title_id(name)
+    if library_layout:
+        shutil.copy2(library, frameworks / f"Game-{name}.dylib")
+        (frameworks / f"Game-{name}.dylib").chmod(0o755)
+        metadata = {"titleId": name, "title": title or name, "library": f"Game-{name}.dylib"}
+        (app / f"RxGame-{name}.json").write_text(json.dumps(metadata, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+        games = sorted(path.name[len("Game-"):-len(".dylib")] for path in frameworks.glob("Game-*.dylib"))
+        log(f"player library: {', '.join(games)}")
+    else:
+        shutil.copy2(library, frameworks / "Game.dylib")
+        log("this player holds one game, in Game.dylib")
+    target = out / ("RecompileX-Player.ipa" if library_layout else f"{name}.ipa")
     target.unlink(missing_ok=True)
     run(["zip", "-qry", target, "Payload"], cwd=staging)
     shutil.rmtree(staging, ignore_errors=True)
@@ -192,6 +230,7 @@ def main():
     parser.add_argument("--out", required=True, type=pathlib.Path, help="where the work and the IPA go")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     parser.add_argument("--parts", type=int, default=0, help="translation parts (default: four per job, at least 32)")
+    parser.add_argument("--player", type=pathlib.Path, help="a RecompileX player IPA you made before, to add this game to its library (default: the artifact's RxPlayer-unsigned.ipa)")
     args = parser.parse_args()
     game, out = args.game.resolve(), args.out.resolve()
     work = out / "work"
@@ -199,6 +238,10 @@ def main():
     if not eboot.exists():
         sys.exit(f"convert: no eboot.bin in {game}")
     prx, runtime, player = find_artifact(args.libs.resolve())
+    if args.player is not None:
+        player = args.player.resolve()
+        if not player.is_file():
+            sys.exit(f"convert: no player IPA at {player}")
     relinker, rx, image_tool = build_tools(out / "tools", str(args.jobs))
     clang = tool("clang++-18", "clang++")
 
@@ -239,12 +282,14 @@ def main():
 
     library = link(work, prx, runtime, app)
     name = title_id(game)
+    title = title_name(game, game.name)
+    log(f"title {name} ({title})")
     shutil.copy2(library, out / f"{name}.dylib")
     log(f"game library: {out / (name + '.dylib')}")
     if player is None:
         log("the artifact has no RxPlayer-unsigned.ipa; add the library to the player's Frameworks folder as Game.dylib yourself")
         return
-    log(f"ready to install: {package(player, library, out, name)}")
+    log(f"ready to install: {package(player, library, out, name, title)}")
 
 
 if __name__ == "__main__":

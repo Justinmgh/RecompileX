@@ -46,9 +46,12 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             ${CMAKE_CURRENT_SOURCE_DIR}/player/AppIcons
             $<TARGET_BUNDLE_DIR:rx_player>
+        COMMAND ${CMAKE_COMMAND} -E copy
+            ${CMAKE_CURRENT_SOURCE_DIR}/player/RecompileXLibrary.json
+            $<TARGET_BUNDLE_DIR:rx_player>/RecompileXLibrary.json
         VERBATIM)
     target_compile_features(rx_player PRIVATE cxx_std_20)
-    target_link_libraries(rx_player PRIVATE "-framework UIKit" "-framework CoreGraphics" "-framework Foundation")
+    target_link_libraries(rx_player PRIVATE "-framework UIKit" "-framework CoreGraphics" "-framework Foundation" "-framework QuartzCore")
     target_link_options(rx_player PRIVATE "LINKER:-rpath,@loader_path/Frameworks")
 endif()
 

@@ -195,6 +195,48 @@ def macho_metadata(data, expected_file_type, label):
     }
 
 
+def verify_player_update(path, expected_sdk):
+    if not path.exists() and not path.is_symlink():
+        return None
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("RxProbe player update is not a regular file")
+    try:
+        with zipfile.ZipFile(path) as archive:
+            infos = archive.infolist()
+            names = sorted(info.filename for info in infos)
+            if names != ["RecompileXLibrary.json", "RxPlayer"]:
+                raise ValueError(f"RxProbe player update has unexpected entries: {names}")
+            for info in infos:
+                if info.flag_bits & 0x1 or not stat.S_ISREG(info.external_attr >> 16):
+                    raise ValueError(f"RxProbe player update entry is encrypted, a link or a special file: {info.filename}")
+            if stat.S_IMODE(archive.getinfo("RxPlayer").external_attr >> 16) & 0o111 != 0o111:
+                raise ValueError("RxProbe player update executable is not marked executable")
+            image = archive.read("RxPlayer")
+            marker_bytes = archive.read("RecompileXLibrary.json")
+    except zipfile.BadZipFile as error:
+        raise ValueError("RxProbe player update is not a valid ZIP archive") from error
+    metadata = macho_metadata(image, 2, "player update executable")
+    if metadata["codeSignatureState"] not in ("absent", "empty"):
+        raise ValueError(f"player update executable is signed ({metadata['codeSignatureState']})")
+    validate_system_dependencies(metadata["dependencies"], "player update executable")
+    for dependency in ("/System/Library/Frameworks/UIKit.framework/UIKit",
+                       "/System/Library/Frameworks/Foundation.framework/Foundation",
+                       "/System/Library/Frameworks/QuartzCore.framework/QuartzCore"):
+        if dependency not in metadata["dependencies"]:
+            raise ValueError(f"player update executable is missing the linked framework dependency {dependency}")
+    if normalize_version(metadata["sdk"]) != expected_sdk:
+        raise ValueError(f"player update executable was linked with SDK {metadata['sdk']}")
+    if normalize_version(metadata["minimumOS"]) != (18, 0):
+        raise ValueError(f"player update minimum iOS version is {metadata['minimumOS']}, expected 18.0")
+    try:
+        marker = json.loads(marker_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError("player update library marker is not JSON") from error
+    if not isinstance(marker, dict) or marker.get("format") != 1:
+        raise ValueError("player update library marker has an unsupported format")
+    return {**metadata, "bytes": len(image), "sha256": digest(image), "archiveSHA256": digest(path.read_bytes())}
+
+
 def verify_artifacts(app_path, ipa_path, zip_path, source_revision, xcode_version, xcode_build, sdk_version):
     app = Path(app_path)
     ipa = Path(ipa_path)
@@ -263,6 +305,7 @@ def verify_artifacts(app_path, ipa_path, zip_path, source_revision, xcode_versio
             framework_info.get("CFBundlePackageType") != "FMWK" or
             framework_info.get("CFBundleIdentifier") != "com.recompilex.RxProbe.RxReference"):
         raise ValueError("RxReference framework bundle metadata is incompatible")
+    player_update = verify_player_update(app / "PlayerUpdate.zip", expected_sdk)
     embedded_frameworks = set()
     for path in app.rglob("*.framework"):
         if path.is_symlink():
@@ -355,6 +398,7 @@ def verify_artifacts(app_path, ipa_path, zip_path, source_revision, xcode_versio
         "bundle": {"identifier": app_info["CFBundleIdentifier"], "executable": app_info["CFBundleExecutable"],
                    "main": {**main_metadata, "bytes": len(main_image), "sha256": digest(main_image)},
                    "reference": {**reference_metadata, "bytes": len(reference_image), "sha256": digest(reference_image)},
+                   "playerUpdate": player_update,
                    "files": app_manifest},
         "ipa": {"filename": ipa.name, "bytes": len(ipa_bytes), "sha256": digest(ipa_bytes), "members": len(ipa_infos)},
         "liveContainerZip": {"filename": wrapper.name, "bytes": wrapper.stat().st_size,

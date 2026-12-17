@@ -106,6 +106,28 @@ def refresh_archives(root, app, ipa, wrapper):
         archive.write(ipa, ipa.name)
 
 
+def add_player_update(root, app, ipa, wrapper, image=None, extra=None, mode=0o100755, marker=b'{"format":1}\n'):
+    commands = [build_version()]
+    commands.extend(dylib_command(0x0C, path) for path in (
+        "/System/Library/Frameworks/UIKit.framework/UIKit",
+        "/System/Library/Frameworks/Foundation.framework/Foundation",
+        "/System/Library/Frameworks/QuartzCore.framework/QuartzCore",
+        "/usr/lib/libobjc.A.dylib"))
+    entries = [("RxPlayer", image if image is not None else make_macho(2, commands), mode),
+               ("RecompileXLibrary.json", marker, 0o100644)]
+    if extra is not None:
+        entries.append((extra, b"extra", 0o100644))
+    update = app / "PlayerUpdate.zip"
+    with zipfile.ZipFile(update, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, data, entry_mode in entries:
+            info = zipfile.ZipInfo(name)
+            info.external_attr = entry_mode << 16
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, data)
+    update.chmod(0o644)
+    refresh_archives(root, app, ipa, wrapper)
+
+
 def signature_image(state, file_type=2):
     commands = [build_version(), rpath("@executable_path/Frameworks")]
     commands.extend(dylib_command(0x0C, path) for path in DEPENDENCIES)
@@ -153,6 +175,34 @@ class RxProbeArtifactVerificationTests(unittest.TestCase):
             written = json.loads(output.read_text())
             self.assertEqual(written["ipa"]["sha256"], manifest["ipa"]["sha256"])
             self.assertEqual(written["toolchain"]["xcodeBuild"], "17F113")
+
+    def test_validates_embedded_player_update(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            app, ipa, wrapper = make_fixture(root)
+            manifest = verify_artifacts.verify_artifacts(app, ipa, wrapper, SOURCE_REVISION, "26.6", "17F113", "26.5")
+            self.assertIsNone(manifest["bundle"]["playerUpdate"])
+            add_player_update(root, app, ipa, wrapper)
+            manifest = verify_artifacts.verify_artifacts(app, ipa, wrapper, SOURCE_REVISION, "26.6", "17F113", "26.5")
+            with zipfile.ZipFile(app / "PlayerUpdate.zip") as archive:
+                player = archive.read("RxPlayer")
+            self.assertEqual(manifest["bundle"]["playerUpdate"]["sha256"], verify_artifacts.digest(player))
+            self.assertEqual(manifest["bundle"]["playerUpdate"]["codeSignatureState"], "absent")
+            self.assertEqual(manifest["bundle"]["files"]["PlayerUpdate.zip"]["sha256"], manifest["bundle"]["playerUpdate"]["archiveSHA256"])
+
+    def test_rejects_signed_or_unexpected_player_update(self):
+        cases = (({"image": signature_image("ad-hoc-signed")}, "player update executable is signed"),
+                 ({"extra": "Info.plist"}, "unexpected entries"),
+                 ({"mode": 0o120777}, "a link or a special file"),
+                 ({"mode": 0o100644}, "not marked executable"),
+                 ({"marker": b'{"format":2}'}, "unsupported format"))
+        for options, pattern in cases:
+            with self.subTest(pattern=pattern), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                app, ipa, wrapper = make_fixture(root)
+                add_player_update(root, app, ipa, wrapper, **options)
+                with self.assertRaisesRegex(ValueError, pattern):
+                    verify_artifacts.verify_artifacts(app, ipa, wrapper, SOURCE_REVISION, "26.6", "17F113", "26.5")
 
     def test_normalizes_sdk_and_minimum_os_versions(self):
         with tempfile.TemporaryDirectory() as directory:

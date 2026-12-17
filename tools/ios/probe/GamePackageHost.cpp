@@ -26,6 +26,19 @@ int main(int argc, char** argv) {
             std::cout << "}\n";
             return 0;
         }
+        if (mode == "library" && (argc == 8 || argc == 9)) {
+            RxIpa::PackageOptions options;
+            options.game = {argv[6], argv[7]};
+            if (argc == 9) options.playerUpdate = argv[8];
+            const auto package = RxIpa::PackageGame(argv[2], argv[3], argv[4], argv[5], options);
+            std::cout << "{\"ipaSHA256\":\"" << package.ipaSHA256 << "\",\"libraryLayout\":" << (package.libraryLayout ? "true" : "false")
+                      << ",\"playerUpdated\":" << (package.playerUpdated ? "true" : "false") << ",\"gameMember\":\"" << package.gameMember
+                      << "\",\"games\":[";
+            for (std::size_t index = 0; index < package.games.size(); ++index)
+                std::cout << (index ? "," : "") << "\"" << package.games[index] << "\"";
+            std::cout << "]}\n";
+            return 0;
+        }
         if (mode == "wrap" && argc == 5) {
             const auto wrapped = RxIpa::WrapStored(argv[2], argv[3], argv[4]);
             std::cout << "{\"sha256\":\"" << wrapped.sha256 << "\",\"bytes\":" << wrapped.bytes

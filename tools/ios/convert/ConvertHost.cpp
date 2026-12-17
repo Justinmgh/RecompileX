@@ -4,19 +4,20 @@
 #include <string>
 
 int main(int argc, char** argv) {
-    if (argc < 8 || argc > 9) {
-        std::cerr << "usage: convert_host <game-directory> <base.ipa> <work-directory> <output.ipa> <output.zip> <rx-include> <jobs> [parts]\n";
+    if (argc < 8 || argc > 10) {
+        std::cerr << "usage: convert_host <game-directory> <base.ipa> <work-directory> <output.ipa> <output.zip> <rx-include> <jobs> [parts [PlayerUpdate.zip]]\n";
         return 2;
     }
     try {
         RxConvert::ConvertOptions options;
         options.jobs = static_cast<unsigned>(std::stoul(argv[7]));
-        if (argc == 9) options.parts = std::stoul(argv[8]);
+        if (argc >= 9) options.parts = std::stoul(argv[8]);
+        if (argc == 10) options.playerUpdate = argv[9];
         const auto headers = RxToolchain::LoadHeaders(std::filesystem::path(argv[6]) / "rx");
         const auto start = std::chrono::steady_clock::now();
         const auto report = RxConvert::ConvertGame(argv[1], argv[2], argv[3], argv[4], argv[5], headers, options,
             [](const std::string& message) { std::cerr << message << '\n'; });
-        std::cout << "{\"titleId\":\"" << report.titleId << "\",\"functions\":" << report.functions << ",\"instructions\":" << report.instructions
+        std::cout << "{\"titleId\":\"" << report.titleId << "\",\"libraryLayout\":" << (report.package.libraryLayout ? "true" : "false") << ",\"functions\":" << report.functions << ",\"instructions\":" << report.instructions
                   << ",\"untranslated\":" << report.untranslated << ",\"sources\":" << report.sources << ",\"libraries\":" << report.link.plan.libraries.size()
                   << ",\"ipaSHA256\":\"" << report.package.ipaSHA256 << "\",\"librarySHA256\":\"" << report.package.library.sha256
                   << "\",\"zipSHA256\":\"" << report.stored.sha256 << "\",\"stages\":{";

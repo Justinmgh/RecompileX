@@ -6,6 +6,7 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <memory>
 #include <optional>
 #include <random>
 #include <set>
@@ -685,6 +686,88 @@ Written DeflateFile(Input& input, Output& output, const std::string& path, std::
 
 const std::vector<std::string> PlayerRequiredFrameworks{"libkernel.prx", "libc.prx", "librx_runtime.dylib", "libMoltenVK.dylib"};
 
+struct Replacement {
+    std::string member;
+    std::filesystem::path source;
+    std::uint32_t mode = 0;
+};
+
+std::string LibraryGameTitle(const std::string& name) {
+    constexpr std::string_view prefix = "Game-";
+    constexpr std::string_view suffix = ".dylib";
+    if (name.size() <= prefix.size() + suffix.size() || !name.starts_with(prefix) || !name.ends_with(suffix)) return {};
+    auto titleId = name.substr(prefix.size(), name.size() - prefix.size() - suffix.size());
+    return LibraryTitleId(titleId) ? titleId : std::string();
+}
+
+void WriteText(const std::filesystem::path& path, const std::string& text) {
+    std::ofstream stream(path, std::ios::binary | std::ios::trunc);
+    stream.write(text.data(), static_cast<std::streamsize>(text.size()));
+    stream.close();
+    if (!stream) throw std::runtime_error("cannot write " + path.filename().string());
+}
+
+std::string JsonString(const std::string& value) {
+    std::string out = "\"";
+    for (const char raw : value) {
+        const auto character = static_cast<unsigned char>(raw);
+        switch (character) {
+        case '"': out += "\\\""; break;
+        case '\\': out += "\\\\"; break;
+        case '\n': out += "\\n"; break;
+        case '\r': out += "\\r"; break;
+        case '\t': out += "\\t"; break;
+        default:
+            if (character < 0x20) {
+                const char* digits = "0123456789abcdef";
+                out += "\\u00";
+                out += digits[character >> 4];
+                out += digits[character & 15];
+            } else {
+                out += static_cast<char>(character);
+            }
+        }
+    }
+    return out + "\"";
+}
+
+void ExtractPlayerUpdate(const std::filesystem::path& archive, const std::filesystem::path& directory, const std::string& executableName,
+                         const StreamLimits& limits) {
+    std::error_code statusError;
+    if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(archive, statusError)) || statusError)
+        throw std::runtime_error("player update is not a regular file: " + archive.filename().string());
+    Input input(archive);
+    const auto update = ReadDirectory(input, limits);
+    std::set<std::string> names;
+    for (const auto& member : update.members) {
+        if (member.directory || (member.path != executableName && member.path != LibraryMarkerName))
+            throw std::runtime_error("player update has an unexpected entry: " + member.path);
+        names.insert(member.path);
+    }
+    if (names.size() != 2) throw std::runtime_error("player update must hold " + executableName + " and " + LibraryMarkerName);
+    std::filesystem::create_directory(directory);
+    for (const auto& member : update.members) {
+        std::ofstream stream(directory / member.path, std::ios::binary | std::ios::trunc);
+        StreamMember(input, member, limits, nullptr, {}, [&](Bytes chunk) {
+            stream.write(reinterpret_cast<const char*>(chunk.data()), static_cast<std::streamsize>(chunk.size()));
+        });
+        stream.close();
+        if (!stream) throw std::runtime_error("cannot extract the player update entry " + member.path);
+    }
+}
+
+std::string CheckPlayerUpdate(const std::filesystem::path& directory, const std::string& executableName, const StreamLimits& limits) {
+    Input input(directory / executableName);
+    if (input.Size() < 32 || input.Size() > limits.entryBytes) throw std::runtime_error("player update executable size is outside the supported bounds");
+    const auto header = input.Read(0, 32);
+    const std::uint64_t commandsSize = Get32(header, 20);
+    if (commandsSize > input.Size() - 32 || commandsSize > limits.metadataBytes) throw std::runtime_error("player update load commands exceed the file");
+    const auto mach = ParseMach(input.Read(0, NarrowSize(32 + commandsSize, "player update header is too large")), input.Size(), "player update");
+    if (mach.fileType != 2) throw std::runtime_error("player update is not an MH_EXECUTE image");
+    if (mach.signature) throw std::runtime_error("player update is signed");
+    return FileSha256(directory / executableName, limits);
+}
+
 }
 
 Sha256::Sha256() : state_{0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19} {}
@@ -762,6 +845,25 @@ std::string FileSha256(const std::filesystem::path& path, const StreamLimits& li
     return hash.HexDigest();
 }
 
+bool LibraryTitleId(const std::string& titleId) {
+    return !titleId.empty() && titleId.size() <= 16 && titleId.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") == std::string::npos;
+}
+
+std::string LibraryGameName(const std::string& titleId) {
+    if (!LibraryTitleId(titleId)) throw std::runtime_error("title ID is not usable in a game library: " + titleId);
+    return "Game-" + titleId + ".dylib";
+}
+
+std::string LibraryMetadataName(const std::string& titleId) {
+    if (!LibraryTitleId(titleId)) throw std::runtime_error("title ID is not usable in a game library: " + titleId);
+    return "RxGame-" + titleId + ".json";
+}
+
+std::string LibraryMetadata(const LibraryGame& game) {
+    return "{\"titleId\":" + JsonString(game.titleId) + ",\"title\":" + JsonString(game.title) + ",\"library\":" +
+        JsonString(LibraryGameName(game.titleId)) + "}\n";
+}
+
 BaseApplication InspectBase(const std::filesystem::path& ipa, const std::string& executableName, const StreamLimits& limits) {
     if (!SafePath(executableName) || executableName.find('/') != std::string::npos)
         throw std::runtime_error("base executable name is invalid");
@@ -805,6 +907,15 @@ BaseApplication InspectBase(const std::filesystem::path& ipa, const std::string&
         if (!files.contains(required)) throw std::runtime_error("base IPA lacks Frameworks/" + required);
     base.hasGameLibrary = files.contains(GameLibraryName);
     std::erase(base.frameworks, std::string(GameLibraryName));
+    std::erase_if(base.frameworks, [&](const std::string& name) {
+        const auto titleId = LibraryGameTitle(name);
+        if (titleId.empty()) return false;
+        base.games.push_back(titleId);
+        return true;
+    });
+    std::sort(base.games.begin(), base.games.end());
+    for (const auto& member : directory.members)
+        if (!member.directory && member.path == base.appRoot + LibraryMarkerName) base.libraryPlayer = true;
     base.infoPlist = InflateMember(input, *info, limits);
     const auto executableBytes = InflateMember(input, *executable, limits);
     const auto mach = ParseMach(executableBytes, executableBytes.size(), "base executable");
@@ -875,26 +986,61 @@ GameLibrary InspectGameLibrary(const std::filesystem::path& path, const std::vec
 
 GamePackage PackageGame(const std::filesystem::path& baseIpa, const std::filesystem::path& libraryPath,
                         const std::filesystem::path& outputIpa, const std::string& executableName, const StreamLimits& limits) {
+    return PackageGame(baseIpa, libraryPath, outputIpa, executableName, PackageOptions{}, limits);
+}
+
+GamePackage PackageGame(const std::filesystem::path& baseIpa, const std::filesystem::path& libraryPath,
+                        const std::filesystem::path& outputIpa, const std::string& executableName,
+                        const PackageOptions& options, const StreamLimits& limits) {
     GamePackage package;
     package.base = InspectBase(baseIpa, executableName, limits);
     package.library = InspectGameLibrary(libraryPath, package.base.frameworks, limits);
-    const auto gamePath = package.base.appRoot + "Frameworks/" + GameLibraryName;
+    const bool update = !options.playerUpdate.empty();
+    std::string updateSHA256;
+    package.playerUpdated = update;
+    package.libraryLayout = LibraryTitleId(options.game.titleId) && (update || package.base.libraryPlayer);
+    const auto& root = package.base.appRoot;
+    package.gameMember = root + "Frameworks/" + (package.libraryLayout ? LibraryGameName(options.game.titleId) : std::string(GameLibraryName));
+    package.games = package.base.games;
+    if (package.libraryLayout && std::find(package.games.begin(), package.games.end(), options.game.titleId) == package.games.end()) {
+        package.games.push_back(options.game.titleId);
+        std::sort(package.games.begin(), package.games.end());
+    }
     Transact(outputIpa, [&](const std::filesystem::path& temporary) {
+        std::vector<Replacement> replacements{{package.gameMember, libraryPath, 0100755u}};
+        if (package.libraryLayout) {
+            const auto metadata = temporary.parent_path() / "game.json";
+            WriteText(metadata, LibraryMetadata(options.game));
+            replacements.push_back({root + LibraryMetadataName(options.game.titleId), metadata, 0100644u});
+        }
+        if (update) {
+            const auto player = temporary.parent_path() / "player";
+            ExtractPlayerUpdate(options.playerUpdate, player, executableName, limits);
+            updateSHA256 = CheckPlayerUpdate(player, executableName, limits);
+            replacements.push_back({root + executableName, player / executableName, 0100755u});
+            replacements.push_back({root + LibraryMarkerName, player / LibraryMarkerName, 0100644u});
+        }
         Input base(baseIpa);
-        Input library(libraryPath);
         const auto directory = ReadDirectory(base, limits);
-        Progress progress(limits, directory.compressed * 2 + library.Size() * 2);
+        std::uint64_t replacementBytes = 0;
+        std::vector<std::unique_ptr<Input>> sources;
+        for (const auto& replacement : replacements) {
+            sources.push_back(std::make_unique<Input>(replacement.source));
+            replacementBytes += sources.back()->Size();
+        }
+        Progress progress(limits, directory.compressed * 2 + replacementBytes * 2);
         Output output(temporary);
         std::vector<Written> written;
-        bool placed = false;
-        Sha256 libraryHash;
-        const auto addLibrary = [&] {
-            written.push_back(DeflateFile(library, output, gamePath, 0100755u, libraryHash, limits, progress));
-            placed = true;
+        std::vector<bool> placed(replacements.size(), false);
+        std::vector<Sha256> hashes(replacements.size());
+        const auto place = [&](std::size_t index) {
+            written.push_back(DeflateFile(*sources[index], output, replacements[index].member, replacements[index].mode, hashes[index], limits, progress));
+            placed[index] = true;
         };
         for (const auto& member : directory.members) {
-            if (member.path == gamePath) {
-                addLibrary();
+            const auto match = std::find_if(replacements.begin(), replacements.end(), [&](const Replacement& replacement) { return replacement.member == member.path; });
+            if (match != replacements.end()) {
+                place(static_cast<std::size_t>(match - replacements.begin()));
                 continue;
             }
             Written entry{member, Narrow32(output.Offset(), "ZIP entry offset exceeds ZIP32")};
@@ -904,25 +1050,37 @@ GamePackage PackageGame(const std::filesystem::path& baseIpa, const std::filesys
             StreamMember(base, member, limits, &progress, [&](Bytes chunk) { output.Write(chunk, limits); }, {});
             written.push_back(std::move(entry));
         }
-        if (!placed) addLibrary();
-        if (libraryHash.HexDigest() != package.library.sha256) throw std::runtime_error("game library changed while it was being packaged");
+        for (std::size_t index = 0; index < replacements.size(); ++index)
+            if (!placed[index]) place(index);
+        if (hashes[0].HexDigest() != package.library.sha256) throw std::runtime_error("game library changed while it was being packaged");
+        if (update && hashes[package.libraryLayout ? 2 : 1].HexDigest() != updateSHA256)
+            throw std::runtime_error("player update changed while it was being packaged");
         WriteCentral(output, written, limits);
         output.Close();
         Input check(temporary);
         const auto verified = ReadDirectory(check, limits);
         if (verified.members.size() != written.size()) throw std::runtime_error("packaged IPA entry count differs from what was written");
         Sha256 packagedLibrary;
+        Sha256 packagedPlayer;
         bool found = false;
+        bool foundPlayer = false;
         for (std::size_t index = 0; index < verified.members.size(); ++index) {
             const auto& member = verified.members[index];
             if (member.path != written[index].member.path || member.mode != written[index].member.mode)
                 throw std::runtime_error("packaged IPA member differs from what was written: " + member.path);
-            const bool game = member.path == gamePath;
+            const bool game = member.path == package.gameMember;
+            const bool player = update && member.path == root + executableName;
             found = found || game;
-            StreamMember(check, member, limits, &progress, {}, game ? Sink([&](Bytes chunk) { packagedLibrary.Update(chunk); }) : Sink{});
+            foundPlayer = foundPlayer || player;
+            Sink sink{};
+            if (game) sink = [&](Bytes chunk) { packagedLibrary.Update(chunk); };
+            if (player) sink = [&](Bytes chunk) { packagedPlayer.Update(chunk); };
+            StreamMember(check, member, limits, &progress, {}, sink);
         }
         if (!found || packagedLibrary.HexDigest() != package.library.sha256)
             throw std::runtime_error("packaged game library differs from the source library");
+        if (update && (!foundPlayer || packagedPlayer.HexDigest() != updateSHA256))
+            throw std::runtime_error("packaged player differs from the player update");
         package.ipaEntries = static_cast<std::uint32_t>(verified.members.size());
         package.ipaBytes = check.Size();
         package.ipaSHA256 = FileSha256(temporary, limits);
