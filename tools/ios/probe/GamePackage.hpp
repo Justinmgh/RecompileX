@@ -74,7 +74,12 @@ struct StoredArchive {
 
 inline constexpr const char* GameLibraryName = "Game.dylib";
 
+using FrameworkFilter = std::function<bool(const std::string& name)>;
+using FrameworkVisitor = std::function<void(const std::string& name, std::span<const std::uint8_t> bytes)>;
+
 BaseApplication InspectBase(const std::filesystem::path& ipa, const std::string& executableName, const StreamLimits& limits = {});
+BaseApplication ReadBaseFrameworks(const std::filesystem::path& ipa, const std::string& executableName, const FrameworkFilter& wanted,
+                                   const FrameworkVisitor& visit, const StreamLimits& limits = {});
 GameLibrary InspectGameLibrary(const std::filesystem::path& library, const std::vector<std::string>& frameworks, const StreamLimits& limits = {});
 GamePackage PackageGame(const std::filesystem::path& baseIpa, const std::filesystem::path& library,
                         const std::filesystem::path& outputIpa, const std::string& executableName,

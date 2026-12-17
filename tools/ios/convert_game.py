@@ -108,14 +108,14 @@ def compile_all(clang, flags, sources, objects, jobs):
 
 def exports(objdump, library):
     text = subprocess.run([objdump, "--macho", "--exports-trie", library], capture_output=True, text=True, check=True).stdout
-    return {match.group(1) for match in re.finditer(r"^\s*0x[0-9A-Fa-f]+\s+(\S+)", text, re.M)}
+    return {match.group(1) for match in re.finditer(r"^\s*(?:0x[0-9A-Fa-f]+|\[re-export\])\s+(\S+)", text, re.M)}
 
 
 def symbols(nm, objects):
     defined, undefined = set(), set()
     for line in subprocess.run([nm, "-g", "--no-sort", *objects], capture_output=True, text=True, check=True).stdout.splitlines():
         parts = line.split()
-        if len(parts) == 2 and parts[0] == "U":
+        if len(parts) == 2 and parts[0] in ("U", "w"):
             undefined.add(parts[1])
         elif len(parts) == 3 and parts[1] != "U":
             defined.add(parts[2])

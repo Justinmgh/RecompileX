@@ -812,6 +812,30 @@ BaseApplication InspectBase(const std::filesystem::path& ipa, const std::string&
     return base;
 }
 
+BaseApplication ReadBaseFrameworks(const std::filesystem::path& ipa, const std::string& executableName, const FrameworkFilter& wanted,
+                                   const FrameworkVisitor& visit, const StreamLimits& limits) {
+    auto base = InspectBase(ipa, executableName, limits);
+    Input input(ipa);
+    const auto directory = ReadDirectory(input, limits);
+    const auto root = base.appRoot + "Frameworks/";
+    std::vector<const Member*> selected;
+    std::uint64_t total = 0;
+    for (const auto& member : directory.members) {
+        if (member.directory || !member.path.starts_with(root)) continue;
+        const auto name = member.path.substr(root.size());
+        if (name.find('/') != std::string::npos || !wanted(name)) continue;
+        selected.push_back(&member);
+        total += member.compressed;
+    }
+    Progress progress(limits, total);
+    for (const auto* member : selected) {
+        const auto bytes = InflateMember(input, *member, limits);
+        visit(member->path.substr(root.size()), bytes);
+        progress.Advance(member->compressed);
+    }
+    return base;
+}
+
 GameLibrary InspectGameLibrary(const std::filesystem::path& path, const std::vector<std::string>& frameworks, const StreamLimits& limits) {
     Input input(path);
     if (input.Size() < 32 || input.Size() > limits.entryBytes || input.Size() > 0xffffffffu)

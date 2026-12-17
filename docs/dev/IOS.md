@@ -230,9 +230,9 @@ exported `-package.json` record.
 Phase C runs clang and lld inside an app on the phone. The plan has five steps:
 
 1. Make the generated C++ compile without SDK or C++ library headers. Done.
-2. Generate the link inputs on the phone: text stubs (`.tbd`) for the RxPlayer
-   libraries, made from their export tries, so the game links without the
-   libraries' own files or an SDK.
+2. Generate the link inputs on the phone: small stub libraries made from the
+   RxPlayer libraries' export tries, so the game links without the
+   libraries' own files or an SDK. Done.
 3. Drive clang and lld in-process from C++ on Linux first, against LLVM 18
    built from source, with the same API the phone uses.
 4. Build LLVM, clang and lld for iOS ARM64 once as static libraries. This is a
@@ -252,6 +252,34 @@ are byte-identical to the objects built with the Linux C and C++ headers.
 what the phone will, and `tools/ios/host-headers` is gone. The differential
 tests pass with their generated code built this way
 (`-DRX_TEST_FREESTANDING=ON`) and normally.
+
+Step 2: `tools/ios/probe/LinkInputs.*` prepares everything lld needs besides
+the game's objects. It reads every `.prx` and `librx_runtime.dylib` from the
+base IPA's Frameworks, walks each export trie, and keeps a stub library: the
+original Mach-O header, install name, build version and dependency commands,
+and the export trie copied byte for byte, with no code or data. Copying the
+trie keeps every export's flags (weak, thread-local, re-exported, resolver),
+which a `.tbd` cannot: lld keeps only one of the weak and thread-local flags
+of a `.tbd` symbol. It reads the objects' undefined symbols and the relinked
+executable's `DT_NEEDED` order, chooses libraries exactly as `convert_game.py`
+does (the runtime first, then the needed libraries in order, then the other
+`.prx` files by name, keeping each one that provides a still-missing symbol),
+and writes the chosen stubs, the runtime stub and a `libSystem.tbd` for the
+remaining system symbols. A library that re-exports a whole library
+(`LC_REEXPORT_DYLIB`) is refused; none of RecompileX's do. The link command is
+the objects in name order followed by the written files.
+
+On Linux, with the real RxPlayer base IPA and Dreaming Sarah's 35 objects, it
+read 415 libraries and 100,868 exports in 3.4 s with a 31 MB peak resident
+size and chose the same 17 libraries in the same order as the converter. Its
+`libSystem.tbd` is identical, and lld linked against the 748 KB of stubs gives
+a `Game.dylib` byte-identical to the one linked against the 30 MB of real
+libraries. For every library the stub's export listing matches the
+original's. `test_link_inputs.py` covers nested tries, every export flag, both
+export-trie commands, object symbol kinds, `DT_NEEDED`, the selection rules,
+quoting in `libSystem.tbd`, determinism, malformed input and cleanup; where
+clang and `ld64.lld` are installed it also checks that linking against a stub
+gives the same output as linking against the real library.
 
 ## Brand an existing unsigned IPA
 
