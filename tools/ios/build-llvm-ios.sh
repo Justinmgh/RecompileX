@@ -56,6 +56,7 @@ cmake -S "$source_dir/llvm" -B "$work/ios" "${common[@]}" \
     -DLLVM_TABLEGEN="$work/host/bin/llvm-tblgen" -DCLANG_TABLEGEN="$work/host/bin/clang-tblgen" -DLLVM_NATIVE_TOOL_DIR="$work/host/bin" \
     -DLLVM_BUILD_TOOLS=OFF -DLLVM_BUILD_UTILS=OFF -DCLANG_BUILD_TOOLS=OFF -DLLD_BUILD_TOOLS=OFF -DLLVM_ENABLE_PLUGINS=OFF \
     -DCLANG_PLUGIN_SUPPORT=OFF -DCLANG_ENABLE_ARCMT=OFF -DCLANG_ENABLE_STATIC_ANALYZER=OFF -DCLANG_ENABLE_OBJC_REWRITER=OFF \
+    -DCLANG_TOOL_C_INDEX_TEST_BUILD=OFF -DCLANG_TOOL_LIBCLANG_BUILD=OFF -DCMAKE_MACOSX_BUNDLE=OFF \
     > "$work/ios-configure.log" 2>&1 || { tail -80 "$work/ios-configure.log" >&2; exit 1; }
 ninja -C "$work/ios" -j "$jobs" clangFrontendTool clangCodeGen clangDriver clangFrontend lldMachO lldCommon \
     LLVMAArch64CodeGen LLVMAArch64AsmParser LLVMAArch64Desc LLVMAArch64Info LLVMAArch64Utils > "$work/ios-build.log" 2>&1 ||

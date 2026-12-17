@@ -324,8 +324,9 @@ the top level as well as inside another submodule. `tools/ios/build-llvm-ios.sh 
 fetches only that revision's LLVM, clang, lld and CMake sources (sparse,
 depth 1, about 300 MB), builds `llvm-tblgen` and `clang-tblgen` for the Mac,
 then builds clang, lld and the AArch64 back end for `arm64-apple-ios18.0` as
-static libraries (tools, tests, plugins, ARCMT, the static analyzer and
-optional compression and terminal libraries are off), and installs their
+static libraries (tools, tests, plugins, ARCMT, the static analyzer,
+`libclang`, `c-index-test`, app-bundle executables and optional compression
+and terminal libraries are off), and installs their
 headers, archives, LLVM's `LICENSE.TXT` and a manifest into the prefix. A
 prefix whose manifest key (revision, script hash, Xcode version and
 deployment target) matches is reused. With `RX_LLVM_IOS_PREFIX` set,
