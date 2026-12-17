@@ -19,6 +19,7 @@
 #include "llvm/TargetParser/Host.h"
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <fstream>
 #include <iterator>
 #include <mutex>
@@ -192,6 +193,54 @@ Result Link(const std::vector<std::string>& arguments) {
     out.flush();
     err.flush();
     return {code.retCode == 0, code.canRunAgain, output + errors};
+}
+
+Challenge BuildChallenge(const std::filesystem::path& directory, std::uint16_t value, const std::vector<VirtualFile>& headers) {
+    if (!value) throw std::invalid_argument("the challenge value must not be zero");
+    if (!std::filesystem::create_directory(directory)) throw std::runtime_error("challenge directory already exists");
+    const unsigned offset = value / 2u;
+    const auto write = [&](const char* name, const std::string& text) {
+        std::ofstream file(directory / name, std::ios::binary);
+        file << text;
+        if (!file.flush()) throw std::runtime_error(std::string("cannot write ") + name);
+    };
+    write("Part.cpp", "#include \"rx/Std.hpp\"\nextern \"C\" std::uint32_t rx_challenge_part() {\n    return " +
+                          std::to_string(value - offset) + "u;\n}\n");
+    write("Probe.cpp", "#include \"rx/Std.hpp\"\nextern \"C\" std::uint32_t rx_challenge_part();\nextern \"C\" std::uint32_t rx_probe() {\n"
+                       "    const double sum = static_cast<double>(rx_challenge_part()) + " + std::to_string(offset) + ".0;\n"
+                       "    const auto bits = std::bit_cast<std::uint64_t>(sum);\n"
+                       "    return bits == std::bit_cast<std::uint64_t>(" + std::to_string(value) + ".0) ? static_cast<std::uint32_t>(std::trunc(sum)) : 0u;\n}\n");
+    write("libSystem.tbd", "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-ios ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n"
+                           "current-version: 0\ncompatibility-version: 0\nexports:\n  - targets: [ arm64-ios ]\n"
+                           "    symbols: [ 'dyld_stub_binder', '_trunc', '___stack_chk_fail', '___stack_chk_guard' ]\n...\n");
+    Challenge challenge;
+    challenge.expected = value;
+    challenge.library = directory / "RxProbeChallenge.dylib";
+    const auto results = CompileAll({GameCompileArguments(directory / "Probe.cpp", directory / "Probe.o", directory),
+                                     GameCompileArguments(directory / "Part.cpp", directory / "Part.o", directory)}, headers, 2);
+    challenge.compile.success = std::all_of(results.begin(), results.end(), [](const Result& result) { return result.success; });
+    for (const auto& result : results) challenge.compile.diagnostics += result.diagnostics;
+    if (!challenge.compile.success) return challenge;
+    challenge.link = Link({"ld64.lld", "-dylib", "-arch", "arm64", "-platform_version", "ios", "18.0", "18.0", "-install_name",
+                          "@rpath/RxProbeChallenge.dylib", "-o", challenge.library.string(), (directory / "Probe.o").string(),
+                          (directory / "Part.o").string(), (directory / "libSystem.tbd").string()});
+    return challenge;
+}
+
+PartBuild CompilePart(const std::filesystem::path& source, const std::filesystem::path& moduleHeader, const std::filesystem::path& directory,
+                      const std::vector<VirtualFile>& headers) {
+    if (source.extension() != ".cpp") throw std::invalid_argument("the part must be a .cpp file");
+    if (moduleHeader.filename() != "Module.hpp") throw std::invalid_argument("the module header must be Module.hpp");
+    if (!std::filesystem::create_directory(directory)) throw std::runtime_error("part directory already exists");
+    std::filesystem::copy_file(source, directory / source.filename());
+    std::filesystem::copy_file(moduleHeader, directory / "Module.hpp");
+    PartBuild build;
+    build.object = directory / (source.stem().string() + ".o");
+    const auto start = std::chrono::steady_clock::now();
+    auto results = CompileAll({GameCompileArguments(directory / source.filename(), build.object, directory)}, headers, 1);
+    build.seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    build.result = std::move(results.front());
+    return build;
 }
 
 }

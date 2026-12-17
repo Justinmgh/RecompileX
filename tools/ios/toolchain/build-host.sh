@@ -19,8 +19,10 @@ for library in "${libraries[@]}"; do
     rpaths+=( "-Wl,-rpath,$(dirname -- "$library")" )
 done
 
+cmake -DRX_HEADER_DIR="$script_dir/../../../core/recompiler/include/rx" -DRX_OUTPUT="$work/EmbeddedHeaders.cpp" -P "$script_dir/EmbedHeaders.cmake"
+"$cxx" -std=c++20 -O2 -fno-rtti -Wall -Wextra -Werror -I"$script_dir" -c "$work/EmbeddedHeaders.cpp" -o "$work/EmbeddedHeaders.o"
 "$cxx" -std=c++17 -O2 -fno-rtti -fno-exceptions -w "${includes[@]}" -c "$RX_LLVM_SOURCE/clang/tools/driver/cc1as_main.cpp" -o "$work/cc1as_main.o"
 "$cxx" -std=c++20 -O2 -fno-rtti -Wall -Wextra -Wconversion -Werror "${includes[@]}" -c "$script_dir/Toolchain.cpp" -o "$work/Toolchain.o"
 "$cxx" -std=c++20 -O2 -fno-rtti -Wall -Wextra -Wconversion -Werror "${includes[@]}" -c "$script_dir/ToolchainHost.cpp" -o "$work/ToolchainHost.o"
-"$cxx" "$work/ToolchainHost.o" "$work/Toolchain.o" "$work/cc1as_main.o" "$RX_LLVM_BUILD/lib/liblldMachO.a" "$RX_LLVM_BUILD/lib/liblldCommon.a" \
+"$cxx" "$work/ToolchainHost.o" "$work/Toolchain.o" "$work/EmbeddedHeaders.o" "$work/cc1as_main.o" "$RX_LLVM_BUILD/lib/liblldMachO.a" "$RX_LLVM_BUILD/lib/liblldCommon.a" \
     "${libraries[@]}" "${rpaths[@]}" -lpthread -o "$output"

@@ -85,4 +85,22 @@ with tempfile.TemporaryDirectory(prefix="recompilex-submodule-status-") as tmp:
     _, records = validate_checkout(outer)
     assert {item["path"] for item in records} == {"3rdparty/quickjs", "3rdparty/quickjs/test262"}
 
-print("submodule status fixtures passed: initialized suffixes, optional update=none gitlink, and required/uninitialized/mismatched/conflicted rejection")
+    (outer / ".gitmodules").write_text(f'[submodule "quickjs"]\n\tpath = 3rdparty/quickjs\n\turl = {parent}\n'
+                                       '[submodule "llvm"]\n\tpath = 3rdparty/llvm\n\turl = https://example.invalid/llvm.git\n\tupdate = none\n')
+    git(outer, "add", ".gitmodules")
+    git(outer, "update-index", "--add", "--cacheinfo", f"160000,{revision},3rdparty/llvm")
+    git(outer, "commit", "-qm", "pin optional top-level llvm")
+    _, records = validate_checkout(outer)
+    assert {item["path"] for item in records} == {"3rdparty/quickjs", "3rdparty/quickjs/test262", "3rdparty/llvm"}
+    (outer / ".gitmodules").write_text(f'[submodule "quickjs"]\n\tpath = 3rdparty/quickjs\n\turl = {parent}\n'
+                                       '[submodule "llvm"]\n\tpath = 3rdparty/llvm\n\turl = https://example.invalid/llvm.git\n')
+    git(outer, "add", ".gitmodules")
+    git(outer, "commit", "-qm", "require llvm")
+    try:
+        validate_checkout(outer)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("uninitialized required top-level submodule was accepted")
+
+print("submodule status fixtures passed: initialized suffixes, optional nested and top-level update=none gitlinks, and required/uninitialized/mismatched/conflicted rejection")

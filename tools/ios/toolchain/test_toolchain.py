@@ -148,6 +148,52 @@ class ToolchainTests(unittest.TestCase):
         subprocess.run([lld, *LINK, "-o", output, *sorted(reference.iterdir()), self.root / "libSystem.tbd"], check=True)
         self.assertEqual(built, output.read_bytes())
 
+    def test_builds_compile_and_link_challenge(self):
+        directory = self.root / "challenge"
+        result = subprocess.run([HOST, "challenge", RX_INCLUDE, directory, "4321"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        report = json.loads(result.stdout)
+        self.assertEqual((report["compiled"], report["linked"], report["expected"]), (True, True, 4321))
+        library = Path(report["library"])
+        self.assertEqual(library.name, "RxProbeChallenge.dylib")
+        self.assertEqual(library.read_bytes()[:4], b"\xcf\xfa\xed\xfe")
+        objdump = tool("llvm-objdump-18", "llvm-objdump")
+        if objdump:
+            text = subprocess.run([objdump, "--macho", "-d", "--exports-trie", "--private-headers", library], capture_output=True, text=True, check=True).stdout
+            self.assertIn("_rx_probe", text)
+            self.assertIn("bl\t_rx_challenge_part", text)
+            self.assertIn(f"mov\tw0, #{hex(4321 - 4321 // 2)}", text)
+            self.assertIn("name @rpath/RxProbeChallenge.dylib", text)
+        result = subprocess.run([HOST, "challenge", RX_INCLUDE, directory, "4321"], capture_output=True, text=True)
+        self.assertIn("challenge directory already exists", result.stderr)
+        result = subprocess.run([HOST, "challenge", RX_INCLUDE, self.root / "zero", "0"], capture_output=True, text=True)
+        self.assertIn("must not be zero", result.stderr)
+
+    def test_embedded_headers_match_the_repository(self):
+        result = subprocess.run([HOST, "headers", RX_INCLUDE], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        report = json.loads(result.stdout)
+        self.assertTrue(report["identical"])
+        self.assertEqual(report["headers"], len(list((RX_INCLUDE / "rx").glob("*.hpp"))))
+
+    def test_compiles_a_copied_part_with_its_module_header(self):
+        downloads = self.root / "downloads"
+        downloads.mkdir()
+        (downloads / "Module.hpp").write_text('#include "rx/Std.hpp"\nextern "C" std::uint64_t mix(std::uint64_t left, double right);\n')
+        (downloads / "Part0007.cpp").write_text('#include "Module.hpp"\nextern "C" std::uint64_t twice(std::uint64_t value) { return mix(value, 4.0) * 2; }\n')
+        result = subprocess.run([HOST, "part", RX_INCLUDE, downloads / "Part0007.cpp", downloads / "Module.hpp", self.root / "part"], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+        report = json.loads(result.stdout)
+        self.assertTrue(report["success"])
+        self.assertEqual(Path(report["object"]).name, "Part0007.o")
+        self.assertEqual(sorted(path.name for path in (self.root / "part").iterdir()), ["Module.hpp", "Part0007.cpp", "Part0007.o"])
+        clang = tool("clang++-18", "clang++")
+        if clang:
+            subprocess.run([clang, *COMPILE, "-I", RX_INCLUDE, "-I", downloads, "-c", downloads / "Part0007.cpp", "-o", self.root / "cli.o"], check=True)
+            self.assertEqual(Path(report["object"]).read_bytes(), (self.root / "cli.o").read_bytes())
+        result = subprocess.run([HOST, "part", RX_INCLUDE, downloads / "Module.hpp", downloads / "Part0007.cpp", self.root / "other"], capture_output=True, text=True)
+        self.assertIn("must be a .cpp file", result.stderr)
+
     def test_game_refuses_existing_objects_directory(self):
         (self.root / "objects").mkdir()
         result, _ = host("game", RX_INCLUDE, self.generated, self.image, self.root / "objects", self.root / "Game.dylib", 1, self.root / "libSystem.tbd")

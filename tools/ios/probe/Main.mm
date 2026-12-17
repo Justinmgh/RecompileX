@@ -6,6 +6,9 @@
 #include "Probe.hpp"
 #include "IpaArchive.hpp"
 #include "GamePackage.hpp"
+#if defined(RXPROBE_TOOLCHAIN)
+#include "Toolchain.hpp"
+#endif
 #include <dlfcn.h>
 #include <cstdlib>
 #include <exception>
@@ -40,6 +43,7 @@ static NSString* appendRecord(NSString* stage) {
 
 static std::atomic_bool packagingInProgress{false};
 static std::atomic_bool packagingCancelled{false};
+static std::atomic_bool compilingInProgress{false};
 
 @interface RxProbeController : UIViewController <UIDocumentPickerDelegate>
 @property(nonatomic, strong) UITextView* status;
@@ -47,6 +51,8 @@ static std::atomic_bool packagingCancelled{false};
 @property(nonatomic) std::uint16_t generatedChallenge;
 @property(nonatomic) BOOL packagedChallengeChecked;
 @property(nonatomic) BOOL pickingGame;
+@property(nonatomic) BOOL pickingPart;
+@property(nonatomic) BOOL compiledChallenge;
 @end
 
 @implementation RxProbeController
@@ -153,6 +159,7 @@ static std::atomic_bool packagingCancelled{false};
     }
     self.generatedImage = file;
     self.generatedChallenge = challenge;
+    self.compiledChallenge = NO;
     [self loadProbe:file expected:challenge generated:YES packaged:NO];
 }
 
@@ -200,8 +207,125 @@ static std::atomic_bool packagingCancelled{false};
 - (void)documentPickerWasCancelled:(UIDocumentPickerViewController*)controller {
     (void)controller;
     if (self.pickingGame) [self report:@"Game file selection cancelled."];
+    if (self.pickingPart) [self report:@"Part selection cancelled."];
     self.pickingGame = NO;
+    self.pickingPart = NO;
 }
+
+#if defined(RXPROBE_TOOLCHAIN)
+- (void)compileChallenge:(UIButton*)sender {
+    (void)sender;
+    if (compilingInProgress.exchange(true)) {
+        [self report:@"A compile is already running."];
+        return;
+    }
+    const auto value = static_cast<std::uint16_t>(arc4random_uniform(65535) + 1);
+    NSURL* directory = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
+        URLByAppendingPathComponent:[@"RxCompile-" stringByAppendingString:NSUUID.UUID.UUIDString] isDirectory:YES];
+    [self report:[NSString stringWithFormat:@"\n%@ · Compile challenge %u with in-process clang and lld", NSDate.date, value]];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      @autoreleasepool {
+        try {
+            const auto start = std::chrono::steady_clock::now();
+            const auto challenge = RxToolchain::BuildChallenge(directory.fileSystemRepresentation, value, RxToolchain::EmbeddedHeaders());
+            const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            NSString* diagnostics = [NSString stringWithUTF8String:(challenge.compile.diagnostics + challenge.link.diagnostics).c_str()];
+            if (!challenge.compile.success || !challenge.link.success) {
+                [self report:[NSString stringWithFormat:@"Compile challenge failed after %.2f s (compiled %@, linked %@, linker can run again %@):\n%@",
+                    seconds, challenge.compile.success ? @"yes" : @"no", challenge.link.success ? @"yes" : @"no",
+                    challenge.link.canRunAgain ? @"yes" : @"no", diagnostics]];
+            } else {
+                NSURL* library = [NSURL fileURLWithPath:[NSString stringWithUTF8String:challenge.library.c_str()]];
+                NSData* bytes = [NSData dataWithContentsOfURL:library];
+                NSString* hash = bytes ? [self sha256:bytes] : @"unreadable";
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    self.generatedImage = library;
+                    self.generatedChallenge = value;
+                    self.compiledChallenge = YES;
+                    [self report:[NSString stringWithFormat:@"Compiled and linked challenge %u in %.2f s: %lu bytes, SHA-256 %@. "
+                        "Tap 3. Package IPA, choose the unsigned RxProbe IPA, then import the ZIP through LiveContainer.",
+                        value, seconds, (unsigned long)bytes.length, hash]];
+                });
+            }
+        } catch (const std::exception& error) {
+            [self report:[NSString stringWithFormat:@"Compile challenge failed: %s", error.what()]];
+        }
+        compilingInProgress.store(false);
+      }
+    });
+}
+
+- (void)compilePart:(UIButton*)sender {
+    (void)sender;
+    if (compilingInProgress.load()) {
+        [self report:@"A compile is already running."];
+        return;
+    }
+    [self report:[NSString stringWithFormat:@"\n%@ · Compile one generated part", NSDate.date]];
+    [self report:@"Choose two files in Files: one generated part (.cpp) and its Module.hpp."];
+    UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc]
+        initForOpeningContentTypes:@[UTTypeData] asCopy:YES];
+    picker.allowsMultipleSelection = YES;
+    picker.delegate = self;
+    self.pickingPart = YES;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)compilePartWithURLs:(NSArray<NSURL*>*)urls {
+    NSURL* sourceURL = nil;
+    NSURL* headerURL = nil;
+    for (NSURL* url in urls) {
+        if ([url.lastPathComponent isEqualToString:@"Module.hpp"] && !headerURL) headerURL = url;
+        else if ([url.pathExtension isEqualToString:@"cpp"] && !sourceURL) sourceURL = url;
+    }
+    if (urls.count != 2 || !sourceURL || !headerURL) {
+        [self report:@"Choose exactly one .cpp part and Module.hpp."];
+        return;
+    }
+    if (compilingInProgress.exchange(true)) {
+        [self report:@"A compile is already running."];
+        return;
+    }
+    NSURL* directory = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
+        URLByAppendingPathComponent:[@"RxPart-" stringByAppendingString:NSUUID.UUID.UUIDString] isDirectory:YES];
+    [self report:[NSString stringWithFormat:@"Compiling %@ in-process. Large parts can take many minutes.", sourceURL.lastPathComponent]];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      @autoreleasepool {
+        try {
+            NSData* sourceData = [NSData dataWithContentsOfURL:sourceURL];
+            const auto part = RxToolchain::CompilePart(sourceURL.fileSystemRepresentation, headerURL.fileSystemRepresentation,
+                                                       directory.fileSystemRepresentation, RxToolchain::EmbeddedHeaders());
+            NSString* diagnostics = [NSString stringWithUTF8String:part.result.diagnostics.c_str()];
+            if (!part.result.success) {
+                [self report:[NSString stringWithFormat:@"Compile failed after %.2f s:\n%@", part.seconds, diagnostics]];
+            } else {
+                NSURL* object = [NSURL fileURLWithPath:[NSString stringWithUTF8String:part.object.c_str()]];
+                NSData* objectData = [NSData dataWithContentsOfURL:object];
+                NSDictionary* record = @{@"kind": @"RecompileX on-device part compile", @"source": sourceURL.lastPathComponent,
+                                         @"sourceSHA256": sourceData ? [self sha256:sourceData] : @"unreadable",
+                                         @"object": object.lastPathComponent, @"objectBytes": @(objectData.length),
+                                         @"objectSHA256": objectData ? [self sha256:objectData] : @"unreadable",
+                                         @"seconds": @(part.seconds), @"target": @(RxToolchain::GameTarget)};
+                NSData* json = [NSJSONSerialization dataWithJSONObject:record options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys error:nullptr];
+                NSURL* report = [directory URLByAppendingPathComponent:@"part-compile.json"];
+                [json writeToURL:report atomically:YES];
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [self report:[NSString stringWithFormat:@"Compiled %@ in %.2f s: %lu bytes, object SHA-256 %@.",
+                        sourceURL.lastPathComponent, part.seconds, (unsigned long)objectData.length, record[@"objectSHA256"]]];
+                    UIActivityViewController* share = [[UIActivityViewController alloc] initWithActivityItems:@[object, report] applicationActivities:nil];
+                    share.popoverPresentationController.sourceView = self.view;
+                    share.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
+                    [self presentViewController:share animated:YES completion:nil];
+                });
+            }
+        } catch (const std::exception& error) {
+            [self report:[NSString stringWithFormat:@"Part compile failed: %s", error.what()]];
+        }
+        compilingInProgress.store(false);
+      }
+    });
+}
+#endif
 
 - (void)packageGameWithURLs:(NSArray<NSURL*>*)urls {
     NSURL* baseURL = nil;
@@ -355,12 +479,20 @@ static std::atomic_bool packagingCancelled{false};
         [self packageGameWithURLs:urls];
         return;
     }
+#if defined(RXPROBE_TOOLCHAIN)
+    if (self.pickingPart) {
+        self.pickingPart = NO;
+        [self compilePartWithURLs:urls];
+        return;
+    }
+#endif
     NSURL* templateURL = urls.firstObject;
     if (!templateURL) return;
     packagingCancelled.store(false, std::memory_order_release);
     packagingInProgress.store(true, std::memory_order_release);
     NSURL* challengeURL = self.generatedImage;
     const auto challengeValue = self.generatedChallenge;
+    const BOOL compiled = self.compiledChallenge;
     __block NSURL* ipaURL = nil;
     __block NSURL* zipURL = nil;
     [self report:@"Template validation: bounded ZIP and bundle checks. Tap Package IPA again to cancel at a checkpoint."];
@@ -461,6 +593,12 @@ static std::atomic_bool packagingCancelled{false};
                                      @"LC_LOAD_DYLIB", @"LC_UUID", @"LC_BUILD_VERSION", @"LC_CODE_SIGNATURE"],
                                      @"installName": @"@rpath/RxProbe.dylib", @"exports": @[@"_rx_probe"] },
                                  @"bundleIdentifier": packagedBundleID};
+        if (compiled) {
+            NSMutableDictionary* compiledRecord = [record mutableCopy];
+            [compiledRecord removeObjectForKey:@"machO"];
+            compiledRecord[@"generator"] = @"in-process clang and lld";
+            record = compiledRecord;
+        }
         NSData* recordData = [NSJSONSerialization dataWithJSONObject:record options:NSJSONWritingPrettyPrinted error:nullptr];
         if (!recordData) throw std::runtime_error("cannot serialize challenge metadata");
         const auto libraryPath = [[appRoot stringByAppendingString:@"Frameworks/RxProbeChallenge.dylib"] UTF8String];
@@ -604,7 +742,16 @@ static std::atomic_bool packagingCancelled{false};
     tests.distribution = UIStackViewDistributionFillEqually;
     sharing.distribution = UIStackViewDistributionFillEqually;
     games.distribution = UIStackViewDistributionFillEqually;
-    UIStackView* stack = [[UIStackView alloc] initWithArrangedSubviews:@[tests, games, self.status, sharing]];
+#if defined(RXPROBE_TOOLCHAIN)
+    UIStackView* compiler = [[UIStackView alloc] initWithArrangedSubviews:@[
+        [self button:@"5. Compile Challenge" action:@selector(compileChallenge:)],
+        [self button:@"6. Compile Part" action:@selector(compilePart:)]]];
+    compiler.distribution = UIStackViewDistributionFillEqually;
+    NSArray<UIView*>* rows = @[tests, games, compiler, self.status, sharing];
+#else
+    NSArray<UIView*>* rows = @[tests, games, self.status, sharing];
+#endif
+    UIStackView* stack = [[UIStackView alloc] initWithArrangedSubviews:rows];
     stack.axis = UILayoutConstraintAxisVertical;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:stack];

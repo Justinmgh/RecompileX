@@ -108,7 +108,8 @@ cmake -S "$repo_root/tools/ios/probe" -B "$build_dir" -G Xcode \
     -DCMAKE_OSX_SYSROOT=iphoneos \
     -DCMAKE_OSX_ARCHITECTURES="$target_arch" \
     -DCMAKE_OSX_DEPLOYMENT_TARGET="$deployment_target" \
-    -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$configure_log"
+    -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO \
+    -DRX_LLVM_IOS_PREFIX="${RX_LLVM_IOS_PREFIX:-}" 2>&1 | tee "$configure_log"
 
 python3 "$script_dir/probe/preflight.py" --root "$repo_root" --build-dir "$build_dir"
 

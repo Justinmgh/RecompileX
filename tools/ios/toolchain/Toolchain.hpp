@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -36,6 +37,24 @@ std::vector<Result> CompileAll(const std::vector<std::vector<std::string>>& comm
                                const std::atomic_bool* cancelled = nullptr,
                                const std::function<void(std::size_t index, const Result& result)>& finished = {});
 Result Link(const std::vector<std::string>& arguments);
+
+struct Challenge {
+    std::filesystem::path library;
+    std::uint32_t expected = 0;
+    Result compile;
+    Result link;
+};
+
+struct PartBuild {
+    std::filesystem::path object;
+    Result result;
+    double seconds = 0;
+};
+
+std::vector<VirtualFile> EmbeddedHeaders();
+Challenge BuildChallenge(const std::filesystem::path& directory, std::uint16_t value, const std::vector<VirtualFile>& headers);
+PartBuild CompilePart(const std::filesystem::path& source, const std::filesystem::path& moduleHeader, const std::filesystem::path& directory,
+                      const std::vector<VirtualFile>& headers);
 
 }
 

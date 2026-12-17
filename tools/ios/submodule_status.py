@@ -9,7 +9,7 @@ def _git(directory, *args, check=True):
 
 def _optional_gitlink(root, path, revision):
     components = pathlib.PurePosixPath(path).parts
-    for count in range(len(components) - 1, 0, -1):
+    for count in range(len(components) - 1, -1, -1):
         parent = root.joinpath(*components[:count])
         config = parent / ".gitmodules"
         if not config.is_file():

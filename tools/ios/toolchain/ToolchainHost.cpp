@@ -104,6 +104,31 @@ int main(int argc, char** argv) {
             return Report(RxToolchain::Link(arguments));
         }
         if (mode == "game" && argc >= 8) return Game(argv, argc);
+        if (mode == "headers" && argc == 3) {
+            const auto loaded = RxToolchain::LoadHeaders(std::filesystem::path(argv[2]) / "rx");
+            const auto embedded = RxToolchain::EmbeddedHeaders();
+            const bool same = loaded.size() == embedded.size() &&
+                std::equal(loaded.begin(), loaded.end(), embedded.begin(), [](const auto& left, const auto& right) {
+                    return left.path == right.path && left.contents == right.contents;
+                });
+            std::cout << "{\"headers\":" << embedded.size() << ",\"identical\":" << (same ? "true" : "false") << "}\n";
+            return same ? 0 : 1;
+        }
+        if (mode == "part" && argc == 6) {
+            const auto headers = RxToolchain::LoadHeaders(std::filesystem::path(argv[2]) / "rx");
+            const auto part = RxToolchain::CompilePart(argv[3], argv[4], argv[5], headers);
+            std::cout << "{\"success\":" << (part.result.success ? "true" : "false") << ",\"object\":" << Json(part.object.string())
+                      << ",\"seconds\":" << part.seconds << ",\"diagnostics\":" << Json(part.result.diagnostics) << "}\n";
+            return part.result.success ? 0 : 1;
+        }
+        if (mode == "challenge" && argc == 5) {
+            const auto headers = RxToolchain::LoadHeaders(std::filesystem::path(argv[2]) / "rx");
+            const auto challenge = RxToolchain::BuildChallenge(argv[3], static_cast<std::uint16_t>(std::stoul(argv[4])), headers);
+            std::cout << "{\"compiled\":" << (challenge.compile.success ? "true" : "false") << ",\"linked\":" << (challenge.link.success ? "true" : "false")
+                      << ",\"expected\":" << challenge.expected << ",\"library\":" << Json(challenge.library.string())
+                      << ",\"diagnostics\":" << Json(challenge.compile.diagnostics + challenge.link.diagnostics) << "}\n";
+            return challenge.link.success ? 0 : 1;
+        }
         std::cerr << "usage: toolchain_host compile <rx-include> <generated-dir> <source> <object> | assemble <include-dir> <source> <object> |"
                      " run <clang arguments...> | link <ld64.lld arguments...> |"
                      " game <rx-include> <generated-dir> <image-dir> <objects-dir> <output> <jobs> <link input>...\n";

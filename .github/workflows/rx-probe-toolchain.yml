@@ -1,0 +1,120 @@
+name: RxProbe with on-device toolchain
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "GitHub-hosted macOS runner"
+        type: choice
+        options:
+          - macos-15
+          - macos-26
+        default: macos-15
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  rx-probe-toolchain:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 300
+    defaults:
+      run:
+        shell: bash
+    env:
+      IOS_BUILD_JOBS: "3"
+      IOS_DEPLOYMENT_TARGET: "18.0"
+      RX_LLVM_IOS_PREFIX: ${{ github.workspace }}/../llvm-ios
+      CCACHE_DIR: ${{ github.workspace }}/../ccache-llvm-ios
+      CCACHE_MAXSIZE: 4G
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Select Xcode and verify host and target architectures
+        env:
+          RUNNER_LABEL: ${{ inputs.runner }}
+        run: bash tools/ios/prepare-hosted-runner.sh "$RUNNER_LABEL"
+
+      - name: Install native build tools
+        run: brew install cmake ninja ccache
+
+      - name: Cache keys
+        id: keys
+        run: |
+          revision=$(git ls-tree HEAD 3rdparty/llvm-project | awk '{ print $3 }')
+          script=$(shasum -a 256 tools/ios/build-llvm-ios.sh | awk '{ print $1 }')
+          xcode=$(xcodebuild -version | shasum -a 256 | awk '{ print $1 }')
+          echo "llvm=llvm-ios-$revision-$script-$xcode" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: prefix
+        with:
+          path: ${{ env.RX_LLVM_IOS_PREFIX }}
+          key: ${{ steps.keys.outputs.llvm }}
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: steps.prefix.outputs.cache-hit != 'true'
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ steps.keys.outputs.llvm }}-${{ github.sha }}
+          restore-keys: ccache-${{ steps.keys.outputs.llvm }}-
+
+      - name: Build LLVM, clang and lld for iOS
+        run: bash tools/ios/build-llvm-ios.sh "$RX_LLVM_IOS_PREFIX"
+
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: steps.prefix.outputs.cache-hit != 'true'
+        with:
+          path: ${{ env.RX_LLVM_IOS_PREFIX }}
+          key: ${{ steps.keys.outputs.llvm }}
+
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        if: always() && steps.prefix.outputs.cache-hit != 'true'
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ steps.keys.outputs.llvm }}-${{ github.sha }}
+
+      - name: Build and package unsigned IPA
+        run: bash tools/ios/build-rx-probe.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: RxProbe-toolchain-unsigned
+          path: |
+            RxProbe-unsigned.ipa
+            RxProbe-unsigned.zip
+            RxProbe-unsigned-manifest.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retain compiled-app recovery archive (not installable)
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: RxProbe-toolchain-compiled-app-recovery-not-installable
+          path: build-rx-probe/RxProbe-compiled-recovery-not-installable.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Retain unvalidated diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: RxProbe-toolchain-unvalidated-diagnostics
+          path: |
+            build-llvm-ios/*.log
+            build-rx-probe/rxprobe-cmake-configure.log
+            build-rx-probe/rxprobe-target-settings.log
+            build-rx-probe/rxreference-target-settings.log
+            build-rx-probe/rxprobe-build-settings.log
+            build-rx-probe/rxprobe-xcodebuild.log
+            build-rx-probe/rxprobe-app-provenance.json
+            build-rx-probe/RxProbe-compiled-recovery-not-installable.tar.gz
+            build-rx-probe/unvalidated-candidate.*/**
+          if-no-files-found: warn
+          retention-days: 7

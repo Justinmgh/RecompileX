@@ -236,7 +236,7 @@ Phase C runs clang and lld inside an app on the phone. The plan has five steps:
 3. Drive clang and lld in-process from C++ on Linux first, against LLVM 18
    built from source, with the same API the phone uses. Done.
 4. Build LLVM, clang and lld for iOS ARM64 once as static libraries. This is a
-   macOS build and needs explicit authorization.
+   macOS build and needs explicit authorization. Prepared.
 5. On the phone: compile and link a small challenge, then one real Dreaming
    Sarah part, and compare the object with the Linux reference.
 
@@ -310,6 +310,45 @@ assembly with `.incbin`, repeated and failing links, and a small game built on
 two threads, comparing each object and the library with the command-line tools
 where they are installed. The tests need an LLVM build, so they are not part
 of `test-host.sh`.
+
+Step 4 is prepared and has not run. `3rdparty/llvm-project` is pinned to
+`llvmorg-18.1.3` (`ae96967dcb2001160069230bbb94d549384b28c1`) with
+`update = none`, so `git submodule update --init` and the existing iOS builds
+skip it; `tools/ios/submodule_status.py` now accepts an optional submodule at
+the top level as well as inside another submodule. `tools/ios/build-llvm-ios.sh <prefix>`
+fetches only that revision's LLVM, clang, lld and CMake sources (sparse,
+depth 1, about 300 MB), builds `llvm-tblgen` and `clang-tblgen` for the Mac,
+then builds clang, lld and the AArch64 back end for `arm64-apple-ios18.0` as
+static libraries (tools, tests, plugins, ARCMT, the static analyzer and
+optional compression and terminal libraries are off), and installs their
+headers, archives, LLVM's `LICENSE.TXT` and a manifest into the prefix. A
+prefix whose manifest key (revision, script hash, Xcode version and
+deployment target) matches is reused. With `RX_LLVM_IOS_PREFIX` set,
+`build-rx-probe.sh` builds RxProbe with the toolchain, the rx headers embedded
+(`EmbedHeaders.cmake`), `cc1as_main.cpp` from the submodule and LLVM's
+license in the bundle, and adds two buttons:
+
+- **5. Compile Challenge** writes two small C++ files that use the rx
+  headers, compiles them on two threads and links them into
+  `RxProbeChallenge.dylib` in-process, then **3. Package IPA** packages it as
+  in Phase A (its record names the generator and omits the hand-built image's
+  layout). After LiveContainer import, the packaged app must return the
+  random value natively.
+- **6. Compile Part** takes one generated `.cpp` part and its `Module.hpp`
+  from Files, compiles the part on the phone and shares the object and a JSON
+  record with its SHA-256 and time, to compare with the Linux object.
+
+The run is `rxprobe-toolchain-ipa` on Codemagic (M2, 5 jobs, 120-minute cap,
+prefix and ccache cached) or **RxProbe with on-device toolchain** in GitHub
+Actions (manual, `main` only, 300-minute cap, prefix and ccache in the
+Actions cache; free for this public fork). A first run builds LLVM, about
+2,500 compile steps: roughly 40 to 70 minutes on Codemagic's M2 or 2 to 3
+hours on GitHub's 3-core `macos-15`. Later runs reuse the prefix. Risks that
+only the run can settle: whether LLVM 18.1.3 cross-builds for iOS without
+patches (its process code already handles iOS, and no library calls
+`system()`), the size of the app's link with the LLVM archives, and the
+stack, memory and time on the phone. Without the prefix, RxProbe builds as
+before.
 
 ## Brand an existing unsigned IPA
 

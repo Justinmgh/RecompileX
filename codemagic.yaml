@@ -28,6 +28,43 @@ workflows:
       - build-rx-probe/RxProbe-compiled-recovery-not-installable.tar.gz
       - build-rx-probe/Release-iphoneos/RxProbe.app/**
       - build-rx-probe/unvalidated-candidate.*/**
+  rxprobe-toolchain-ipa:
+    name: RxProbe with on-device toolchain
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: "26.6"
+      vars:
+        IOS_TARGET_ARCH: arm64
+        IOS_DEPLOYMENT_TARGET: "18.0"
+        IOS_BUILD_JOBS: "5"
+        CCACHE_MAXSIZE: 4G
+    cache:
+      cache_paths:
+        - ~/Library/Caches/recompilex/codemagic/llvm-ios/prefix
+        - ~/Library/Caches/recompilex/codemagic/llvm-ios/ccache
+    scripts:
+      - name: Verify manual trusted main and M2 toolchain
+        script: bash tools/ios/verify-codemagic-build-context.sh
+      - name: Install native build tools
+        script: brew install cmake ninja ccache
+      - name: Build LLVM, clang and lld for iOS
+        script: CCACHE_DIR="$HOME/Library/Caches/recompilex/codemagic/llvm-ios/ccache" bash tools/ios/build-llvm-ios.sh "$HOME/Library/Caches/recompilex/codemagic/llvm-ios/prefix"
+      - name: Build and package unsigned IPA
+        script: RX_LLVM_IOS_PREFIX="$HOME/Library/Caches/recompilex/codemagic/llvm-ios/prefix" bash tools/ios/build-rx-probe.sh "$CM_BUILD_DIR/RxProbe-unsigned.ipa"
+    artifacts:
+      - RxProbe-unsigned.ipa
+      - RxProbe-unsigned.zip
+      - RxProbe-unsigned-manifest.json
+      - build-llvm-ios/*.log
+      - build-rx-probe/rxprobe-cmake-configure.log
+      - build-rx-probe/rxprobe-target-settings.log
+      - build-rx-probe/rxreference-target-settings.log
+      - build-rx-probe/rxprobe-build-settings.log
+      - build-rx-probe/rxprobe-xcodebuild.log
+      - build-rx-probe/rxprobe-app-provenance.json
+      - build-rx-probe/RxProbe-compiled-recovery-not-installable.tar.gz
+      - build-rx-probe/unvalidated-candidate.*/**
   recompilex-ios-libraries:
     name: RecompileX iOS libraries
     instance_type: mac_mini_m2
