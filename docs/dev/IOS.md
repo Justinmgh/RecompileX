@@ -234,7 +234,7 @@ Phase C runs clang and lld inside an app on the phone. The plan has five steps:
    RxPlayer libraries' export tries, so the game links without the
    libraries' own files or an SDK. Done.
 3. Drive clang and lld in-process from C++ on Linux first, against LLVM 18
-   built from source, with the same API the phone uses.
+   built from source, with the same API the phone uses. Done.
 4. Build LLVM, clang and lld for iOS ARM64 once as static libraries. This is a
    macOS build and needs explicit authorization.
 5. On the phone: compile and link a small challenge, then one real Dreaming
@@ -280,6 +280,36 @@ export-trie commands, object symbol kinds, `DT_NEEDED`, the selection rules,
 quoting in `libSystem.tbd`, determinism, malformed input and cleanup; where
 clang and `ld64.lld` are installed it also checks that linking against a stub
 gives the same output as linking against the real library.
+
+Step 3: `tools/ios/toolchain/Toolchain.*` compiles, assembles and links in one
+process with no child processes, as an iOS app must. `Compile` hands the same
+arguments `convert_game.py` uses to clang's driver, which plans the jobs, and
+runs each job in-process: `-cc1` through a `CompilerInstance` and `-cc1as`
+through clang's assembler entry point, `clang/tools/driver/cc1as_main.cpp`,
+compiled from the LLVM sources. Darwin preprocesses `.s` files, so assembling
+`Image.s` is two jobs. The driver's `-disable-free`, which leaks each
+compile's memory on purpose, is dropped. The rx headers are served from memory
+under `/recompilex/include`, so the app carries them inside its binary.
+`CompileAll` runs the files on several threads, each with a 16 MiB stack
+(clang recurses deeply on the large generated functions, and iOS gives other
+threads 512 KiB), and stops scheduling after the first failure. `Link` calls
+lld's `lldMain` with the Mach-O driver; lld recovers from its own fatal errors
+and reports whether it can run again. Diagnostics are returned as text;
+assembler messages still go to standard error. Linking is serialized, and so is
+assembling, because `cc1as_main` installs a process-wide error handler.
+
+On Linux it was built with `build-host.sh` against the clang and LLVM 18.1.3
+shared libraries of the distribution and lld's Mach-O libraries built from the
+`llvmorg-18.1.3` sources, whose headers it also uses. Compiled in-process from
+in-memory headers, `Module.cpp` and `Part0013.cpp` are byte-identical to the
+command-line objects; `Image.s` assembles to the same object as `clang` does;
+and linking the 35 objects against the step 2 stubs, twice in one process
+(0.24 s for both), gives the same `Game.dylib` as `ld64.lld`.
+`test_toolchain.py` checks in-memory headers, error reporting, preprocessed
+assembly with `.incbin`, repeated and failing links, and a small game built on
+two threads, comparing each object and the library with the command-line tools
+where they are installed. The tests need an LLVM build, so they are not part
+of `test-host.sh`.
 
 ## Brand an existing unsigned IPA
 
