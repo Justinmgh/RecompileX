@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#090a0d">
-  <meta name="description" content="RecompileX is an experimental native PS5-to-ARM64 game recompilation project for iOS, now with the compiler running on the iPhone itself. Recompile locally. Play natively.">
+  <meta name="description" content="RecompileX is an experimental native PS5-to-ARM64 game recompilation project for iOS that can convert a game entirely on the iPhone. Recompile locally. Play natively.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="RecompileX — Recompile locally. Play natively.">
   <meta property="og:description" content="Native PS5-to-ARM64 game recompilation for iOS, with demonstrated gameplay through LiveContainer.">
@@ -39,7 +39,7 @@
         <p class="eyebrow"><span class="status-dot" aria-hidden="true"></span> Native game recompilation for iOS</p>
         <h1 id="hero-title">Recompile locally.<br><span>Play natively.</span></h1>
         <p class="hero-lede">RecompileX is an experimental project translating PS5 game code into native ARM64 programs for iOS.</p>
-        <p class="hero-detail">Dreaming Sarah has reached interactive gameplay through LiveContainer. The iPhone now runs the compiler itself: on December 17, 2026 it compiled every part of the game on the device. Full offline conversion to gameplay is in testing.</p>
+        <p class="hero-detail">Dreaming Sarah now goes from its original game files to native gameplay entirely on the iPhone. On December 17, 2026 the phone converted the game offline in 27 minutes, with no computer involved, and the result was played through LiveContainer.</p>
         <div class="hero-actions">
           <a class="button button-primary" href="#gameplay">See the gameplay <span aria-hidden="true">↓</span></a>
           <a class="button button-secondary" href="https://github.com/icbto09/RecompileX" target="_blank" rel="noopener noreferrer">Explore the repository <span aria-hidden="true">↗</span></a>
@@ -59,12 +59,12 @@
       </div>
     </section>
 
-    <section class="milestone-band" aria-label="First gameplay milestone">
+    <section class="milestone-band" aria-label="Fully on-device milestone">
       <div class="section-shell milestone-inner">
-        <span class="milestone-mark" aria-hidden="true">01</span>
+        <span class="milestone-mark" aria-hidden="true">02</span>
         <div>
-          <p class="eyebrow">First gameplay milestone</p>
-          <p class="milestone-copy">Interactive Dreaming Sarah scenes, graphics, music, sound effects and controller input on a physical iPhone through LiveContainer.</p>
+          <p class="eyebrow">Fully on-device milestone</p>
+          <p class="milestone-copy">Dreaming Sarah converted from its original game files on a physical iPhone, offline and with no computer, then played natively with graphics, music, sound effects and controller input.</p>
         </div>
         <a href="#gameplay" class="text-link">View tested scenes <span aria-hidden="true">↘</span></a>
       </div>
@@ -135,7 +135,7 @@
             <p>Import the unsigned iOS app and launch it on the device.</p>
           </article>
         </div>
-        <p class="architecture-caption"><span class="red-rule" aria-hidden="true"></span> The proven conversion path runs on a computer. The fully offline, on-device compiler is in testing: the iPhone already generates, compiles, links and packages native code, and has compiled all of Dreaming Sarah. We will mark it complete only after a game converted on the phone is played.</p>
+        <p class="architecture-caption"><span class="red-rule" aria-hidden="true"></span> The fully offline, on-device compiler works end to end: on December 17, 2026 the iPhone converted Dreaming Sarah from its original files in 27 minutes, and the game was played natively. Its game code is byte-identical to the desktop build. Converting on a computer remains available.</p>
       </div>
     </section>
 
@@ -166,17 +166,17 @@
           <span class="roadmap-state" aria-label="Complete">✓</span>
           <div><p class="roadmap-meta"><span class="roadmap-label">On device · Phase C</span><time class="roadmap-date" datetime="2026-12-17">Dec 17, 2026</time></p><h3>Compiler and linker on the iPhone</h3><p>Clang and LLD run inside the app. A real Dreaming Sarah part compiles in under 5 seconds, byte-identical to the desktop build.</p></div>
         </li>
+        <li class="roadmap-item is-done">
+          <span class="roadmap-state" aria-label="Complete">✓</span>
+          <div><p class="roadmap-meta"><span class="roadmap-label">On device · Phase D</span><time class="roadmap-date" datetime="2026-12-17">Dec 17, 2026</time></p><h3>Whole-game conversion on the iPhone</h3><p>The phone converts all of Dreaming Sarah in 27 minutes, producing the same game code as the desktop build.</p></div>
+        </li>
+        <li class="roadmap-item is-done">
+          <span class="roadmap-state" aria-label="Complete">✓</span>
+          <div><p class="roadmap-meta"><span class="roadmap-label">End to end</span><time class="roadmap-date" datetime="2026-12-17T14:03-08:00">Dec 17, 2026 · 2:03 PM PST</time></p><h3>Offline conversion from game files to gameplay</h3><p>Original game files in, playable native app out, entirely on the iPhone with no computer or network, then played with graphics, audio and a controller.</p></div>
+        </li>
         <li class="roadmap-item is-next">
-          <span class="roadmap-state" aria-label="In testing">06</span>
-          <div><p class="roadmap-meta"><span class="roadmap-label">In testing · Phase D</span><span class="roadmap-date">Started <time datetime="2026-12-17">Dec 17, 2026</time></span></p><h3>Whole-game conversion on the iPhone</h3><p>The first run compiled all 35 parts of Dreaming Sarah on the phone. A fix for the final steps is in testing.</p></div>
-        </li>
-        <li class="roadmap-item">
-          <span class="roadmap-state" aria-label="Next">07</span>
-          <div><p class="roadmap-meta"><span class="roadmap-label">Next</span><span class="roadmap-date roadmap-date-pending">Awaiting confirmation</span></p><h3>Offline conversion from game files to gameplay</h3><p>Original game files in, playable native app out, entirely on the iPhone with no computer or network.</p></div>
-        </li>
-        <li class="roadmap-item">
-          <span class="roadmap-state" aria-label="Planned">08</span>
-          <div><p class="roadmap-meta"><span class="roadmap-label">Planned</span></p><h3>Game library, menus and controls</h3><p>One player holding all converted games, with RecompileX menus, on-screen controls and a diagnostics overlay.</p></div>
+          <span class="roadmap-state" aria-label="Next">08</span>
+          <div><p class="roadmap-meta"><span class="roadmap-label">Next</span></p><h3>Game library, menus and controls</h3><p>One player holding all converted games, with RecompileX menus, on-screen controls and a diagnostics overlay.</p></div>
         </li>
       </ol>
     </section>
@@ -190,7 +190,7 @@
         </div>
         <div class="start-grid">
           <article class="start-card">
-            <p class="start-status is-testing">In testing</p>
+            <p class="start-status is-new">New</p>
             <h3>Convert on your iPhone</h3>
             <p>Pick your game's folder and the RecompileX player, and the phone does the rest. No computer, no uploads.</p>
             <ul class="start-needs">

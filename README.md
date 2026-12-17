@@ -1,19 +1,19 @@
 <p align="center"><img src="docs/assets/branding/recompilex-logo.webp" width="300" alt="RecompileX logo"></p>
 <h1 align="center">RecompileX</h1>
 <p align="center"><strong>Recompile locally. Play natively.</strong></p>
-<p align="center">An experimental native PS5-to-ARM64 game recompilation project targeting iOS, with demonstrated gameplay through LiveContainer and the compiler now running on the iPhone itself.</p>
+<p align="center">An experimental native PS5-to-ARM64 game recompilation project targeting iOS that can convert a game entirely on the iPhone, with demonstrated gameplay through LiveContainer.</p>
 
 ## About
 
 RecompileX builds on AnyPS5 to translate PS5 x86-64 game code into native ARM64 code and run it on iOS through RxPlayer and LiveContainer. Our goal is fully offline, on-device recompilation, with no game uploads, cloud compilation dependency or CPU interpreter backend.
 
-Games can be converted on a computer today, and the resulting native game runs on iOS. The fully offline, on-device converter is in testing: the iPhone already generates, compiles, links and packages native code, and on December 17, 2026 it compiled all of Dreaming Sarah on the device.
+Games can be converted on the iPhone itself or on a computer, and the resulting native game runs on iOS. On December 17, 2026 an iPhone converted Dreaming Sarah from its original game files offline in 27 minutes, with no computer involved, and the converted game was played with graphics, audio and a controller. Its game code is byte-identical to the desktop build.
 
 ## Get started
 
 RecompileX converts a PS5 game you own into a native iPhone app. Your files stay on your device; RecompileX does not decrypt, download or share games.
 
-- **[Convert and play a game on your iPhone](docs/user/IOS-PLAY.md)**: no computer needed (in testing).
+- **[Convert and play a game on your iPhone](docs/user/IOS-PLAY.md)**: no computer needed.
 - **[Convert a game on a PC](docs/user/PC-CONVERT.md)**: Linux, or Windows with WSL.
 
 ## First playable title — Dreaming Sarah
@@ -50,8 +50,8 @@ Each step is checked on a physical iPhone before it is marked done; dates show w
 - [x] Phase A: native code generated on the iPhone, packaged and run natively, including in Airplane Mode (December 16, 2026)
 - [x] Phase B: game packaging on the iPhone (December 16, 2026)
 - [x] Phase C: clang and LLD on the iPhone, byte-identical to the desktop build (December 17, 2026)
-- [ ] Phase D: whole-game conversion on the iPhone (in testing since December 17, 2026)
-- [ ] Offline conversion from game files to gameplay, end to end on the iPhone (awaiting confirmation)
+- [x] Phase D: whole-game conversion on the iPhone, 27 minutes for Dreaming Sarah (December 17, 2026)
+- [x] Offline conversion from game files to gameplay, end to end on the iPhone (December 17, 2026, 2:03 PM PST)
 - [ ] Game library, RecompileX menus, on-screen controls and diagnostics in RxPlayer
 - [ ] Generic display lifecycle fixes and sustained gameplay validation
 - [ ] Additional game compatibility and performance improvements

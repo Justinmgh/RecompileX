@@ -706,7 +706,7 @@ h2 {
   text-transform: uppercase;
 }
 
-.start-status.is-testing {
+.start-status.is-new {
   border-color: rgba(227, 58, 67, 0.5);
   color: #ff8a90;
 }

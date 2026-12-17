@@ -386,6 +386,13 @@ package the IPA and the LiveContainer ZIP. Nothing runs as a child process.
   clear while the app runs: the first phone run compiled all 35 files and then
   found the base gone. Any Phase B game IPA also works as the base; its
   `Game.dylib` is replaced. Every stage logs its time as `<stage> done in N s`.
+- **Physical acceptance.** On December 17, 2026 the iPhone (A20 Pro, three
+  jobs) converted Dreaming Sarah offline in 1,625.9 s, almost all of it
+  compiling, and the converted game was played. Its `Game.dylib` matches the
+  Linux link in code and data; only `__unwind_info` and the UUID differ,
+  because lld's order for compact-unwind entries at the same address depends
+  on the host C++ library. Compare `__text` and the data sections, not the
+  whole file, when checking a phone conversion against Linux.
 
 With `RX_LLVM_IOS_PREFIX`, RxProbe also builds the relinker library, Zydis
 (the workflows check out `3rdparty/zydis`) and the converter, and gains

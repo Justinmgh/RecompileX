@@ -2,11 +2,11 @@
 
 RecompileX turns the code of a PS5 game you own into a native iPhone app, right on your phone. Your game files never leave the device, and nothing is uploaded.
 
-> **Status: in testing.** On December 17, 2026 the iPhone compiled every part of Dreaming Sarah on the device; a fix for the final steps is being tested. So far one game has been tested, and only some scenes have been played. Expect rough edges, and keep a copy of anything you care about. Prefer a computer? See [Convert a game on a PC](PC-CONVERT.md).
+> **Status: working, early.** On December 17, 2026 an iPhone converted Dreaming Sarah from its original files offline in 27 minutes and the game was played. So far that is the only game tested, and only some scenes have been played. Expect rough edges, and keep a copy of anything you care about. Prefer a computer? See [Convert a game on a PC](PC-CONVERT.md).
 
 ## What you need
 
-- **An iPhone with iOS 18 or newer.** Conversion is heavy work, so a recent iPhone helps: our test phone (A20 Pro) finished Dreaming Sarah in under 40 minutes.
+- **An iPhone with iOS 18 or newer.** Conversion is heavy work, so a recent iPhone helps: our test phone (A20 Pro) converted Dreaming Sarah in 27 minutes.
 - **LiveContainer,** already installed and working on your iPhone. RecompileX apps run inside it.
 - **Your own game files, already decrypted:** the game's folder with `eboot.bin` and the `sce_sys` folder inside. RecompileX does not decrypt, download or share games.
 - **Two RecompileX files:**
@@ -60,7 +60,7 @@ The app holds the game's code. The game's pictures, sounds and other data go int
 ## Step 6: Play
 
 1. Launch **RecompileX** from LiveContainer.
-2. Connect a Bluetooth controller (a GameSir G8+ has been tested). On-screen controls are coming.
+2. Connect a controller (a GameSir G8+ and a DualShock 4 have been tested). On-screen controls are coming.
 3. **Foldable iPhones:** if you see a black screen with sound, close the app, then launch it folded in landscape and unfold it afterwards.
 
 ## If something goes wrong
