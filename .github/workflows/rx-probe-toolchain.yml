@@ -67,6 +67,9 @@ jobs:
           key: ccache-${{ steps.keys.outputs.llvm }}-${{ github.sha }}
           restore-keys: ccache-${{ steps.keys.outputs.llvm }}-
 
+      - name: Fetch the pinned LLVM sources
+        run: bash tools/ios/fetch-llvm-source.sh
+
       - name: Build LLVM, clang and lld for iOS
         run: bash tools/ios/build-llvm-ios.sh "$RX_LLVM_IOS_PREFIX"
 
