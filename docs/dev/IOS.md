@@ -385,10 +385,24 @@ With `RX_LLVM_IOS_PREFIX`, RxProbe also builds the relinker library, Zydis
 (the workflows check out `3rdparty/zydis`) and the converter, and gains
 **7. Convert Game**: choose the game's folder (with `eboot.bin` and
 `sce_sys/param.json`), then the unsigned RxPlayer base IPA. RxProbe converts
-with one job per core, keeps the screen on, and shares
+with up to three jobs (the largest part needs about 1.5 GB and sets the total
+time on its own, so more jobs would add memory but not speed), keeps the
+screen on, and shares
 `RecompileX-Game-<id>.ipa`, its ZIP and a JSON record of the stages, times and
 hashes; tapping the button again cancels at the next checkpoint. The bundle
 identifier is the base's, so importing the ZIP replaces the installed game.
+
+On Linux, `convert_host` converted Dreaming Sarah's original `eboot.bin`
+against the RxPlayer base IPA in one process in 3,955 s with two jobs:
+unwrap 0.03 s, relink 0.23 s, translate 1.05 s (7,539 functions, 706,931
+instructions), image 0.07 s, compile 3,950 s (35 files), link inputs 0.43 s,
+link 0.08 s and package 2.8 s. Every stage matches the command-line path from
+the same sources: the unwrapped ELF, `app.elf`, the 34 translated files and
+the image files are byte-identical to `unwrap_self.py`, the relinker, `rx` and
+`rx_image`; the compiled objects to `clang`; `Game.dylib` (SHA-256
+`a8e37a322e97a08c39aeba1318fcaf8a85d77f2d3768dea7de24dbabcf3b34af`) to
+`convert_game.py`'s link against the real libraries; and the IPA and ZIP to
+`game_package_host`.
 
 ## Brand an existing unsigned IPA
 

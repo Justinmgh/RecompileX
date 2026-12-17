@@ -260,7 +260,7 @@ static std::atomic_bool conversionCancelled{false};
     NSURL* ipaURL = [documents URLByAppendingPathComponent:[NSString stringWithFormat:@"RecompileX-Game-%@.ipa", stamp]];
     NSURL* zipURL = [ipaURL URLByAppendingPathExtension:@"zip"];
     NSURL* reportURL = [documents URLByAppendingPathComponent:[NSString stringWithFormat:@"RecompileX-Game-%@-convert.json", stamp]];
-    const unsigned jobs = static_cast<unsigned>(std::max<NSUInteger>(1, NSProcessInfo.processInfo.activeProcessorCount));
+    const unsigned jobs = static_cast<unsigned>(std::clamp<NSUInteger>(NSProcessInfo.processInfo.activeProcessorCount, 1, 3));
     [self report:[NSString stringWithFormat:@"Converting %@ with %u jobs. Keep RxProbe open; the screen stays on. Tap 7. Convert Game again to cancel.",
         folder.lastPathComponent, jobs]];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
