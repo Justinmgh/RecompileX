@@ -304,7 +304,12 @@ shared libraries of the distribution and lld's Mach-O libraries built from the
 in-memory headers, `Module.cpp` and `Part0013.cpp` are byte-identical to the
 command-line objects; `Image.s` assembles to the same object as `clang` does;
 and linking the 35 objects against the step 2 stubs, twice in one process
-(0.24 s for both), gives the same `Game.dylib` as `ld64.lld`.
+(0.24 s for both), gives the same `Game.dylib` as `ld64.lld`. The whole title
+then ran in one process (`toolchain_host game`): the 32 parts, `Module.cpp`
+and the regenerated `Image.cpp` compiled from in-memory headers on two
+threads and `Image.s` assembled in 70 minutes on this 2-core machine
+(Part0029 alone took 59 of them), and the link took 0.09 s. All 35 objects
+and the `Game.dylib` are byte-identical to the converter's.
 `test_toolchain.py` checks in-memory headers, error reporting, preprocessed
 assembly with `.incbin`, repeated and failing links, and a small game built on
 two threads, comparing each object and the library with the command-line tools
