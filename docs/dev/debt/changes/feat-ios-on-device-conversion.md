@@ -1,0 +1,5 @@
+# TechnicalDebt
+
+## add Functional
+
+- [ConvertGame](../../tools/ios/convert/Convert.cpp) (iOS on-device conversion) - the conversion runs only while RxProbe stays in the foreground: iOS suspends it in the background, and an interrupted or cancelled conversion starts again from the beginning, because finished objects are not reused. Game patches are not applied, as with `convert_game.py`. Closes when: a conversion survives leaving the app and resumes from its finished stages.

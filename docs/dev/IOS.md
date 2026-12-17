@@ -357,6 +357,39 @@ patches (its process code already handles iOS, and no library calls
 stack, memory and time on the phone. Without the prefix, RxProbe builds as
 before.
 
+### Phase D on-device conversion
+
+`tools/ios/convert/Convert.*` runs the whole of `convert_game.py` in one
+process, in the same order and file layout: unwrap `eboot.bin`, relink it,
+translate it to C++, write the guest image, compile and assemble on all
+cores, write the link inputs from the base IPA, link `Game.dylib`, then
+package the IPA and the LiveContainer ZIP. Nothing runs as a child process.
+
+- **Unwrapping** is `tools/ios/convert/SelfUnwrap.*`, a C++ port of
+  `tools/unwrap_self.py` that keeps its integer semantics (128-bit
+  arithmetic, Python's floor modulo), its entropy check and its messages.
+  `test_self_unwrap.py` runs the script's own 115 tests against the port
+  through a shim; 9 of them inject faults into Python internals (`io.open`,
+  `Path.replace`, `secrets.token_hex`, the stream objects or the padding
+  constant) and are skipped by name. Only already-decrypted containers are
+  accepted, as before.
+- **Relinking** calls `Relinker::Conversion` with the options the command
+  line uses for `--no-patches` and the converter's empty `sce_module` folder.
+- **Translating and the guest image** call `rx::DiscoverFunctions`,
+  `rx::TranslateSplit` and `rx::WriteGuestImage`, with the converter's part
+  count (four per job, at least 32) and entry point.
+- **Compiling, link inputs, linking and packaging** are Phase B and C's
+  `CompileAll`, `WriteLinkInputs`, `Link`, `PackageGame` and `WrapStored`.
+
+With `RX_LLVM_IOS_PREFIX`, RxProbe also builds the relinker library, Zydis
+(the workflows check out `3rdparty/zydis`) and the converter, and gains
+**7. Convert Game**: choose the game's folder (with `eboot.bin` and
+`sce_sys/param.json`), then the unsigned RxPlayer base IPA. RxProbe converts
+with one job per core, keeps the screen on, and shares
+`RecompileX-Game-<id>.ipa`, its ZIP and a JSON record of the stages, times and
+hashes; tapping the button again cancels at the next checkpoint. The bundle
+identifier is the base's, so importing the ZIP replaces the installed game.
+
 ## Brand an existing unsigned IPA
 
 The RecompileX artwork can be applied to the known-good Dreaming Sarah IPA

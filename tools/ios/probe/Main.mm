@@ -9,6 +9,9 @@
 #if defined(RXPROBE_TOOLCHAIN)
 #include "Toolchain.hpp"
 #endif
+#if defined(RXPROBE_CONVERT)
+#include "Convert.hpp"
+#endif
 #include <dlfcn.h>
 #include <cstdlib>
 #include <exception>
@@ -44,6 +47,7 @@ static NSString* appendRecord(NSString* stage) {
 static std::atomic_bool packagingInProgress{false};
 static std::atomic_bool packagingCancelled{false};
 static std::atomic_bool compilingInProgress{false};
+static std::atomic_bool conversionCancelled{false};
 
 @interface RxProbeController : UIViewController <UIDocumentPickerDelegate>
 @property(nonatomic, strong) UITextView* status;
@@ -53,6 +57,9 @@ static std::atomic_bool compilingInProgress{false};
 @property(nonatomic) BOOL pickingGame;
 @property(nonatomic) BOOL pickingPart;
 @property(nonatomic) BOOL compiledChallenge;
+@property(nonatomic) BOOL pickingConvertFolder;
+@property(nonatomic) BOOL pickingConvertBase;
+@property(nonatomic, strong) NSURL* convertFolder;
 @end
 
 @implementation RxProbeController
@@ -208,9 +215,101 @@ static std::atomic_bool compilingInProgress{false};
     (void)controller;
     if (self.pickingGame) [self report:@"Game file selection cancelled."];
     if (self.pickingPart) [self report:@"Part selection cancelled."];
+    if (self.pickingConvertFolder || self.pickingConvertBase) [self report:@"Conversion cancelled before it started."];
     self.pickingGame = NO;
     self.pickingPart = NO;
+    self.pickingConvertFolder = NO;
+    self.pickingConvertBase = NO;
+    self.convertFolder = nil;
 }
+
+#if defined(RXPROBE_CONVERT)
+- (void)convertGame:(UIButton*)sender {
+    (void)sender;
+    if (compilingInProgress.load()) {
+        conversionCancelled.store(true);
+        [self report:@"Cancellation requested. The conversion stops at its next checkpoint."];
+        return;
+    }
+    [self report:[NSString stringWithFormat:@"\n%@ · Convert a game on this iPhone", NSDate.date]];
+    [self report:@"Step 1 of 2: choose your game's folder, the one that holds eboot.bin and sce_sys."];
+    UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeFolder]];
+    picker.delegate = self;
+    self.pickingConvertFolder = YES;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)convertWithBase:(NSURL*)base {
+    NSURL* folder = self.convertFolder;
+    self.convertFolder = nil;
+    if (!folder || !base) {
+        [self report:@"Choose the game folder and the base IPA."];
+        return;
+    }
+    if (compilingInProgress.exchange(true)) {
+        [self report:@"A compile or conversion is already running."];
+        return;
+    }
+    conversionCancelled.store(false);
+    const BOOL scoped = [folder startAccessingSecurityScopedResource];
+    UIApplication.sharedApplication.idleTimerDisabled = YES;
+    NSString* stamp = NSUUID.UUID.UUIDString;
+    NSURL* documents = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    NSURL* work = [[NSURL fileURLWithPath:NSTemporaryDirectory() isDirectory:YES]
+        URLByAppendingPathComponent:[@"RxConvert-" stringByAppendingString:stamp] isDirectory:YES];
+    NSURL* ipaURL = [documents URLByAppendingPathComponent:[NSString stringWithFormat:@"RecompileX-Game-%@.ipa", stamp]];
+    NSURL* zipURL = [ipaURL URLByAppendingPathExtension:@"zip"];
+    NSURL* reportURL = [documents URLByAppendingPathComponent:[NSString stringWithFormat:@"RecompileX-Game-%@-convert.json", stamp]];
+    const unsigned jobs = static_cast<unsigned>(std::max<NSUInteger>(1, NSProcessInfo.processInfo.activeProcessorCount));
+    [self report:[NSString stringWithFormat:@"Converting %@ with %u jobs. Keep RxProbe open; the screen stays on. Tap 7. Convert Game again to cancel.",
+        folder.lastPathComponent, jobs]];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      @autoreleasepool {
+        const auto start = std::chrono::steady_clock::now();
+        try {
+            RxConvert::ConvertOptions options;
+            options.jobs = jobs;
+            const auto result = RxConvert::ConvertGame(folder.fileSystemRepresentation, base.fileSystemRepresentation, work.fileSystemRepresentation,
+                ipaURL.fileSystemRepresentation, zipURL.fileSystemRepresentation, RxToolchain::EmbeddedHeaders(), options,
+                [self](const std::string& message) { [self report:[NSString stringWithUTF8String:message.c_str()]]; }, &conversionCancelled);
+            const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            NSMutableDictionary* stages = [NSMutableDictionary dictionary];
+            for (const auto& stage : result.stages) stages[[NSString stringWithUTF8String:stage.name.c_str()]] = @(stage.seconds);
+            NSMutableArray* libraries = [NSMutableArray array];
+            for (const auto& library : result.link.plan.libraries) [libraries addObject:[NSString stringWithUTF8String:library.c_str()]];
+            NSDictionary* record = @{@"kind": @"RecompileX on-device game conversion",
+                                     @"titleId": [NSString stringWithUTF8String:result.titleId.c_str()],
+                                     @"jobs": @(jobs), @"seconds": @(seconds), @"stages": stages,
+                                     @"functions": @(result.functions), @"instructions": @(result.instructions),
+                                     @"untranslatedInstructions": @(result.untranslated), @"compiledFiles": @(result.sources),
+                                     @"linkedLibraries": libraries, @"neededSymbols": @(result.link.neededSymbols),
+                                     @"gameLibrarySHA256": [NSString stringWithUTF8String:result.package.library.sha256.c_str()],
+                                     @"gameLibraryBytes": @(result.package.library.bytes),
+                                     @"ipaSHA256": [NSString stringWithUTF8String:result.package.ipaSHA256.c_str()],
+                                     @"ipaBytes": @(result.package.ipaBytes),
+                                     @"zipSHA256": [NSString stringWithUTF8String:result.stored.sha256.c_str()],
+                                     @"zipBytes": @(result.stored.bytes)};
+            NSData* json = [NSJSONSerialization dataWithJSONObject:record options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys error:nullptr];
+            [json writeToURL:reportURL atomically:YES];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self report:[NSString stringWithFormat:@"Converted %@ in %.0f s: Game.dylib SHA-256 %@, IPA SHA-256 %@. Import the ZIP through LiveContainer.",
+                    record[@"titleId"], seconds, record[@"gameLibrarySHA256"], record[@"ipaSHA256"]]];
+                UIActivityViewController* share = [[UIActivityViewController alloc] initWithActivityItems:@[zipURL, ipaURL, reportURL] applicationActivities:nil];
+                share.popoverPresentationController.sourceView = self.view;
+                share.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
+                [self presentViewController:share animated:YES completion:nil];
+            });
+        } catch (const std::exception& error) {
+            [self report:[NSString stringWithFormat:@"Conversion failed: %s", error.what()]];
+        }
+        [NSFileManager.defaultManager removeItemAtURL:work error:nullptr];
+        if (scoped) [folder stopAccessingSecurityScopedResource];
+        compilingInProgress.store(false);
+        dispatch_async(dispatch_get_main_queue(), ^{ UIApplication.sharedApplication.idleTimerDisabled = NO; });
+      }
+    });
+}
+#endif
 
 #if defined(RXPROBE_TOOLCHAIN)
 - (void)compileChallenge:(UIButton*)sender {
@@ -479,6 +578,25 @@ static std::atomic_bool compilingInProgress{false};
         [self packageGameWithURLs:urls];
         return;
     }
+#if defined(RXPROBE_CONVERT)
+    if (self.pickingConvertFolder) {
+        self.pickingConvertFolder = NO;
+        self.convertFolder = urls.firstObject;
+        [self report:[NSString stringWithFormat:@"Game folder: %@. Step 2 of 2: choose the unsigned RxPlayer base IPA.", self.convertFolder.lastPathComponent]];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeData] asCopy:YES];
+            picker.delegate = self;
+            self.pickingConvertBase = YES;
+            [self presentViewController:picker animated:YES completion:nil];
+        });
+        return;
+    }
+    if (self.pickingConvertBase) {
+        self.pickingConvertBase = NO;
+        [self convertWithBase:urls.firstObject];
+        return;
+    }
+#endif
 #if defined(RXPROBE_TOOLCHAIN)
     if (self.pickingPart) {
         self.pickingPart = NO;
@@ -748,7 +866,13 @@ static std::atomic_bool compilingInProgress{false};
         [self button:@"5. Compile Challenge" action:@selector(compileChallenge:)],
         [self button:@"6. Compile Part" action:@selector(compilePart:)]]];
     compiler.distribution = UIStackViewDistributionFillEqually;
+#if defined(RXPROBE_CONVERT)
+    UIStackView* conversion = [[UIStackView alloc] initWithArrangedSubviews:@[[self button:@"7. Convert Game" action:@selector(convertGame:)]]];
+    conversion.distribution = UIStackViewDistributionFillEqually;
+    NSArray<UIView*>* rows = @[tests, games, compiler, conversion, self.status, sharing];
+#else
     NSArray<UIView*>* rows = @[tests, games, compiler, self.status, sharing];
+#endif
 #else
     NSArray<UIView*>* rows = @[tests, games, self.status, sharing];
 #endif

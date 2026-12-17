@@ -48,6 +48,8 @@ workflows:
         script: bash tools/ios/verify-codemagic-build-context.sh
       - name: Install native build tools
         script: brew install cmake ninja ccache
+      - name: Check out Zydis for the on-device converter
+        script: git submodule update --init --recursive --depth 1 3rdparty/zydis
       - name: Build LLVM, clang and lld for iOS
         script: CCACHE_DIR="$HOME/Library/Caches/recompilex/codemagic/llvm-ios/ccache" bash tools/ios/build-llvm-ios.sh "$HOME/Library/Caches/recompilex/codemagic/llvm-ios/prefix"
       - name: Build and package unsigned IPA

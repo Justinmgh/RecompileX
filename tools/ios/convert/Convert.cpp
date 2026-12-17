@@ -1,0 +1,228 @@
+#include "Convert.hpp"
+#include "ElfImage.hpp"
+#include "GuestImage.hpp"
+#include "SelfUnwrap.hpp"
+#include "Translator.hpp"
+#include <relinker/pipeline/Conversion.hpp>
+#include <algorithm>
+#include <chrono>
+#include <fstream>
+#include <iterator>
+#include <optional>
+#include <stdexcept>
+#include <string_view>
+#include <system_error>
+
+namespace RxConvert {
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+class RelinkProgress final : public Domain::IProgress {
+public:
+    explicit RelinkProgress(const Reporter& report) : report_(report) {}
+    void Report(const Domain::ProgressEvent&) override {}
+    void Message(std::string_view message) override {
+        if (report_) report_("relink: " + std::string(message));
+    }
+
+private:
+    const Reporter& report_;
+};
+
+void CheckCancelled(const std::atomic_bool* cancelled) {
+    if (cancelled && cancelled->load()) throw std::runtime_error("conversion cancelled");
+}
+
+std::vector<std::uint8_t> ReadFile(const std::filesystem::path& path) {
+    std::error_code error;
+    if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(path, error)))
+        throw std::runtime_error("not a regular file: " + path.filename().string());
+    std::ifstream file(path, std::ios::binary);
+    if (!file) throw std::runtime_error("cannot read " + path.filename().string());
+    return std::vector<std::uint8_t>(std::istreambuf_iterator<char>(file), {});
+}
+
+void WriteFile(const std::filesystem::path& path, std::span<const std::uint8_t> bytes) {
+    std::ofstream file(path, std::ios::binary | std::ios::trunc);
+    file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    if (!file.flush()) throw std::runtime_error("cannot write " + path.filename().string());
+}
+
+void WriteText(const std::filesystem::path& path, const std::string& text) {
+    WriteFile(path, std::span(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()));
+}
+
+std::uint64_t Read64(std::span<const std::uint8_t> bytes, std::size_t offset) {
+    if (offset > bytes.size() || bytes.size() - offset < 8) throw std::runtime_error("truncated ELF field");
+    std::uint64_t value = 0;
+    for (int index = 7; index >= 0; --index) value = (value << 8) | bytes[offset + static_cast<std::size_t>(index)];
+    return value;
+}
+
+std::uint64_t Entry(std::span<const std::uint8_t> elf) {
+    if (elf.size() < 64 || elf[0] != 0x7f || elf[1] != 'E' || elf[2] != 'L' || elf[3] != 'F' || elf[4] != 2)
+        throw std::runtime_error("the unwrapped executable is not a 64-bit ELF");
+    return Read64(elf, 24);
+}
+
+std::uint64_t LowestLoad(std::span<const std::uint8_t> elf) {
+    Entry(elf);
+    const auto table = Read64(elf, 32);
+    const std::size_t size = static_cast<std::size_t>(elf[54] | elf[55] << 8);
+    const std::size_t count = static_cast<std::size_t>(elf[56] | elf[57] << 8);
+    std::optional<std::uint64_t> low;
+    for (std::size_t index = 0; index < count; ++index) {
+        const auto offset = static_cast<std::size_t>(table) + index * size;
+        if (offset + 24 > elf.size()) throw std::runtime_error("truncated program header");
+        const auto type = std::uint32_t(elf[offset]) | std::uint32_t(elf[offset + 1]) << 8 | std::uint32_t(elf[offset + 2]) << 16 |
+                          std::uint32_t(elf[offset + 3]) << 24;
+        const auto address = Read64(elf, offset + 16);
+        if (type == 1 && (!low || address < *low)) low = address;
+    }
+    return low.value_or(0);
+}
+
+}
+
+std::string TitleId(const std::filesystem::path& game) {
+    const auto parameters = game / "sce_sys" / "param.json";
+    std::error_code error;
+    if (std::filesystem::is_regular_file(parameters, error)) {
+        const auto bytes = ReadFile(parameters);
+        const std::string text(bytes.begin(), bytes.end());
+        const auto key = text.find("\"titleId\"");
+        if (key != std::string::npos) {
+            auto cursor = text.find_first_not_of(" \t\r\n", key + 9);
+            if (cursor != std::string::npos && text[cursor] == ':') {
+                cursor = text.find_first_not_of(" \t\r\n", cursor + 1);
+                if (cursor != std::string::npos && text[cursor] == '"') {
+                    const auto end = text.find('"', cursor + 1);
+                    const auto value = end == std::string::npos ? std::string() : text.substr(cursor + 1, end - cursor - 1);
+                    if (!value.empty() && value.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") == std::string::npos) return value;
+                }
+            }
+        }
+    }
+    auto name = game.filename().string();
+    if (name.empty()) name = game.parent_path().filename().string();
+    return name;
+}
+
+ConvertReport ConvertGame(const std::filesystem::path& game, const std::filesystem::path& baseIpa, const std::filesystem::path& work,
+                          const std::filesystem::path& outputIpa, const std::filesystem::path& outputZip,
+                          const std::vector<RxToolchain::VirtualFile>& headers, const ConvertOptions& options,
+                          const Reporter& report, const std::atomic_bool* cancelled) {
+    if (!std::filesystem::create_directory(work)) throw std::runtime_error("work directory already exists");
+    const auto root = std::filesystem::absolute(work).lexically_normal();
+    ConvertReport result;
+    const auto say = [&](const std::string& message) { if (report) report(message); };
+    const auto stage = [&](const char* name, auto&& body) {
+        CheckCancelled(cancelled);
+        say(std::string(name) + "...");
+        const auto start = Clock::now();
+        body();
+        result.stages.push_back({name, std::chrono::duration<double>(Clock::now() - start).count()});
+    };
+    result.titleId = TitleId(game);
+    say("title " + result.titleId);
+
+    std::vector<std::uint8_t> elf;
+    stage("unwrap", [&] {
+        elf = UnwrapSelf(ReadFile(game / "eboot.bin"), "eboot.bin");
+        std::filesystem::create_directories(root / "source" / "sce_module");
+        WriteFile(root / "source" / "eboot.elf", elf);
+    });
+
+    std::vector<std::uint8_t> application;
+    result.application = root / "app.elf";
+    stage("relink", [&] {
+        Relinker::ConversionInput input;
+        input.Executable = elf;
+        input.InputPath = root / "source" / "eboot.elf";
+        input.OutputPath = result.application;
+        input.ModuleRoot = root / "source";
+        Relinker::ConversionOptions relink;
+        relink.TargetName = "eboot.elf";
+        RelinkProgress progress(report);
+        application = Relinker::Conversion(progress).Convert(std::move(input), relink).Executable;
+        WriteFile(result.application, application);
+    });
+
+    const auto translated = root / "translated";
+    stage("translate", [&] {
+        const auto image = rx::ElfImage::Load(result.application);
+        const auto functions = rx::DiscoverFunctions(image, image.Functions());
+        const auto parts = options.parts ? options.parts : std::max<std::size_t>(32, static_cast<std::size_t>(options.jobs) * 4);
+        const auto translation = rx::TranslateSplit(image, functions, parts);
+        std::filesystem::create_directory(translated);
+        for (const auto& file : translation.files) WriteText(translated / file.name, file.source);
+        result.functions = translation.report.functions;
+        result.instructions = translation.report.instructions;
+        result.untranslated = translation.report.unsupportedInstructions;
+        say("translated " + std::to_string(result.functions) + " functions, " + std::to_string(result.instructions) + " instructions");
+    });
+
+    const auto imageDirectory = root / "image";
+    stage("image", [&] {
+        const auto layout = rx::ReadGuestImage(result.application);
+        rx::WriteGuestImage(layout, imageDirectory, rx::ObjectFormat::MachO, LowestLoad(application) + Entry(elf));
+    });
+
+    const auto objects = root / "objects";
+    stage("compile", [&] {
+        std::vector<std::filesystem::path> sources;
+        for (const auto& entry : std::filesystem::directory_iterator(translated))
+            if (entry.path().extension() == ".cpp") sources.push_back(entry.path());
+        std::stable_sort(sources.begin(), sources.end(), [](const auto& left, const auto& right) {
+            const auto leftSize = std::filesystem::file_size(left);
+            const auto rightSize = std::filesystem::file_size(right);
+            return leftSize != rightSize ? leftSize > rightSize : left < right;
+        });
+        sources.push_back(imageDirectory / "Image.cpp");
+        std::filesystem::create_directory(objects);
+        std::vector<std::vector<std::string>> commands;
+        for (const auto& source : sources)
+            commands.push_back(RxToolchain::GameCompileArguments(source, objects / (source.stem().string() + ".o"), translated));
+        commands.push_back(RxToolchain::GameAssembleArguments(imageDirectory / "Image.s", objects / "Image_s.o", imageDirectory));
+        result.sources = commands.size();
+        std::size_t done = 0;
+        const auto results = RxToolchain::CompileAll(commands, headers, std::max(1u, options.jobs), cancelled,
+            [&](std::size_t index, const RxToolchain::Result& compiled) {
+                ++done;
+                say("compiled " + std::to_string(done) + "/" + std::to_string(commands.size()) + " " +
+                    std::filesystem::path(commands[index][commands[index].size() - 3]).filename().string() + (compiled.success ? "" : " FAILED"));
+            });
+        CheckCancelled(cancelled);
+        for (std::size_t index = 0; index < results.size(); ++index)
+            if (!results[index].success)
+                throw std::runtime_error("compiling " + std::filesystem::path(commands[index][commands[index].size() - 3]).filename().string() +
+                                         " failed:\n" + results[index].diagnostics);
+    });
+
+    std::vector<std::filesystem::path> objectFiles;
+    stage("link inputs", [&] {
+        for (const auto& entry : std::filesystem::directory_iterator(objects)) objectFiles.push_back(entry.path());
+        std::sort(objectFiles.begin(), objectFiles.end());
+        result.link = RxIpa::WriteLinkInputs(baseIpa, options.executableName, objectFiles, result.application, root / "link");
+    });
+
+    result.gameLibrary = root / "Game.dylib";
+    stage("link", [&] {
+        std::vector<std::filesystem::path> inputs;
+        for (const auto& file : result.link.files) inputs.push_back(root / "link" / file);
+        const auto linked = RxToolchain::Link(RxToolchain::GameLinkArguments(objectFiles, inputs, result.gameLibrary));
+        if (!linked.success) throw std::runtime_error("linking failed:\n" + linked.diagnostics);
+    });
+
+    stage("package", [&] {
+        result.package = RxIpa::PackageGame(baseIpa, result.gameLibrary, outputIpa, options.executableName);
+        result.stored = RxIpa::WrapStored(outputIpa, "RecompileX-" + result.titleId + ".ipa", outputZip);
+        result.ipa = outputIpa;
+        result.zip = outputZip;
+    });
+    return result;
+}
+
+}

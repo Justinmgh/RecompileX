@@ -1,0 +1,52 @@
+#ifndef RX_IOS_CONVERT_HPP
+#define RX_IOS_CONVERT_HPP
+
+#include "LinkInputs.hpp"
+#include "Toolchain.hpp"
+#include <atomic>
+#include <cstddef>
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace RxConvert {
+
+struct ConvertOptions {
+    unsigned jobs = 2;
+    std::size_t parts = 0;
+    std::string executableName = "RxPlayer";
+};
+
+struct StageTime {
+    std::string name;
+    double seconds = 0;
+};
+
+struct ConvertReport {
+    std::string titleId;
+    std::filesystem::path application;
+    std::filesystem::path gameLibrary;
+    std::filesystem::path ipa;
+    std::filesystem::path zip;
+    std::size_t functions = 0;
+    std::size_t instructions = 0;
+    std::size_t untranslated = 0;
+    std::size_t sources = 0;
+    RxIpa::LinkInputs link;
+    RxIpa::GamePackage package;
+    RxIpa::StoredArchive stored;
+    std::vector<StageTime> stages;
+};
+
+using Reporter = std::function<void(const std::string& message)>;
+
+std::string TitleId(const std::filesystem::path& game);
+ConvertReport ConvertGame(const std::filesystem::path& game, const std::filesystem::path& baseIpa, const std::filesystem::path& work,
+                          const std::filesystem::path& outputIpa, const std::filesystem::path& outputZip,
+                          const std::vector<RxToolchain::VirtualFile>& headers, const ConvertOptions& options,
+                          const Reporter& report = {}, const std::atomic_bool* cancelled = nullptr);
+
+}
+
+#endif
