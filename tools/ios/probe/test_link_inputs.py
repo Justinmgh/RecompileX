@@ -309,6 +309,45 @@ class LinkInputsTests(unittest.TestCase):
         for name in report["files"]:
             self.assertEqual((output / name).read_bytes(), (repeat / name).read_bytes())
 
+    def test_write_stubs_imports_the_system_lacks(self):
+        base, application, objects = self.make_inputs(
+            {"libSceAgc.prx": ["_agc"], "libc.prx": ["_NotImplemented_nid_no_patch", "_memcpy_guest"]},
+            ["libSceAgc.prx"],
+            [[("_agc", 0x01, 0, 0), ("___stack_chk_fail", 0x01, 0, 0), ("_otIKRcJlh1A", 0x01, 0, 0), ("_a+b-c", 0x01, 0, 0)]])
+        output = self.root / "inputs"
+        result = run("write-system", "___stack_chk_fail", base, "RxPlayer", application, output, *objects)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["libraries"], ["libSceAgc.prx", "libc.prx"])
+        self.assertEqual(report["system"], ["___stack_chk_fail"])
+        self.assertEqual(report["missing"], ["_a+b-c", "_otIKRcJlh1A"])
+        self.assertEqual(report["missingSource"], "MissingImports.s")
+        self.assertNotIn("MissingImports.s", report["files"])
+        source = (output / "MissingImports.s").read_text()
+        self.assertIn('.globl "_otIKRcJlh1A"\n"_otIKRcJlh1A":\n', source)
+        self.assertIn('.globl "_a+b-c"\n', source)
+        self.assertEqual(source.count("    b _NotImplemented_nid_no_patch\n"), 2)
+        self.assertIn('.asciz "otIKRcJlh1A"', source)
+        stub = (output / "libSystem.tbd").read_text()
+        self.assertNotIn("otIKRcJlh1A", stub)
+
+    def test_write_without_lookup_keeps_every_leftover_as_system(self):
+        base, application, objects = self.make_inputs({"libc.prx": ["_c"]}, [], [[("_otIKRcJlh1A", 0x01, 0, 0)]])
+        result = run("write", base, "RxPlayer", application, self.root / "inputs", *objects)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["system"], ["_otIKRcJlh1A"])
+        self.assertEqual(report["missing"], [])
+        self.assertEqual(report["missingSource"], "")
+
+    def test_write_needs_a_handler_for_missing_imports(self):
+        base, application, objects = self.make_inputs({"libc.prx": ["_c"]}, [], [[("_otIKRcJlh1A", 0x01, 0, 0)]])
+        output = self.root / "inputs"
+        result = run("write-system", "", base, "RxPlayer", application, output, *objects)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no library exports _NotImplemented_nid_no_patch", result.stderr)
+        self.assertFalse(output.exists())
+
     def test_write_rejects_unprovided_runtime_symbols(self):
         base, application, objects = self.make_inputs({}, [], [[("__ZN2rx7MissingEv", 0x01, 0, 0), ("_Open_nid_no_patch", 0x01, 0, 0)]])
         output = self.root / "inputs"

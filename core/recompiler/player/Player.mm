@@ -606,7 +606,13 @@ void Report(NSString* message) {
 }
 
 - (void)windowBecameVisible:(NSNotification*)notification {
-    if ([notification.object isKindOfClass:[UIWindow class]]) [self watchWindow:notification.object];
+    if (![notification.object isKindOfClass:[UIWindow class]]) return;
+    UIWindow* window = notification.object;
+    [self watchWindow:window];
+    if (window != self.window && !self.window.hidden && [NSStringFromClass([window class]) hasPrefix:@"SDL_"]) {
+        Report(@"game window shown; hiding the starting screen");
+        self.window.hidden = YES;
+    }
 }
 
 - (void)watchWindow:(UIWindow*)window {

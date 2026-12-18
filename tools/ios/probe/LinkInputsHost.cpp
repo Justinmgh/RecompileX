@@ -1,9 +1,11 @@
 #include "LinkInputs.hpp"
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -66,17 +68,31 @@ int main(int argc, char** argv) {
             std::cout << Json(RxIpa::ReadNeededLibraries(Read(argv[2]))) << '\n';
             return 0;
         }
-        if (mode == "write" && argc >= 7) {
-            std::vector<std::filesystem::path> objects(argv + 6, argv + argc);
-            const auto inputs = RxIpa::WriteLinkInputs(argv[2], argv[3], objects, argv[4], argv[5]);
+        if ((mode == "write" && argc >= 7) || (mode == "write-system" && argc >= 8)) {
+            const auto first = mode == "write" ? 2 : 3;
+            std::vector<std::filesystem::path> objects(argv + first + 4, argv + argc);
+            RxIpa::SystemLookup lookup;
+            if (mode == "write-system") {
+                std::set<std::string> known;
+                std::string list = argv[2];
+                for (std::size_t start = 0; start <= list.size();) {
+                    const auto end = std::min(list.find(',', start), list.size());
+                    if (end > start) known.insert(list.substr(start, end - start));
+                    start = end + 1;
+                }
+                lookup = [known](const std::string& symbol) { return known.contains(symbol); };
+            }
+            const auto inputs = RxIpa::WriteLinkInputs(argv[first], argv[first + 1], objects, argv[first + 2], argv[first + 3], {}, lookup);
             std::cout << "{\"libraries\":" << Json(inputs.plan.libraries) << ",\"system\":" << Json(inputs.plan.system)
+                      << ",\"missing\":" << Json(inputs.plan.missing) << ",\"missingSource\":" << Json(inputs.missingSource)
                       << ",\"files\":" << Json(inputs.files) << ",\"objects\":" << inputs.objects
                       << ",\"neededSymbols\":" << inputs.neededSymbols << ",\"librariesRead\":" << inputs.librariesRead
                       << ",\"stubBytes\":" << inputs.stubBytes << "}\n";
             return 0;
         }
         std::cerr << "usage: link_inputs_host stub <library> <output> | symbols <object> | needed <elf> | "
-                     "write <base.ipa> <executable> <application.elf> <output-directory> <object>...\n";
+                     "write <base.ipa> <executable> <application.elf> <output-directory> <object>... | "
+                     "write-system <system,symbols> <base.ipa> <executable> <application.elf> <output-directory> <object>...\n";
         return 2;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

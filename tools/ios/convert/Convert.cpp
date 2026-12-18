@@ -304,7 +304,20 @@ ConvertReport ConvertGame(const std::filesystem::path& game, const std::filesyst
     stage("link inputs", [&] {
         for (const auto& entry : std::filesystem::directory_iterator(objects)) objectFiles.push_back(entry.path());
         std::sort(objectFiles.begin(), objectFiles.end());
-        result.link = RxIpa::WriteLinkInputs(base, options.executableName, objectFiles, result.application, root / "link");
+        result.link = RxIpa::WriteLinkInputs(base, options.executableName, objectFiles, result.application, root / "link", {},
+                                             RxIpa::DeviceSystemLookup());
+        if (!result.link.missingSource.empty()) {
+            const auto object = objects / "MissingImports_s.o";
+            const auto assembled = RxToolchain::Compile(RxToolchain::GameAssembleArguments(root / "link" / result.link.missingSource, object, root / "link"), headers);
+            if (!assembled.success) throw std::runtime_error("assembling the missing imports failed:\n" + assembled.diagnostics);
+            objectFiles.push_back(object);
+            std::string names;
+            for (std::size_t index = 0; index < result.link.plan.missing.size() && index < 8; ++index)
+                names += (index ? ", " : "") + result.link.plan.missing[index].substr(1);
+            if (result.link.plan.missing.size() > 8) names += ", …";
+            say(std::to_string(result.link.plan.missing.size()) + " imports no library provides yet (" + names +
+                "); the game stops with the import's name if it calls one");
+        }
     });
 
     result.gameLibrary = root / "Game.dylib";

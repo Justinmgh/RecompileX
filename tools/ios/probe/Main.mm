@@ -281,6 +281,8 @@ static std::atomic_bool conversionCancelled{false};
             for (const auto& stage : result.stages) stages[[NSString stringWithUTF8String:stage.name.c_str()]] = @(stage.seconds);
             NSMutableArray* libraries = [NSMutableArray array];
             for (const auto& library : result.link.plan.libraries) [libraries addObject:[NSString stringWithUTF8String:library.c_str()]];
+            NSMutableArray* missing = [NSMutableArray array];
+            for (const auto& symbol : result.link.plan.missing) [missing addObject:[NSString stringWithUTF8String:symbol.c_str()]];
             NSMutableArray* games = [NSMutableArray array];
             for (const auto& game : result.package.games) [games addObject:[NSString stringWithUTF8String:game.c_str()]];
             NSString* title = [NSString stringWithUTF8String:result.title.c_str()] ?: @"";
@@ -293,7 +295,7 @@ static std::atomic_bool conversionCancelled{false};
                                      @"jobs": @(jobs), @"seconds": @(seconds), @"stages": stages,
                                      @"functions": @(result.functions), @"instructions": @(result.instructions),
                                      @"untranslatedInstructions": @(result.untranslated), @"compiledFiles": @(result.sources),
-                                     @"linkedLibraries": libraries, @"neededSymbols": @(result.link.neededSymbols),
+                                     @"linkedLibraries": libraries, @"neededSymbols": @(result.link.neededSymbols), @"missingImports": missing,
                                      @"gameLibrarySHA256": [NSString stringWithUTF8String:result.package.library.sha256.c_str()],
                                      @"gameLibraryBytes": @(result.package.library.bytes),
                                      @"ipaSHA256": [NSString stringWithUTF8String:result.package.ipaSHA256.c_str()],

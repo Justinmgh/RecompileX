@@ -266,7 +266,14 @@ executable's `DT_NEEDED` order, chooses libraries exactly as `convert_game.py`
 does (the runtime first, then the needed libraries in order, then the other
 `.prx` files by name, keeping each one that provides a still-missing symbol),
 and writes the chosen stubs, the runtime stub and a `libSystem.tbd` for the
-remaining system symbols. A library that re-exports a whole library
+remaining system symbols. On the phone, a remaining symbol that the running
+system's libSystem does not export (checked with `dlsym`) is not put in
+`libSystem.tbd`: dyld binds every import when the game library loads, so one
+such symbol stops it from loading at all. `MissingImports.s` instead defines
+each one as a stub that calls `NotImplemented_nid_no_patch` with its name,
+the converter assembles it with the game's objects and links the library that
+exports the handler, and the game stops with that name only if it calls one.
+The conversion log and `convert.json` (`missingImports`) list them. A library that re-exports a whole library
 (`LC_REEXPORT_DYLIB`) is refused; none of RecompileX's do. The link command is
 the objects in name order followed by the written files.
 

@@ -1,5 +1,8 @@
 #include "LinkInputs.hpp"
 #include <algorithm>
+#if defined(__APPLE__)
+#include <dlfcn.h>
+#endif
 #include <fstream>
 #include <limits>
 #include <map>
@@ -417,8 +420,22 @@ std::vector<std::string> NeededSymbols(const std::vector<ObjectSymbols>& objects
     return needed;
 }
 
+SystemLookup DeviceSystemLookup() {
+#if defined(__APPLE__)
+    void* system = dlopen("/usr/lib/libSystem.B.dylib", RTLD_LAZY | RTLD_NOLOAD);
+    if (system == nullptr) return {};
+    return [system](const std::string& symbol) {
+        if (symbol == "dyld_stub_binder") return true;
+        if (!symbol.starts_with('_')) return false;
+        return dlsym(system, symbol.c_str() + 1) != nullptr;
+    };
+#else
+    return {};
+#endif
+}
+
 LinkPlan PlanLink(const std::vector<std::string>& needed, const std::vector<std::string>& neededLibraries,
-                  const std::vector<LinkLibrary>& libraries, const LinkLibrary& runtime) {
+                  const std::vector<LinkLibrary>& libraries, const LinkLibrary& runtime, const SystemLookup& system) {
     std::map<std::string, const LinkLibrary*> byFile;
     for (const auto& library : libraries)
         if (!byFile.emplace(library.file, &library).second) throw std::runtime_error("duplicate library " + library.file);
@@ -455,8 +472,45 @@ LinkPlan PlanLink(const std::vector<std::string>& needed, const std::vector<std:
         for (std::size_t index = 0; index < unexpected.size(); ++index) message += (index ? ", " : "") + unexpected[index];
         throw std::runtime_error(message);
     }
-    plan.system = std::move(left);
+    if (system) {
+        for (auto& symbol : left) (system(symbol) ? plan.system : plan.missing).push_back(std::move(symbol));
+    } else {
+        plan.system = std::move(left);
+    }
+    if (!plan.missing.empty() && !exports(runtime, MissingImportHandler)) {
+        const auto provider = std::find_if(order.begin(), order.end(), [&](const LinkLibrary* library) { return exports(*library, MissingImportHandler); });
+        if (provider == order.end()) throw std::runtime_error(std::string("no library exports ") + MissingImportHandler);
+        if (std::find(plan.libraries.begin(), plan.libraries.end(), (*provider)->file) == plan.libraries.end())
+            plan.libraries.push_back((*provider)->file);
+    }
     return plan;
+}
+
+std::string MissingImportsSource(const std::vector<std::string>& symbols) {
+    const auto quoted = [](const std::string& symbol) {
+        std::string text = "\"";
+        for (const auto character : symbol) {
+            const auto byte = static_cast<unsigned char>(character);
+            if (byte < 0x20 || byte == 0x7f) throw std::runtime_error("missing import has an unsupported character");
+            if (character == '"' || character == '\\') text += '\\';
+            text += character;
+        }
+        return text + '"';
+    };
+    std::string text = ".section __TEXT,__text,regular,pure_instructions\n";
+    for (std::size_t index = 0; index < symbols.size(); ++index) {
+        const auto name = quoted(symbols[index]);
+        const auto label = "Lrx_missing_" + std::to_string(index);
+        text += ".p2align 2\n.globl " + name + "\n" + name + ":\n";
+        text += "    adrp x0, " + label + "@PAGE\n    add x0, x0, " + label + "@PAGEOFF\n";
+        text += std::string("    b ") + MissingImportHandler + "\n";
+    }
+    text += ".section __TEXT,__cstring,cstring_literals\n";
+    for (std::size_t index = 0; index < symbols.size(); ++index) {
+        const auto& symbol = symbols[index];
+        text += "Lrx_missing_" + std::to_string(index) + ":\n    .asciz " + quoted(symbol.starts_with('_') ? symbol.substr(1) : symbol) + "\n";
+    }
+    return text;
 }
 
 std::string SystemStub(const std::vector<std::string>& symbols) {
@@ -479,7 +533,8 @@ std::string SystemStub(const std::vector<std::string>& symbols) {
 
 LinkInputs WriteLinkInputs(const std::filesystem::path& baseIpa, const std::string& executableName,
                            const std::vector<std::filesystem::path>& objects, const std::filesystem::path& application,
-                           const std::filesystem::path& outputDirectory, const StreamLimits& limits) {
+                           const std::filesystem::path& outputDirectory, const StreamLimits& limits,
+                           const SystemLookup& system) {
     if (objects.empty()) throw std::runtime_error("no object files to link");
     std::error_code existsError;
     if (std::filesystem::exists(std::filesystem::symlink_status(outputDirectory, existsError)))
@@ -503,7 +558,7 @@ LinkInputs WriteLinkInputs(const std::filesystem::path& baseIpa, const std::stri
         },
         limits);
     if (!runtime) throw std::runtime_error(std::string("base IPA lacks Frameworks/") + RuntimeLibraryName);
-    result.plan = PlanLink(needed, order, libraries, *runtime);
+    result.plan = PlanLink(needed, order, libraries, *runtime, system);
     result.objects = Narrow32(objects.size(), "object count");
     result.neededSymbols = Narrow32(needed.size(), "needed symbol count");
     result.librariesRead = Narrow32(libraries.size() + 1, "library count");
@@ -524,8 +579,13 @@ LinkInputs WriteLinkInputs(const std::filesystem::path& baseIpa, const std::stri
             write(name, library->stub);
         }
         write(RuntimeLibraryName, runtime->stub);
-        const auto system = SystemStub(result.plan.system);
-        write(SystemStubName, Bytes(reinterpret_cast<const std::uint8_t*>(system.data()), system.size()));
+        const auto systemStub = SystemStub(result.plan.system);
+        write(SystemStubName, Bytes(reinterpret_cast<const std::uint8_t*>(systemStub.data()), systemStub.size()));
+        if (!result.plan.missing.empty()) {
+            const auto source = MissingImportsSource(result.plan.missing);
+            WriteNew(outputDirectory / MissingImportsSourceName, Bytes(reinterpret_cast<const std::uint8_t*>(source.data()), source.size()));
+            result.missingSource = MissingImportsSourceName;
+        }
     } catch (...) {
         std::error_code ignored;
         std::filesystem::remove_all(outputDirectory, ignored);
