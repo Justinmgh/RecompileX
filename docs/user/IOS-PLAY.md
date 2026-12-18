@@ -47,15 +47,15 @@ When it's done, a share sheet opens. Save all three files to Files:
 ## Step 4: Install your game
 
 1. In **LiveContainer**, tap **+** and choose the new `RecompileX-Game-….ipa.zip` (or the `.ipa`).
-2. It installs as **RecompileX**. With the current RxProbe, installing another converted game replaces this one; the game library below changes that.
+2. It installs as **RecompileX**. If RecompileX is already installed, replace it: its Documents folder, with your games and saves, stays.
 
 ## Step 5: Add the game's data
 
-The app holds the game's code. The game's pictures, sounds and other data go into the app's Documents folder, in a folder named `app0`.
+The app holds the game's code. The game's pictures, sounds and other data go into the app's Documents folder.
 
 1. In LiveContainer, open the RecompileX app's settings and note its **data folder** name. LiveContainer keeps each app's files in their own folder.
 2. In **Files**, go to **On My iPhone › LiveContainer › Data › Application ›** *that folder* **› Documents**.
-3. Copy your game's folder there and rename the copy to **`app0`**.
+3. Copy your game's folder there as it is. (With the December 17 preview, rename the copy to **`app0`**.)
 
 ## Step 6: Play
 
@@ -63,11 +63,9 @@ The app holds the game's code. The game's pictures, sounds and other data go int
 2. Connect a controller (a GameSir G8+ and a DualShock 4 have been tested). On-screen controls are coming.
 3. **Foldable iPhones:** if you see a black screen with sound, close the app, then launch it folded in landscape and unfold it afterwards.
 
-## Coming next: a game library
+## Your game library
 
-> **Being tested.** This needs the next RxProbe build, which hasn't been made yet. Until then, the steps above are how it works.
-
-With the next RxProbe, RecompileX becomes one app that holds all your converted games:
+RecompileX is one app that holds all your converted games (RxProbe from the December 18 release or newer):
 
 - **Add a game:** in Step 3, choose your **current RecompileX game IPA** (the last `RecompileX-Game-….ipa` you made) as the second file. The new game is added and your other games stay. Choosing `RxPlayer-unsigned.ipa` instead starts an empty library.
 - **Install it:** import the new ZIP in LiveContainer and replace the existing **RecompileX** app. Your saves and game folders are in its Documents folder, which LiveContainer normally keeps when you replace an app. If your games don't show up, check that their folders are in the Documents folder of the data folder RecompileX uses.
@@ -76,6 +74,7 @@ With the next RxProbe, RecompileX becomes one app that holds all your converted 
 - **In-game menu:** tap the screen with **three fingers**. You can show or hide the **diagnostics**, **quit to the library** or resume. Quitting closes RecompileX; open it again from LiveContainer to pick another game. Save in the game first, because unsaved progress is lost.
 - **Diagnostics:** a small overlay with frames per second, CPU and memory use, how hot the phone is running and the battery level. Turn it on for every game in the library's **Settings**, or from the in-game menu. iPhones don't let apps read the battery's temperature, so the overlay shows the phone's heat level (normal, warm, hot or critical) instead.
 - **On-screen controls** are planned for later. For now, use a controller.
+- **Older RxProbe** (the December 17 preview) makes one app per game: each new conversion replaces the last, and the game's folder must be named `app0`.
 
 ## If something goes wrong
 

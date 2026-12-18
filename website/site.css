@@ -430,6 +430,17 @@ h2 {
   aspect-ratio: 1.35;
 }
 
+.gameplay-library {
+  grid-column: 1 / -1;
+}
+
+.gameplay-figure.gameplay-library img {
+  height: auto;
+  max-height: none;
+  aspect-ratio: auto;
+  object-fit: contain;
+}
+
 .gameplay-figure figcaption {
   display: flex;
   align-items: center;

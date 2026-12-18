@@ -53,7 +53,9 @@ Each step is checked on a physical iPhone before it is marked done; dates show w
 - [x] Phase C: clang and LLD on the iPhone, byte-identical to the desktop build (December 17, 2026)
 - [x] Phase D: whole-game conversion on the iPhone, 27 minutes for Dreaming Sarah (December 17, 2026)
 - [x] Offline conversion from game files to gameplay, end to end on the iPhone (December 17, 2026, 2:03 PM PST)
-- [ ] Game library, RecompileX menus, on-screen controls and diagnostics in RxPlayer
+- [x] Game library with RecompileX menus; a second title, Mortal Kombat: Legacy Kollection, converted on the iPhone (December 18, 2026)
+- [ ] In-game menu with a diagnostics overlay and quit to library (built, phone test in progress)
+- [ ] On-screen controls
 - [ ] Generic display lifecycle fixes and sustained gameplay validation
 - [ ] Additional game compatibility and performance improvements
 
