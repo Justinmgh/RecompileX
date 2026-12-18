@@ -12,6 +12,8 @@
 namespace rx {
 namespace {
 
+constexpr std::uint64_t InlineDataBytes = 256;
+constexpr std::uint64_t ZeroRunBytes = 16384;
 constexpr std::uint32_t ProgramLoad = 1;
 constexpr std::uint32_t ProgramDynamic = 2;
 constexpr std::uint32_t ProgramTls = 7;
@@ -212,10 +214,9 @@ GuestImageLayout ReadGuestImage(const std::filesystem::path& input) {
 
 void WriteGuestImage(const GuestImageLayout& layout, const std::filesystem::path& directory, ObjectFormat format, std::uint64_t entry) {
     std::filesystem::create_directories(directory);
-    {
-        std::ofstream binary(directory / "Image.bin", std::ios::binary);
-        binary.write(reinterpret_cast<const char*>(layout.bytes.data()), static_cast<std::streamsize>(layout.bytes.size()));
-        if (!binary) throw std::runtime_error("cannot write Image.bin");
+    for (const auto& entry : std::filesystem::directory_iterator(directory)) {
+        const auto name = entry.path().filename().string();
+        if (name == "Image.bin" || (name.starts_with("Image.") && name.ends_with(".bin"))) std::filesystem::remove(entry.path());
     }
 
     const bool macho = format == ObjectFormat::MachO;
@@ -237,8 +238,41 @@ void WriteGuestImage(const GuestImageLayout& layout, const std::filesystem::path
     }
     assembly += image + ":\n";
     std::uint64_t position = 0;
+    std::size_t chunks = 0;
+    const auto data = [&](std::uint64_t begin, std::uint64_t end) {
+        if (end - begin <= InlineDataBytes) {
+            for (std::uint64_t line = begin; line < end; line += 16) {
+                assembly += "    .byte ";
+                for (std::uint64_t index = line; index < std::min(end, line + 16); ++index)
+                    assembly += std::format("{}{:#04x}", index == line ? "" : ",", layout.bytes[index]);
+                assembly += "\n";
+            }
+            return;
+        }
+        const auto name = std::format("Image.{:05}.bin", chunks++);
+        std::ofstream binary(directory / name, std::ios::binary);
+        binary.write(reinterpret_cast<const char*>(layout.bytes.data() + begin), static_cast<std::streamsize>(end - begin));
+        if (!binary) throw std::runtime_error("cannot write " + name);
+        assembly += std::format("    .incbin \"{}\"\n", name);
+    };
     const auto copy = [&](std::uint64_t end) {
-        if (end > position) assembly += std::format("    .incbin \"Image.bin\", {:#x}, {:#x}\n", position, end - position);
+        std::uint64_t start = position;
+        std::uint64_t cursor = position;
+        while (cursor < end) {
+            if (layout.bytes[cursor] != 0) {
+                ++cursor;
+                continue;
+            }
+            std::uint64_t zeros = cursor;
+            while (zeros < end && layout.bytes[zeros] == 0) ++zeros;
+            if (zeros - cursor >= ZeroRunBytes) {
+                if (cursor > start) data(start, cursor);
+                assembly += std::format("    .zero {:#x}\n", zeros - cursor);
+                start = zeros;
+            }
+            cursor = zeros;
+        }
+        if (end > start) data(start, end);
         position = end;
     };
     for (const auto& fixup : layout.fixups) {
