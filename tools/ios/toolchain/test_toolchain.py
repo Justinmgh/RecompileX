@@ -31,7 +31,7 @@ _rx_guest_image:
 SYSTEM = ("--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-ios ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n"
           "current-version: 0\ncompatibility-version: 0\nexports:\n  - targets: [ arm64-ios ]\n"
           "    symbols: [ 'dyld_stub_binder', '___stack_chk_fail', '___stack_chk_guard' ]\n...\n")
-LINK = ["-dylib", "-arch", "arm64", "-platform_version", "ios", "18.0", "18.0", "-install_name", "@rpath/Game.dylib", "-rpath", "@loader_path"]
+LINK = ["-dylib", "-arch", "arm64", "-platform_version", "ios", "18.0", "18.0", "-install_name", "@rpath/Game.dylib", "-rpath", "@loader_path", "-rpath", "@executable_path/Frameworks"]
 COMPILE = [f"--target={TARGET}", "-std=c++20", "-w", "-O1", "-ffp-contract=off", "-fPIC", "-mcpu=apple-a12", "-nostdinc", "-nostdinc++", "-DRX_FREESTANDING"]
 
 

@@ -82,6 +82,13 @@ struct PackageOptions {
     std::filesystem::path playerUpdate;
 };
 
+struct InstalledGame {
+    std::filesystem::path library;
+    std::filesystem::path metadata;
+    std::string sha256;
+    std::uint64_t bytes = 0;
+};
+
 struct StoredArchive {
     std::string sha256;
     std::uint64_t bytes = 0;
@@ -95,6 +102,8 @@ bool LibraryTitleId(const std::string& titleId);
 std::string LibraryGameName(const std::string& titleId);
 std::string LibraryMetadataName(const std::string& titleId);
 std::string LibraryMetadata(const LibraryGame& game);
+std::string FileGameName(const std::string& titleId);
+std::string FileMetadataName(const std::string& titleId);
 
 using FrameworkFilter = std::function<bool(const std::string& name)>;
 using FrameworkVisitor = std::function<void(const std::string& name, std::span<const std::uint8_t> bytes)>;
@@ -109,6 +118,8 @@ GamePackage PackageGame(const std::filesystem::path& baseIpa, const std::filesys
 GamePackage PackageGame(const std::filesystem::path& baseIpa, const std::filesystem::path& library,
                         const std::filesystem::path& outputIpa, const std::string& executableName,
                         const PackageOptions& options, const StreamLimits& limits = {});
+InstalledGame InstallGameFile(const std::filesystem::path& library, const LibraryGame& game, const std::filesystem::path& folder,
+                              const std::vector<std::string>& frameworks, const StreamLimits& limits = {});
 StoredArchive WrapStored(const std::filesystem::path& input, const std::string& memberName,
                          const std::filesystem::path& outputZip, const StreamLimits& limits = {});
 std::string FileSha256(const std::filesystem::path& path, const StreamLimits& limits = {});

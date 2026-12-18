@@ -774,6 +774,12 @@ The **diagnostics overlay** is a small window above the game that ignores touche
 
 SDL is built with `SDL_MAIN_HANDLED` on iOS, because the player and not SDL owns `main` and the app delegate.
 
+### Games added as files
+
+Inside LiveContainer, RxProbe also writes each converted game to the folder in `LC_GLOBAL_TWEAKS_FOLDER` (LiveContainer's global Tweaks folder) as `RecompileX-Game-<title ID>.dylib.disabled`, with `RecompileX-Game-<title ID>.json`. `InstallGameFile` checks it like a packaged library, copies it beside the target under a temporary name, compares the copy's SHA-256 and renames both files into place. When an app is opened from LiveContainer's list, `signApp` signs every unsigned top-level `.dylib` in the app's tweak folder and in the global Tweaks folder, `.disabled` names included, and TweakLoader skips `.disabled` names, so the game is signed but loaded only by the player. The player lists these games before the packaged ones, so a file added later replaces a packaged game with the same title ID. Game libraries carry `@loader_path` and `@executable_path/Frameworks` as run paths, so one in the Tweaks folder finds the player's libraries. LiveContainer re-signs an installed app only when its main executable's signature is invalid, so a library placed inside the player needs **Force Sign** instead. Outside LiveContainer, the bundle is read-only, so the IPA route stays primary.
+
+Swiping a game in the library removes it. A game added as a file, or a packaged game inside LiveContainer, is deleted with its metadata; where the bundle is read-only, the game is hidden under `RXHiddenGames` by library name, size and modification time, so a newer conversion shows again. Removing its files too deletes its data folder and `Documents/RecompileX/<title ID>`.
+
 ### Converting a game on a PC
 
 Until the player can convert games itself, `tools/ios/convert_game.py` makes a game's library on a Linux PC (or Windows with WSL). It never uses GitHub, so the game stays on the PC. It needs `clang-18`, `lld-18`, `llvm-18`, `g++`, `cmake`, `ninja-build`, `python3` and `zip`, a clone of this repository with the `3rdparty/zydis` submodule, and the unzipped `ios-libs` artifact:

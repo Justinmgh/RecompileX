@@ -150,7 +150,7 @@ def link(work, prx, runtime, app):
                    + ", ".join(f"'{name}'" for name in ["dyld_stub_binder", *system]) + " ]\n...\n")
     log(f"linking against {len(chosen)} libraries; from the system: {', '.join(system) or 'nothing'}")
     output = work / "Game.dylib"
-    run([ld, "-dylib", "-arch", "arm64", "-platform_version", "ios", "18.0", "18.0", "-install_name", "@rpath/Game.dylib", "-rpath", "@loader_path",
+    run([ld, "-dylib", "-arch", "arm64", "-platform_version", "ios", "18.0", "18.0", "-install_name", "@rpath/Game.dylib", "-rpath", "@loader_path", "-rpath", "@executable_path/Frameworks",
          "-o", output, *objects, *[prx / name for name in chosen], runtime, tbd])
     return output
 

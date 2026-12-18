@@ -864,6 +864,44 @@ std::string LibraryMetadata(const LibraryGame& game) {
         JsonString(LibraryGameName(game.titleId)) + "}\n";
 }
 
+std::string FileGameName(const std::string& titleId) {
+    if (!LibraryTitleId(titleId)) throw std::runtime_error("title ID is not usable in a game library: " + titleId);
+    return "RecompileX-Game-" + titleId + ".dylib.disabled";
+}
+
+std::string FileMetadataName(const std::string& titleId) {
+    if (!LibraryTitleId(titleId)) throw std::runtime_error("title ID is not usable in a game library: " + titleId);
+    return "RecompileX-Game-" + titleId + ".json";
+}
+
+InstalledGame InstallGameFile(const std::filesystem::path& library, const LibraryGame& game, const std::filesystem::path& folder,
+                              const std::vector<std::string>& frameworks, const StreamLimits& limits) {
+    const auto name = FileGameName(game.titleId);
+    if (!std::filesystem::is_directory(folder)) throw std::runtime_error("the game folder does not exist: " + folder.string());
+    const auto inspected = InspectGameLibrary(library, frameworks, limits);
+    InstalledGame installed;
+    installed.library = folder / name;
+    installed.metadata = folder / FileMetadataName(game.titleId);
+    const auto libraryPart = folder / (".rx-" + name + ".part");
+    const auto metadataPart = folder / (".rx-" + installed.metadata.filename().string() + ".part");
+    try {
+        std::filesystem::remove(libraryPart);
+        std::filesystem::copy_file(library, libraryPart);
+        if (FileSha256(libraryPart, limits) != inspected.sha256) throw std::runtime_error("the copied game library does not match the converted one");
+        WriteText(metadataPart, LibraryMetadata(game));
+        std::filesystem::rename(libraryPart, installed.library);
+        std::filesystem::rename(metadataPart, installed.metadata);
+    } catch (...) {
+        std::error_code ignored;
+        std::filesystem::remove(libraryPart, ignored);
+        std::filesystem::remove(metadataPart, ignored);
+        throw;
+    }
+    installed.sha256 = inspected.sha256;
+    installed.bytes = inspected.bytes;
+    return installed;
+}
+
 BaseApplication InspectBase(const std::filesystem::path& ipa, const std::string& executableName, const StreamLimits& limits) {
     if (!SafePath(executableName) || executableName.find('/') != std::string::npos)
         throw std::runtime_error("base executable name is invalid");

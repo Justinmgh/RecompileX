@@ -276,6 +276,17 @@ static std::atomic_bool conversionCancelled{false};
             const auto result = RxConvert::ConvertGame(folder.fileSystemRepresentation, base.fileSystemRepresentation, work.fileSystemRepresentation,
                 ipaURL.fileSystemRepresentation, zipURL.fileSystemRepresentation, RxToolchain::EmbeddedHeaders(), options,
                 [self](const std::string& message) { [self report:[NSString stringWithUTF8String:message.c_str()]]; }, &conversionCancelled);
+            NSString* added = nil;
+            NSString* addFailure = nil;
+            const char* tweaks = getenv("LC_GLOBAL_TWEAKS_FOLDER");
+            if (tweaks != nullptr && *tweaks != '\0' && result.package.libraryLayout) {
+                try {
+                    const auto installed = RxIpa::InstallGameFile(result.gameLibrary, {result.titleId, result.title}, tweaks, result.package.base.frameworks);
+                    added = [NSString stringWithUTF8String:installed.library.filename().c_str()];
+                } catch (const std::exception& error) {
+                    addFailure = [NSString stringWithUTF8String:error.what()];
+                }
+            }
             const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
             NSMutableDictionary* stages = [NSMutableDictionary dictionary];
             for (const auto& stage : result.stages) stages[[NSString stringWithUTF8String:stage.name.c_str()]] = @(stage.seconds);
@@ -301,14 +312,21 @@ static std::atomic_bool conversionCancelled{false};
                                      @"ipaSHA256": [NSString stringWithUTF8String:result.package.ipaSHA256.c_str()],
                                      @"ipaBytes": @(result.package.ipaBytes),
                                      @"zipSHA256": [NSString stringWithUTF8String:result.stored.sha256.c_str()],
-                                     @"zipBytes": @(result.stored.bytes)};
+                                     @"zipBytes": @(result.stored.bytes),
+                                     @"liveContainerFile": added ?: @"", @"liveContainerFileError": addFailure ?: @""};
             NSData* json = [NSJSONSerialization dataWithJSONObject:record options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys error:nullptr];
             [json writeToURL:reportURL atomically:YES];
             dispatch_async(dispatch_get_main_queue(), ^{
                 [self report:[NSString stringWithFormat:@"Converted %@ (%@) in %.0f s: game library SHA-256 %@, IPA SHA-256 %@.",
                     title, record[@"titleId"], seconds, record[@"gameLibrarySHA256"], record[@"ipaSHA256"]]];
+                if (added) {
+                    [self report:[NSString stringWithFormat:@"Added %@ to RecompileX as a file (%@ in LiveContainer's Tweaks folder). Close RecompileX if it is open, then open it from LiveContainer's app list: LiveContainer signs the game as RecompileX opens, and the library lists it. Copy the game's folder into RecompileX's Documents folder if it is not there yet. Nothing to import, unless your RecompileX is older than this RxProbe and does not list the game: then import %@ from RxProbe's Documents folder once.",
+                        title.length ? title : record[@"titleId"], added, zipURL.lastPathComponent]];
+                    return;
+                }
+                if (addFailure) [self report:[NSString stringWithFormat:@"Could not add the game to RecompileX as a file (%@); import the ZIP instead.", addFailure]];
                 if (result.package.libraryLayout) {
-                    [self report:[NSString stringWithFormat:@"The RecompileX player now holds %lu game(s): %@. Import the ZIP through LiveContainer to replace your RecompileX app; its Documents folder stays. Copy each game's folder into that Documents folder, then pick the game in the library.",
+                    [self report:[NSString stringWithFormat:@"The RecompileX player now holds %lu game(s): %@. Import the ZIP through LiveContainer, or install the IPA with your signing app, to replace your RecompileX app; its Documents folder stays. Copy each game's folder into that Documents folder, then pick the game in the library.",
                         static_cast<unsigned long>(games.count), [games componentsJoinedByString:@", "]]];
                 } else {
                     [self report:@"Import the ZIP through LiveContainer, then copy the game's folder into the app's Documents folder as app0."];

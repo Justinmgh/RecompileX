@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <exception>
 #include <vector>
 
@@ -29,6 +30,22 @@ EnterGuestMainStack enterGuestMainStack = nullptr;
 std::atomic<std::uint64_t> presentedFrames{0};
 
 NSString* const DiagnosticsKey = @"RXShowDiagnostics";
+NSString* const HiddenGamesKey = @"RXHiddenGames";
+NSString* const FileGamePrefix = @"RecompileX-Game-";
+NSString* const FileGameSuffix = @".dylib.disabled";
+
+NSString* LiveContainerTweaks() {
+    const char* folder = getenv("LC_GLOBAL_TWEAKS_FOLDER");
+    if (folder == nullptr || *folder == '\0') return nil;
+    return [NSFileManager.defaultManager stringWithFileSystemRepresentation:folder length:strlen(folder)];
+}
+
+NSString* LibraryStamp(NSString* path) {
+    NSDictionary* attributes = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
+    if (attributes == nil) return nil;
+    return [NSString stringWithFormat:@"%@:%llu:%.0f", path.lastPathComponent, attributes.fileSize,
+        attributes.fileModificationDate.timeIntervalSince1970];
+}
 
 UIColor* AccentColor() {
     return [UIColor colorWithRed:0.89 green:0.23 blue:0.26 alpha:1.0];
@@ -136,7 +153,9 @@ void Report(NSString* message) {
 @property(nonatomic, copy) NSString* title;
 @property(nonatomic, copy) NSString* library;
 @property(nonatomic, copy) NSString* data;
+@property(nonatomic, copy) NSString* metadata;
 @property(nonatomic, assign) BOOL legacy;
+@property(nonatomic, assign) BOOL file;
 - (NSString*)displayTitle;
 - (UIImage*)icon;
 @end
@@ -159,6 +178,7 @@ void Report(NSString* message) {
 @interface RxLibrary : NSObject
 + (NSArray<RxGame*>*)scan;
 + (NSString*)prepareRootForGame:(RxGame*)game error:(NSString**)error;
++ (BOOL)removeGame:(RxGame*)game withFiles:(BOOL)withFiles hidden:(BOOL*)hidden error:(NSString**)error;
 @end
 
 @implementation RxLibrary
@@ -201,21 +221,41 @@ void Report(NSString* message) {
     NSMutableDictionary<NSString*, NSString*>* data = [self dataFolders];
     NSMutableArray<RxGame*>* games = [NSMutableArray array];
     NSMutableSet<NSString*>* titled = [NSMutableSet set];
+    NSArray* hiddenList = [NSUserDefaults.standardUserDefaults arrayForKey:HiddenGamesKey] ?: @[];
+    NSSet* hidden = [NSSet setWithArray:hiddenList];
+    NSString* tweaks = LiveContainerTweaks();
+    for (NSString* name in (tweaks ? [files contentsOfDirectoryAtPath:tweaks error:nil] : nil) ?: @[]) {
+        if (![name hasPrefix:FileGamePrefix] || ![name hasSuffix:FileGameSuffix]) continue;
+        NSString* titleId = [name substringWithRange:NSMakeRange(FileGamePrefix.length, name.length - FileGamePrefix.length - FileGameSuffix.length)];
+        if (!ValidTitleId(titleId) || [titled containsObject:titleId]) continue;
+        RxGame* game = [[RxGame alloc] init];
+        game.titleId = titleId;
+        game.library = [tweaks stringByAppendingPathComponent:name];
+        game.metadata = [tweaks stringByAppendingPathComponent:[NSString stringWithFormat:@"%@%@.json", FileGamePrefix, titleId]];
+        game.file = YES;
+        game.data = data[titleId];
+        NSDictionary* metadata = ReadJson(game.metadata);
+        game.title = (game.data ? ParameterTitle(GameParameters(game.data)) : nil) ?: StringValue(metadata[@"title"]);
+        [games addObject:game];
+        [titled addObject:titleId];
+    }
     for (NSString* name in [files contentsOfDirectoryAtPath:frameworks error:nil] ?: @[]) {
         if (![name hasPrefix:@"Game-"] || ![name hasSuffix:@".dylib"]) continue;
         NSString* titleId = [name substringWithRange:NSMakeRange(5, name.length - 11)];
-        if (!ValidTitleId(titleId)) continue;
+        if (!ValidTitleId(titleId) || [titled containsObject:titleId]) continue;
+        if ([hidden containsObject:LibraryStamp([frameworks stringByAppendingPathComponent:name]) ?: @""]) continue;
         RxGame* game = [[RxGame alloc] init];
         game.titleId = titleId;
         game.library = [frameworks stringByAppendingPathComponent:name];
+        game.metadata = [bundle stringByAppendingPathComponent:[NSString stringWithFormat:@"RxGame-%@.json", titleId]];
         game.data = data[titleId];
-        NSDictionary* metadata = ReadJson([bundle stringByAppendingPathComponent:[NSString stringWithFormat:@"RxGame-%@.json", titleId]]);
+        NSDictionary* metadata = ReadJson(game.metadata);
         game.title = (game.data ? ParameterTitle(GameParameters(game.data)) : nil) ?: StringValue(metadata[@"title"]);
         [games addObject:game];
         [titled addObject:titleId];
     }
     NSString* legacyLibrary = [frameworks stringByAppendingPathComponent:@"Game.dylib"];
-    if ([files fileExistsAtPath:legacyLibrary]) {
+    if ([files fileExistsAtPath:legacyLibrary] && ![hidden containsObject:LibraryStamp(legacyLibrary) ?: @""]) {
         NSString* app0 = [documents stringByAppendingPathComponent:@"app0"];
         NSDictionary* parameters = IsDirectory(app0) ? GameParameters(app0) : nil;
         NSString* titleId = ParameterTitleId(parameters);
@@ -233,6 +273,36 @@ void Report(NSString* message) {
         return [[left displayTitle] localizedCaseInsensitiveCompare:[right displayTitle]];
     }];
     return games;
+}
+
++ (BOOL)removeGame:(RxGame*)game withFiles:(BOOL)withFiles hidden:(BOOL*)hidden error:(NSString**)error {
+    NSFileManager* files = [NSFileManager defaultManager];
+    NSString* documents = DocumentsPath();
+    *hidden = NO;
+    NSString* stamp = LibraryStamp(game.library);
+    NSError* failure = nil;
+    if ([files removeItemAtPath:game.library error:&failure]) {
+        if (game.metadata) [files removeItemAtPath:game.metadata error:nil];
+    } else if (game.file || stamp == nil) {
+        *error = [NSString stringWithFormat:@"Cannot remove the game: %@", failure.localizedDescription];
+        return NO;
+    } else {
+        NSMutableArray* list = [([NSUserDefaults.standardUserDefaults arrayForKey:HiddenGamesKey] ?: @[]) mutableCopy];
+        if (![list containsObject:stamp]) [list addObject:stamp];
+        [NSUserDefaults.standardUserDefaults setObject:list forKey:HiddenGamesKey];
+        *hidden = YES;
+    }
+    if (!withFiles) return YES;
+    NSMutableArray<NSString*>* folders = [NSMutableArray array];
+    if (game.data && [game.data hasPrefix:[documents stringByAppendingString:@"/"]]) [folders addObject:game.data];
+    if (game.titleId) [folders addObject:[[documents stringByAppendingPathComponent:@"RecompileX"] stringByAppendingPathComponent:game.titleId]];
+    for (NSString* folder in folders) {
+        if ([files fileExistsAtPath:folder] && ![files removeItemAtPath:folder error:&failure]) {
+            *error = [NSString stringWithFormat:@"The game was removed, but %@ could not be deleted: %@", folder.lastPathComponent, failure.localizedDescription];
+            return NO;
+        }
+    }
+    return YES;
 }
 
 + (NSString*)prepareRootForGame:(RxGame*)game error:(NSString**)error {
@@ -477,7 +547,7 @@ void Report(NSString* message) {
 }
 
 - (NSString*)tableView:(UITableView*)tableView titleForFooterInSection:(NSInteger)section {
-    if (section == 0) return @"Copy each game's folder, the one with eboot.bin and sce_sys, into this app's Documents folder. Pull down to refresh.";
+    if (section == 0) return @"Copy each game's folder, the one with eboot.bin and sce_sys, into this app's Documents folder. Swipe left on a game to remove it. Pull down to refresh.";
     return @"In a game, tap the screen with three fingers for the RecompileX menu: diagnostics and quitting to this library.";
 }
 
@@ -507,7 +577,8 @@ void Report(NSString* message) {
     cell.backgroundColor = PanelColor();
     if (self.games.count == 0) {
         content.text = @"No games yet";
-        content.secondaryText = @"Convert a game with RxProbe, then import the new RecompileX player into LiveContainer.";
+        content.secondaryText = LiveContainerTweaks() ? @"Convert a game with RxProbe in LiveContainer, then open RecompileX again from LiveContainer's app list."
+                                                     : @"Convert a game with RxProbe, then install the RecompileX IPA it makes.";
         content.image = [UIImage systemImageNamed:@"square.stack.3d.up"];
         content.imageProperties.tintColor = SilverColor();
         cell.contentConfiguration = content;
@@ -541,6 +612,53 @@ void Report(NSString* message) {
         return;
     }
     if (self.launch) self.launch(game);
+}
+
+- (UISwipeActionsConfiguration*)tableView:(UITableView*)tableView trailingSwipeActionsConfigurationForRowAtIndexPath:(NSIndexPath*)indexPath {
+    if (indexPath.section != 0 || self.games.count == 0) return nil;
+    RxGame* game = self.games[static_cast<NSUInteger>(indexPath.row)];
+    UIContextualAction* remove = [UIContextualAction contextualActionWithStyle:UIContextualActionStyleDestructive title:@"Remove"
+        handler:^(UIContextualAction*, UIView*, void (^done)(BOOL)) {
+            [self confirmRemove:game];
+            done(YES);
+        }];
+    UISwipeActionsConfiguration* actions = [UISwipeActionsConfiguration configurationWithActions:@[remove]];
+    actions.performsFirstActionWithFullSwipe = NO;
+    return actions;
+}
+
+- (void)confirmRemove:(RxGame*)game {
+    UIAlertController* sheet = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"Remove %@?", [game displayTitle]]
+        message:@"Removing the game keeps its folder and saves in Documents, so adding it again brings it back as it was. Removing its files too deletes the game's folder and its RecompileX folder, where its saves are."
+        preferredStyle:UIAlertControllerStyleActionSheet];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Remove game" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*) {
+        [self removeGame:game withFiles:NO];
+    }]];
+    if (game.data || game.titleId) {
+        [sheet addAction:[UIAlertAction actionWithTitle:@"Remove game and its files" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*) {
+            [self removeGame:game withFiles:YES];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = self.view;
+    sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)removeGame:(RxGame*)game withFiles:(BOOL)withFiles {
+    BOOL hidden = NO;
+    NSString* failure = nil;
+    const BOOL removed = [RxLibrary removeGame:game withFiles:withFiles hidden:&hidden error:&failure];
+    Report([NSString stringWithFormat:@"remove %@: %@%@", game.titleId ?: @"Game.dylib", removed ? (hidden ? @"hidden" : @"removed") : @"failed",
+        failure ? [@" " stringByAppendingString:failure] : @""]);
+    [self reload];
+    NSString* message = failure;
+    if (removed && hidden)
+        message = @"This RecompileX can't change its own files, so the game is hidden from the library. Its code still takes space inside the app. Converting the game again shows it again.";
+    if (message == nil) return;
+    UIAlertController* alert = [UIAlertController alertControllerWithTitle:[game displayTitle] message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)toggleDiagnostics:(UISwitch*)toggle {
@@ -714,7 +832,10 @@ void Report(NSString* message) {
     Report([NSString stringWithFormat:@"game root %@", root]);
     void* handle = dlopen(game.library.fileSystemRepresentation, RTLD_NOW | RTLD_GLOBAL);
     if (handle == nullptr) {
-        [self report:[NSString stringWithFormat:@"Cannot load the game library: %s", dlerror()]];
+        NSString* reason = [NSString stringWithUTF8String:dlerror() ?: "unknown error"];
+        if (game.file)
+            reason = [reason stringByAppendingString:@"\n\nThis game was added as a file. LiveContainer signs it when you open RecompileX from LiveContainer's app list: close RecompileX and open it from there. A home-screen shortcut may skip that step."];
+        [self report:[NSString stringWithFormat:@"Cannot load the game library: %@", reason]];
         return;
     }
     const auto* base = static_cast<const std::uint64_t*>(dlsym(handle, "rx_module_base"));

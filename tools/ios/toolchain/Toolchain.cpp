@@ -89,7 +89,7 @@ std::vector<std::string> GameAssembleArguments(const std::filesystem::path& sour
 std::vector<std::string> GameLinkArguments(const std::vector<std::filesystem::path>& objects,
                                            const std::vector<std::filesystem::path>& inputs, const std::filesystem::path& output) {
     std::vector<std::string> arguments{"ld64.lld", "-dylib", "-arch", "arm64", "-platform_version", "ios", "18.0", "18.0",
-                                       "-install_name", "@rpath/Game.dylib", "-rpath", "@loader_path", "-o", output.string()};
+                                       "-install_name", "@rpath/Game.dylib", "-rpath", "@loader_path", "-rpath", "@executable_path/Frameworks", "-o", output.string()};
     for (const auto& path : objects) arguments.push_back(path.string());
     for (const auto& path : inputs) arguments.push_back(path.string());
     return arguments;

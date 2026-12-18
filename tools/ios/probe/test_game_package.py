@@ -395,6 +395,49 @@ class GamePackageTests(unittest.TestCase):
         self.game.write_bytes(make_game())
         self.assertRejected("CRC mismatch|deflate|size mismatch")
 
+    def install(self, title_id="PPSA28068", title="Mortal Kombat: Legacy Kollection", frameworks=FRAMEWORKS):
+        self.tweaks = self.root / "Tweaks"
+        self.tweaks.mkdir(exist_ok=True)
+        return run("install", self.game, title_id, title, self.tweaks, *frameworks)
+
+    def test_installs_game_as_disabled_tweak_with_metadata(self):
+        game = make_game()
+        self.game.write_bytes(game)
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["library"], "RecompileX-Game-PPSA28068.dylib.disabled")
+        self.assertEqual(report["metadata"], "RecompileX-Game-PPSA28068.json")
+        self.assertEqual(report["sha256"], hashlib.sha256(game).hexdigest())
+        self.assertEqual((self.tweaks / report["library"]).read_bytes(), game)
+        self.assertEqual(json.loads((self.tweaks / report["metadata"]).read_text()),
+                         {"titleId": "PPSA28068", "title": "Mortal Kombat: Legacy Kollection", "library": "Game-PPSA28068.dylib"})
+        self.assertEqual(sorted(path.name for path in self.tweaks.iterdir()), [report["library"], report["metadata"]])
+
+    def test_install_replaces_the_same_game(self):
+        self.game.write_bytes(make_game())
+        self.assertEqual(self.install().returncode, 0)
+        newer = make_game(symbols=("_rx_module_base", "_rx_guest_entry", "_newer"))
+        self.game.write_bytes(newer)
+        result = self.install(title="Newer")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.tweaks / "RecompileX-Game-PPSA28068.dylib.disabled").read_bytes(), newer)
+        self.assertEqual(len(list(self.tweaks.iterdir())), 2)
+
+    def test_install_rejects_bad_title_libraries_and_missing_folder(self):
+        self.game.write_bytes(make_game())
+        result = self.install(title_id="../evil")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("title ID is not usable", result.stderr)
+        self.game.write_bytes(make_game(["@rpath/libSceMissing.prx"]))
+        result = self.install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("libSceMissing.prx", result.stderr)
+        self.assertEqual(list(self.tweaks.iterdir()), [])
+        result = run("install", self.game, "PPSA28068", "Title", self.root / "absent", *FRAMEWORKS)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not exist", result.stderr)
+
     def test_wraps_ipa_in_stored_zip(self):
         payload = os.urandom(300000)
         source = self.root / "game.ipa"

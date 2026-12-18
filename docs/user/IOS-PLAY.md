@@ -61,16 +61,18 @@ The app holds the game's code. The game's pictures, sounds and other data go int
 
 1. Launch **RecompileX** from LiveContainer.
 2. Connect a controller (a GameSir G8+ and a DualShock 4 have been tested). On-screen controls are coming.
-3. **Foldable iPhones:** if you see a black screen with sound, close the app, then launch it folded in landscape and unfold it afterwards.
+3. **Foldable iPhones:** with the December 17 or 18 preview, if you see a black screen with sound, close the app, then launch it folded in landscape and unfold it afterwards. Later players show the game unfolded too.
 
 ## Your game library
 
 RecompileX is one app that holds all your converted games (RxProbe from the December 18 release or newer):
 
-- **Add a game:** in Step 3, choose your **current RecompileX game IPA** (the last `RecompileX-Game-….ipa` you made) as the second file. The new game is added and your other games stay. Choosing `RxPlayer-unsigned.ipa` instead starts an empty library.
-- **Install it:** import the new ZIP in LiveContainer and replace the existing **RecompileX** app. Your saves and game folders are in its Documents folder, which LiveContainer normally keeps when you replace an app. If your games don't show up, check that their folders are in the Documents folder of the data folder RecompileX uses.
+- **Add a game in LiveContainer, without importing** (RxProbe and RecompileX from the next release, both installed as private apps in the main LiveContainer): convert the game as in Step 3. RxProbe also puts it in LiveContainer's **Tweaks** folder as `RecompileX-Game-<title ID>.dylib.disabled`, which LiveContainer never loads into other apps. Close RecompileX, then open it **from LiveContainer's app list**: LiveContainer signs the new game as RecompileX opens, and the library lists it. A home-screen shortcut may skip that signing; if a new game says it cannot load, open RecompileX from LiveContainer once. The first time, import the ZIP once so your RecompileX can read games added this way.
+- **Add a game by importing** (outside LiveContainer, or with an older RecompileX): in Step 3, choose your **current RecompileX game IPA** (the last `RecompileX-Game-….ipa` you made) as the second file. The new game is added and your other games stay. Choosing `RxPlayer-unsigned.ipa` instead starts an empty library.
+- **Install it:** import the new ZIP in LiveContainer, or install the IPA with your signing app, and replace the existing **RecompileX** app. Your saves and game folders are in its Documents folder, which LiveContainer normally keeps when you replace an app. If your games don't show up, check that their folders are in the Documents folder of the data folder RecompileX uses.
 - **Game data:** copy each game's folder into the app's **Documents** folder as it is; there's no need to rename it. A Dreaming Sarah folder already named `app0` keeps working, saves included.
 - **Play:** RecompileX opens on a **library** with each game's title and icon. Tap a game to start it.
+- **Remove a game:** swipe left on it and tap **Remove**. **Remove game** keeps its folder and saves, so adding it again brings it back as it was; **Remove game and its files** also deletes the game's folder and its saves. Outside LiveContainer, RecompileX can't change its own files, so a removed game is hidden from the library and its code still takes space until you install a RecompileX converted again.
 - **In-game menu:** tap the screen with **three fingers**. You can show or hide the **diagnostics**, **quit to the library** or resume. Quitting closes RecompileX; open it again from LiveContainer to pick another game. Save in the game first, because unsaved progress is lost.
 - **Diagnostics:** a small overlay with frames per second, CPU and memory use, how hot the phone is running and the battery level. Turn it on for every game in the library's **Settings**, or from the in-game menu. iPhones don't let apps read the battery's temperature, so the overlay shows the phone's heat level (normal, warm, hot or critical) instead.
 - **On-screen controls** are planned for later. For now, use a controller.

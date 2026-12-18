@@ -45,6 +45,14 @@ int main(int argc, char** argv) {
                       << ",\"innerSHA256\":\"" << wrapped.innerSHA256 << "\"}\n";
             return 0;
         }
+        if (mode == "install" && argc >= 6) {
+            const std::vector<std::string> frameworks(argv + 6, argv + argc);
+            const auto installed = RxIpa::InstallGameFile(argv[2], {argv[3], argv[4]}, argv[5], frameworks);
+            std::cout << "{\"library\":\"" << installed.library.filename().string() << "\",\"metadata\":\""
+                      << installed.metadata.filename().string() << "\",\"sha256\":\"" << installed.sha256
+                      << "\",\"bytes\":" << installed.bytes << "}\n";
+            return 0;
+        }
         if (mode == "sha256" && argc == 3) {
             std::cout << RxIpa::FileSha256(argv[2]) << '\n';
             return 0;
