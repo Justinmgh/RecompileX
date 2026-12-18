@@ -47,7 +47,10 @@ ios_sdk_path=$(DEVELOPER_DIR="$developer_dir" xcrun --sdk iphoneos --show-sdk-pa
 clang_path=$(DEVELOPER_DIR="$developer_dir" xcrun --find clang)
 clang_version=$("$clang_path" --version | sed -n '1p')
 cmake_version=$(cmake --version | sed -n '1p')
-brew_versions=$(brew list --versions ninja ccache pkg-config)
+if ! brew_versions=$(brew list --versions ninja ccache pkg-config); then
+    echo "Homebrew lacks ninja, ccache or pkg-config; install them before this step" >&2
+    exit 1
+fi
 host_os=$(sw_vers -productVersion)
 host_build=$(sw_vers -buildVersion)
 

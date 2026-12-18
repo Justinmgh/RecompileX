@@ -35,13 +35,13 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      - name: Install native build tools
+        run: brew install cmake ninja ccache pkg-config
+
       - name: Select Xcode and verify host and target architectures
         env:
           RUNNER_LABEL: ${{ inputs.runner }}
         run: bash tools/ios/prepare-hosted-runner.sh "$RUNNER_LABEL"
-
-      - name: Install native build tools
-        run: brew install cmake ninja ccache
 
       - name: Check out Zydis for the on-device converter
         run: git submodule update --init --recursive --depth 1 3rdparty/zydis
