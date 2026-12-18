@@ -59,6 +59,7 @@ static std::atomic_bool conversionCancelled{false};
 @property(nonatomic) BOOL compiledChallenge;
 @property(nonatomic) BOOL pickingConvertFolder;
 @property(nonatomic) BOOL pickingConvertBase;
+@property(nonatomic) BOOL pickingUpdateBase;
 @property(nonatomic, strong) NSURL* convertFolder;
 @end
 
@@ -216,10 +217,12 @@ static std::atomic_bool conversionCancelled{false};
     if (self.pickingGame) [self report:@"Game file selection cancelled."];
     if (self.pickingPart) [self report:@"Part selection cancelled."];
     if (self.pickingConvertFolder || self.pickingConvertBase) [self report:@"Conversion cancelled before it started."];
+    if (self.pickingUpdateBase) [self report:@"Update cancelled."];
     self.pickingGame = NO;
     self.pickingPart = NO;
     self.pickingConvertFolder = NO;
     self.pickingConvertBase = NO;
+    self.pickingUpdateBase = NO;
     self.convertFolder = nil;
 }
 
@@ -237,6 +240,63 @@ static std::atomic_bool conversionCancelled{false};
     picker.delegate = self;
     self.pickingConvertFolder = YES;
     [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)updatePlayer:(UIButton*)sender {
+    (void)sender;
+    if (compilingInProgress.load()) {
+        [self report:@"Wait for the running conversion to finish before updating RecompileX."];
+        return;
+    }
+    [self report:[NSString stringWithFormat:@"\n%@ · Update RecompileX without converting", NSDate.date]];
+    [self report:@"Choose your current RecompileX IPA, the last RecompileX-Game-….ipa you installed. Its games stay; only the player inside is replaced with this RxProbe's."];
+    UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeData] asCopy:YES];
+    picker.delegate = self;
+    self.pickingUpdateBase = YES;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)updatePlayerWithBase:(NSURL*)base {
+    NSString* playerUpdate = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"PlayerUpdate.zip"];
+    if (base == nil || ![NSFileManager.defaultManager fileExistsAtPath:playerUpdate]) {
+        [self report:@"This RxProbe has no player update to apply."];
+        return;
+    }
+    if (compilingInProgress.exchange(true)) {
+        [self report:@"A compile or conversion is already running."];
+        return;
+    }
+    NSString* stamp = NSUUID.UUID.UUIDString;
+    NSURL* documents = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    NSURL* ipaURL = [documents URLByAppendingPathComponent:[NSString stringWithFormat:@"RecompileX-Game-%@.ipa", stamp]];
+    NSURL* zipURL = [ipaURL URLByAppendingPathExtension:@"zip"];
+    [self report:@"Updating: copying your RecompileX IPA with the new player and checking every file."];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      @autoreleasepool {
+        const auto start = std::chrono::steady_clock::now();
+        try {
+            const auto package = RxIpa::UpdatePlayer(base.fileSystemRepresentation, ipaURL.fileSystemRepresentation, "RxPlayer", playerUpdate.fileSystemRepresentation);
+            const auto stored = RxIpa::WrapStored(ipaURL.fileSystemRepresentation, "RecompileX-Updated.ipa", zipURL.fileSystemRepresentation);
+            const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+            NSMutableArray* games = [NSMutableArray array];
+            for (const auto& game : package.games) [games addObject:[NSString stringWithUTF8String:game.c_str()]];
+            NSString* ipaSHA = [NSString stringWithUTF8String:package.ipaSHA256.c_str()];
+            NSString* zipSHA = [NSString stringWithUTF8String:stored.sha256.c_str()];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self report:[NSString stringWithFormat:@"Updated in %.0f s, keeping %@. IPA SHA-256 %@, ZIP SHA-256 %@. Import the ZIP through LiveContainer, or install the IPA with your signing app, to replace RecompileX; its Documents folder stays.",
+                    seconds, games.count ? [games componentsJoinedByString:@", "] : @"its games", ipaSHA, zipSHA]];
+                UIActivityViewController* share = [[UIActivityViewController alloc] initWithActivityItems:@[zipURL, ipaURL] applicationActivities:nil];
+                share.popoverPresentationController.sourceView = self.view;
+                share.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.view.bounds), CGRectGetMidY(self.view.bounds), 1, 1);
+                [self presentViewController:share animated:YES completion:nil];
+            });
+        } catch (const std::exception& error) {
+            [self report:[NSString stringWithFormat:@"Update failed: %s", error.what()]];
+        }
+        [NSFileManager.defaultManager removeItemAtURL:base error:nullptr];
+        compilingInProgress.store(false);
+      }
+    });
 }
 
 - (void)convertWithBase:(NSURL*)base {
@@ -633,6 +693,11 @@ static std::atomic_bool conversionCancelled{false};
         [self convertWithBase:urls.firstObject];
         return;
     }
+    if (self.pickingUpdateBase) {
+        self.pickingUpdateBase = NO;
+        [self updatePlayerWithBase:urls.firstObject];
+        return;
+    }
 #endif
 #if defined(RXPROBE_TOOLCHAIN)
     if (self.pickingPart) {
@@ -904,7 +969,8 @@ static std::atomic_bool conversionCancelled{false};
         [self button:@"6. Compile Part" action:@selector(compilePart:)]]];
     compiler.distribution = UIStackViewDistributionFillEqually;
 #if defined(RXPROBE_CONVERT)
-    UIStackView* conversion = [[UIStackView alloc] initWithArrangedSubviews:@[[self button:@"7. Convert Game" action:@selector(convertGame:)]]];
+    UIStackView* conversion = [[UIStackView alloc] initWithArrangedSubviews:@[[self button:@"7. Convert Game" action:@selector(convertGame:)],
+        [self button:@"8. Update RecompileX" action:@selector(updatePlayer:)]]];
     conversion.distribution = UIStackViewDistributionFillEqually;
     NSArray<UIView*>* rows = @[tests, games, compiler, conversion, self.status, sharing];
 #else

@@ -45,6 +45,15 @@ int main(int argc, char** argv) {
                       << ",\"innerSHA256\":\"" << wrapped.innerSHA256 << "\"}\n";
             return 0;
         }
+        if (mode == "update" && argc == 6) {
+            const auto package = RxIpa::UpdatePlayer(argv[2], argv[3], argv[4], argv[5]);
+            std::cout << "{\"ipaSHA256\":\"" << package.ipaSHA256 << "\",\"playerUpdated\":" << (package.playerUpdated ? "true" : "false")
+                      << ",\"gameMember\":\"" << package.gameMember << "\",\"games\":[";
+            for (std::size_t index = 0; index < package.games.size(); ++index)
+                std::cout << (index ? "," : "") << "\"" << package.games[index] << "\"";
+            std::cout << "]}\n";
+            return 0;
+        }
         if (mode == "install" && argc >= 6) {
             const std::vector<std::string> frameworks(argv + 6, argv + argc);
             const auto installed = RxIpa::InstallGameFile(argv[2], {argv[3], argv[4]}, argv[5], frameworks);

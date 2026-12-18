@@ -1032,25 +1032,30 @@ GamePackage PackageGame(const std::filesystem::path& baseIpa, const std::filesys
                         const PackageOptions& options, const StreamLimits& limits) {
     GamePackage package;
     package.base = InspectBase(baseIpa, executableName, limits);
-    package.library = InspectGameLibrary(libraryPath, package.base.frameworks, limits);
+    const bool withGame = !libraryPath.empty();
     const bool update = !options.playerUpdate.empty();
+    if (!withGame && !update) throw std::runtime_error("nothing to package: no game library and no player update");
+    if (withGame) package.library = InspectGameLibrary(libraryPath, package.base.frameworks, limits);
     std::string updateSHA256;
     package.playerUpdated = update;
-    package.libraryLayout = LibraryTitleId(options.game.titleId) && (update || package.base.libraryPlayer);
+    package.libraryLayout = withGame ? LibraryTitleId(options.game.titleId) && (update || package.base.libraryPlayer) : true;
     const auto& root = package.base.appRoot;
-    package.gameMember = root + "Frameworks/" + (package.libraryLayout ? LibraryGameName(options.game.titleId) : std::string(GameLibraryName));
+    if (withGame)
+        package.gameMember = root + "Frameworks/" + (package.libraryLayout ? LibraryGameName(options.game.titleId) : std::string(GameLibraryName));
     package.games = package.base.games;
-    if (package.libraryLayout && std::find(package.games.begin(), package.games.end(), options.game.titleId) == package.games.end()) {
+    if (withGame && package.libraryLayout && std::find(package.games.begin(), package.games.end(), options.game.titleId) == package.games.end()) {
         package.games.push_back(options.game.titleId);
         std::sort(package.games.begin(), package.games.end());
     }
     Transact(outputIpa, [&](const std::filesystem::path& temporary) {
-        std::vector<Replacement> replacements{{package.gameMember, libraryPath, 0100755u}};
-        if (package.libraryLayout) {
+        std::vector<Replacement> replacements;
+        if (withGame) replacements.push_back({package.gameMember, libraryPath, 0100755u});
+        if (withGame && package.libraryLayout) {
             const auto metadata = temporary.parent_path() / "game.json";
             WriteText(metadata, LibraryMetadata(options.game));
             replacements.push_back({root + LibraryMetadataName(options.game.titleId), metadata, 0100644u});
         }
+        const auto playerIndex = replacements.size();
         if (update) {
             const auto player = temporary.parent_path() / "player";
             ExtractPlayerUpdate(options.playerUpdate, player, executableName, limits);
@@ -1090,8 +1095,8 @@ GamePackage PackageGame(const std::filesystem::path& baseIpa, const std::filesys
         }
         for (std::size_t index = 0; index < replacements.size(); ++index)
             if (!placed[index]) place(index);
-        if (hashes[0].HexDigest() != package.library.sha256) throw std::runtime_error("game library changed while it was being packaged");
-        if (update && hashes[package.libraryLayout ? 2 : 1].HexDigest() != updateSHA256)
+        if (withGame && hashes[0].HexDigest() != package.library.sha256) throw std::runtime_error("game library changed while it was being packaged");
+        if (update && hashes[playerIndex].HexDigest() != updateSHA256)
             throw std::runtime_error("player update changed while it was being packaged");
         WriteCentral(output, written, limits);
         output.Close();
@@ -1106,7 +1111,7 @@ GamePackage PackageGame(const std::filesystem::path& baseIpa, const std::filesys
             const auto& member = verified.members[index];
             if (member.path != written[index].member.path || member.mode != written[index].member.mode)
                 throw std::runtime_error("packaged IPA member differs from what was written: " + member.path);
-            const bool game = member.path == package.gameMember;
+            const bool game = withGame && member.path == package.gameMember;
             const bool player = update && member.path == root + executableName;
             found = found || game;
             foundPlayer = foundPlayer || player;
@@ -1115,7 +1120,7 @@ GamePackage PackageGame(const std::filesystem::path& baseIpa, const std::filesys
             if (player) sink = [&](Bytes chunk) { packagedPlayer.Update(chunk); };
             StreamMember(check, member, limits, &progress, {}, sink);
         }
-        if (!found || packagedLibrary.HexDigest() != package.library.sha256)
+        if (withGame && (!found || packagedLibrary.HexDigest() != package.library.sha256))
             throw std::runtime_error("packaged game library differs from the source library");
         if (update && (!foundPlayer || packagedPlayer.HexDigest() != updateSHA256))
             throw std::runtime_error("packaged player differs from the player update");
@@ -1124,6 +1129,14 @@ GamePackage PackageGame(const std::filesystem::path& baseIpa, const std::filesys
         package.ipaSHA256 = FileSha256(temporary, limits);
     });
     return package;
+}
+
+GamePackage UpdatePlayer(const std::filesystem::path& baseIpa, const std::filesystem::path& outputIpa, const std::string& executableName,
+                         const std::filesystem::path& playerUpdate, const StreamLimits& limits) {
+    if (playerUpdate.empty()) throw std::runtime_error("no player update to apply");
+    PackageOptions options;
+    options.playerUpdate = playerUpdate;
+    return PackageGame(baseIpa, {}, outputIpa, executableName, options, limits);
 }
 
 StoredArchive WrapStored(const std::filesystem::path& inputPath, const std::string& memberName,

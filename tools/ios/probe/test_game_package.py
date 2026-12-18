@@ -395,6 +395,42 @@ class GamePackageTests(unittest.TestCase):
         self.game.write_bytes(make_game())
         self.assertRejected("CRC mismatch|deflate|size mismatch")
 
+    def test_player_update_alone_keeps_every_game(self):
+        make_base(self.base, game=b"legacy", extra=[(APP + "RecompileXLibrary.json", b"{}", 0o100644),
+                                                    (APP + "Frameworks/Game-PPSA28068.dylib", b"mortal kombat", 0o100755),
+                                                    (APP + "RxGame-PPSA28068.json", b'{"titleId":"PPSA28068"}', 0o100644)])
+        update = self.player_update()
+        result = run("update", self.base, self.output, "RxPlayer", update)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertTrue(report["playerUpdated"])
+        self.assertEqual(report["gameMember"], "")
+        self.assertEqual(report["games"], ["PPSA28068"])
+        with zipfile.ZipFile(self.base) as base, zipfile.ZipFile(self.output) as output, zipfile.ZipFile(update) as sealed:
+            self.assertIsNone(output.testzip())
+            self.assertEqual(sorted(output.namelist()), sorted(base.namelist()))
+            self.assertEqual(output.read(APP + "RxPlayer"), sealed.read("RxPlayer"))
+            self.assertEqual(output.read(APP + "RecompileXLibrary.json"), b'{"format":1}\n')
+            for name in base.namelist():
+                if name not in (APP + "RxPlayer", APP + "RecompileXLibrary.json"):
+                    self.assertEqual(output.read(name), base.read(name), name)
+
+    def test_player_update_alone_turns_legacy_player_into_library(self):
+        make_base(self.base, game=b"legacy")
+        update = self.player_update()
+        result = run("update", self.base, self.output, "RxPlayer", update)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with zipfile.ZipFile(self.output) as output:
+            self.assertEqual(output.read(GAME), b"legacy")
+            self.assertEqual(output.read(APP + "RecompileXLibrary.json"), b'{"format":1}\n')
+
+    def test_player_update_alone_rejects_a_bad_update(self):
+        make_base(self.base)
+        update = self.player_update(entries=[("RxPlayer", make_executable(), 0o100755)])
+        result = run("update", self.base, self.output, "RxPlayer", update)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.output.exists())
+
     def install(self, title_id="PPSA28068", title="Mortal Kombat: Legacy Kollection", frameworks=FRAMEWORKS):
         self.tweaks = self.root / "Tweaks"
         self.tweaks.mkdir(exist_ok=True)

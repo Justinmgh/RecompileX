@@ -118,6 +118,8 @@ GamePackage PackageGame(const std::filesystem::path& baseIpa, const std::filesys
 GamePackage PackageGame(const std::filesystem::path& baseIpa, const std::filesystem::path& library,
                         const std::filesystem::path& outputIpa, const std::string& executableName,
                         const PackageOptions& options, const StreamLimits& limits = {});
+GamePackage UpdatePlayer(const std::filesystem::path& baseIpa, const std::filesystem::path& outputIpa, const std::string& executableName,
+                         const std::filesystem::path& playerUpdate, const StreamLimits& limits = {});
 InstalledGame InstallGameFile(const std::filesystem::path& library, const LibraryGame& game, const std::filesystem::path& folder,
                               const std::vector<std::string>& frameworks, const StreamLimits& limits = {});
 StoredArchive WrapStored(const std::filesystem::path& input, const std::string& memberName,
