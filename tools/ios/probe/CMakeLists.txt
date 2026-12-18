@@ -95,8 +95,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
             COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:RxPlayerUpdate>" "${rx_player_update}/RxPlayer"
             COMMAND "${CMAKE_COMMAND}" -E copy "${rx_player_dir}/RecompileXLibrary.json" "${rx_player_update}/RecompileXLibrary.json"
             COMMAND "${CMAKE_COMMAND}" -E rm -f "$<TARGET_BUNDLE_DIR:RxProbe>/PlayerUpdate.zip"
-            COMMAND "${CMAKE_COMMAND}" -E chdir "${rx_player_update}" "${CMAKE_COMMAND}" -E tar cf "$<TARGET_BUNDLE_DIR:RxProbe>/PlayerUpdate.zip" --format=zip RxPlayer RecompileXLibrary.json
-            VERBATIM)
+            COMMAND "${CMAKE_COMMAND}" -E chdir "${rx_player_update}" "${CMAKE_COMMAND}" -E tar cf "$<TARGET_BUNDLE_DIR:RxProbe>/PlayerUpdate.zip" --format=zip RxPlayer RecompileXLibrary.json)
         target_compile_definitions(RxProbe PRIVATE RXPROBE_PLAYER_UPDATE=1)
         target_sources(RxProbe PRIVATE "${RX_LLVM_IOS_PREFIX}/LLVM-LICENSE.txt")
         set_source_files_properties("${RX_LLVM_IOS_PREFIX}/LLVM-LICENSE.txt" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
