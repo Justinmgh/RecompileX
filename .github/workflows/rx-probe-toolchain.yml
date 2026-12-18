@@ -26,14 +26,18 @@ jobs:
     env:
       IOS_BUILD_JOBS: "3"
       IOS_DEPLOYMENT_TARGET: "18.0"
-      RX_LLVM_IOS_PREFIX: ${{ github.workspace }}/../llvm-ios
-      CCACHE_DIR: ${{ github.workspace }}/../ccache-llvm-ios
       CCACHE_MAXSIZE: 4G
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 1
           persist-credentials: false
+
+      - name: Place the LLVM build and its compiler cache beside the checkout
+        run: |
+          parent=$(cd "$GITHUB_WORKSPACE/.." && pwd -P)
+          echo "RX_LLVM_IOS_PREFIX=$parent/llvm-ios" >> "$GITHUB_ENV"
+          echo "CCACHE_DIR=$parent/ccache-llvm-ios" >> "$GITHUB_ENV"
 
       - name: Install native build tools
         run: brew install cmake ninja ccache pkg-config

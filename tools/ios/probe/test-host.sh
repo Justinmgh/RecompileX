@@ -6,7 +6,11 @@ repo_root=$(cd -- "$script_dir/../../.." && pwd)
 build_dir=$(mktemp -d "${TMPDIR:-/tmp}/rx-probe-tests.XXXXXX")
 trap 'rm -rf "$build_dir"' EXIT
 case "$(uname -s)" in
-    Darwin) cxx=${RXPROBE_HOST_CXX:-$(xcrun --find clang++)} ;;
+    Darwin)
+        cxx=${RXPROBE_HOST_CXX:-$(xcrun --find clang++)}
+        SDKROOT=${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}
+        export SDKROOT
+        ;;
     *) cxx=${RXPROBE_HOST_CXX:-${CXX:-g++}} ;;
 esac
 if ! command -v "$cxx" >/dev/null 2>&1; then
