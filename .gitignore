@@ -112,6 +112,7 @@ downloads/
 !/docs/run-report-fixtures/*.json
 !tools/titles.json
 !tools/input-mapper/package.json
+!core/recompiler/player/RecompileXLibrary.json
 
 !/assets/*.jpg
 !/assets/*.png
