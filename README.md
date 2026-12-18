@@ -13,6 +13,7 @@ Games can be converted on the iPhone itself or on a computer, and the resulting 
 
 RecompileX converts a PS5 game you own into a native iPhone app. Your files stay on your device; RecompileX does not decrypt, download or share games.
 
+- **[Download the preview](https://github.com/icbto09/RecompileX/releases)**: the converter app and the player for iPhone. This first release makes one app per converted game.
 - **[Convert and play a game on your iPhone](docs/user/IOS-PLAY.md)**: no computer needed.
 - **[Convert a game on a PC](docs/user/PC-CONVERT.md)**: Linux, or Windows with WSL.
 

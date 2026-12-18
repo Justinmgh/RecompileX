@@ -10,7 +10,7 @@ Prefer to let a computer do the heavy lifting? RecompileX can also convert your 
 - **Memory:** 8 GB of RAM or more. Each parallel job can use up to about 1.5 GB.
 - **Disk:** about 2 GB free.
 - **Your own game files, already decrypted:** the game's folder with `eboot.bin` and `sce_sys` inside. RecompileX does not decrypt, download or share games.
-- **The RecompileX iOS libraries package.** It holds the player (`RxPlayer-unsigned.ipa`) and the libraries your game links against. *Ready-made downloads are not published yet. When they are, they will be on the [Releases page](https://github.com/icbto09/RecompileX/releases).*
+- **The RecompileX iOS libraries package.** It holds the player (`RxPlayer-unsigned.ipa`) and the libraries your game links against. *This package is not published yet: the first release on the [Releases page](https://github.com/icbto09/RecompileX/releases) holds only the iPhone apps.*
 - **On the iPhone:** LiveContainer, installed and working.
 
 ## Step 1: Set up the PC (once)

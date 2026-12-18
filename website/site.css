@@ -368,6 +368,10 @@ h1 span {
   color: #fff;
 }
 
+.start-card .text-link + .text-link {
+  margin-top: 0.6rem;
+}
+
 .section-space {
   padding-block: 7rem;
 }
