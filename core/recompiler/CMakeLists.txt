@@ -151,7 +151,7 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_PROCESSOR MATCHES
     rx_differential_test(vector Vectors.c
         OPTIONS -O3 -ftree-vectorize -ffast-math -mno-recip -msse4.2
         CASES rx_v_saxpy:floats rx_v_int32:bytes rx_v_bytes:bytes rx_v_int16:bytes rx_v_float_math:floats rx_v_convert:bytes rx_v_widen:bytes
-            rx_v_reverse:bytes rx_v_double:floats)
+            rx_v_reverse:bytes rx_v_double:floats rx_v_minpos)
     rx_differential_test(avx Avx.c
         OPTIONS -O3 -ftree-vectorize -ffast-math -mno-recip -mavx2 -mfma -mf16c -mbmi -mbmi2 -mlzcnt
         CASES --require=avx2,fma,f16c,bmi2 rx_avx_saxpy:floats rx_avx_int:bytes rx_avx_bytes:bytes rx_avx_double:floats rx_avx_convert:bytes
@@ -168,6 +168,9 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_PROCESSOR MATCHES
         HOST BridgeHost.cpp
         OPTIONS -O2
         CASES rx_bridge_integers rx_bridge_floats rx_bridge_structs rx_bridge_sort:bytes rx_bridge_callbacks rx_bridge_pointers rx_bridge_variadic rx_bridge_forward)
+    rx_differential_test(sse4a Sse4a.c
+        OPTIONS -O2
+        CASES rx_sse4a=rx_sse4a_reference)
     rx_differential_test(jump Jumps.c
         OPTIONS -O2 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0
         CASES rx_jump_basic rx_jump_zero rx_jump_saved rx_jump_signal)

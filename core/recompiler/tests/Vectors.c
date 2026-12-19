@@ -120,3 +120,16 @@ uint64_t rx_v_double(uint64_t a, uint64_t b, uint64_t c) {
     __builtin_memcpy(&bits, &total, sizeof(bits));
     return bits;
 }
+
+uint64_t rx_v_minpos(uint64_t a, uint64_t b, uint64_t c) {
+    const uint64_t pattern = c % 3 == 0 ? a : (a & 0x00FF00FF00FF00FFull) | (c << 48);
+    uint64_t legacyLow;
+    uint64_t legacyHigh;
+    uint64_t vexLow;
+    uint64_t vexHigh;
+    __asm__ volatile("movq %2, %%xmm0\n\tmovq %3, %%xmm2\n\tpunpcklqdq %%xmm2, %%xmm0\n\tpcmpeqd %%xmm1, %%xmm1\n\tphminposuw %%xmm0, %%xmm1\n\tmovq %%xmm1, %0\n\tpextrq $1, %%xmm1, %1"
+        : "=r"(legacyLow), "=r"(legacyHigh) : "r"(pattern), "r"(b) : "xmm0", "xmm1", "xmm2");
+    __asm__ volatile("movq %2, %%xmm0\n\tmovq %3, %%xmm2\n\tpunpcklqdq %%xmm2, %%xmm0\n\tvphminposuw %%xmm0, %%xmm0\n\tmovq %%xmm0, %0\n\tpextrq $1, %%xmm0, %1"
+        : "=r"(vexLow), "=r"(vexHigh) : "r"(b), "r"(pattern) : "xmm0", "xmm2");
+    return legacyLow ^ (legacyHigh * 3) ^ (vexLow * 5) ^ (vexHigh * 7);
+}

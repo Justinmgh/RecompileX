@@ -1202,6 +1202,10 @@ private:
         case ZYDIS_MNEMONIC_PSHUFLW: return std::format("rx::ShuffleLowWords({}, {})", b, imm);
         case ZYDIS_MNEMONIC_PSHUFHW: return std::format("rx::ShuffleHighWords({}, {})", b, imm);
         case ZYDIS_MNEMONIC_PSHUFB: return call("ShuffleBytes");
+        case ZYDIS_MNEMONIC_PHMINPOSUW:
+            return std::format("[](rx::V128 x) {{ std::uint64_t best = x.lo & 0xFFFF; std::uint64_t at = 0; for (unsigned k = 1; k < 8; ++k) {{ "
+                "const std::uint64_t word = ((k < 4 ? x.lo : x.hi) >> (16 * (k & 3))) & 0xFFFF; if (word < best) {{ best = word; at = k; }} }} "
+                "return rx::V128{{best | (at << 16), 0}}; }}({})", b);
         case ZYDIS_MNEMONIC_PALIGNR: return std::format("rx::AlignRight({}, {}, {})", a, b, imm);
         case ZYDIS_MNEMONIC_UNPCKLPS: case ZYDIS_MNEMONIC_PUNPCKLDQ: return typed("UnpackLow", "std::uint32_t");
         case ZYDIS_MNEMONIC_UNPCKHPS: case ZYDIS_MNEMONIC_PUNPCKHDQ: return typed("UnpackHigh", "std::uint32_t");
@@ -1416,11 +1420,48 @@ private:
         }
     }
 
+    static std::string FieldMask(const std::string& length) {
+        return std::format("({0} == 0 ? ~std::uint64_t{{0}} : (std::uint64_t{{1}} << {0}) - 1)", length);
+    }
+
+    bool EmitBitField(const Decoded& decoded, ZydisMnemonic mnemonic, int d) {
+        const bool insert = mnemonic == ZYDIS_MNEMONIC_INSERTQ;
+        const auto& op1 = decoded.Op(1);
+        std::string length;
+        std::string index;
+        std::string source = "rx::V128{0, 0}";
+        if (op1.type == ZYDIS_OPERAND_TYPE_IMMEDIATE) {
+            if (insert || decoded.Visible() != 3) return false;
+            length = std::to_string(ImmediateOf(op1) & 63);
+            index = std::to_string(ImmediateOf(decoded.Op(2)) & 63);
+        } else {
+            if (!IsVector(op1)) return false;
+            source = Half(op1, 0);
+            if (decoded.Visible() == 4 && insert) {
+                length = std::to_string(ImmediateOf(decoded.Op(2)) & 63);
+                index = std::to_string(ImmediateOf(decoded.Op(3)) & 63);
+            } else if (decoded.Visible() == 2) {
+                const std::string fields = insert ? "s.hi" : "s.lo";
+                length = std::format("static_cast<unsigned>({} & 63)", fields);
+                index = std::format("static_cast<unsigned>(({} >> 8) & 63)", fields);
+            } else {
+                return false;
+            }
+        }
+        const std::string result = insert
+            ? std::format("rx::V128{{(v{0}.lo & ~(m << i)) | ((s.lo & m) << i), v{0}.hi}}", d)
+            : std::format("rx::V128{{(v{0}.lo >> i) & m, v{0}.hi}}", d);
+        Line(std::format("{{ const rx::V128 s = {0}; const unsigned l = {1}; const unsigned i = {2}; const std::uint64_t m = {3}; v{4} = {5}; }}", source, length, index,
+            FieldMask("l"), d, result));
+        return true;
+    }
+
     bool EmitVector(const Decoded& decoded) {
         const auto mnemonic = decoded.instruction.mnemonic;
         const auto& op0 = decoded.Op(0);
         if (!IsVector(op0)) return EmitVectorToScalar(decoded, mnemonic);
         const int d = VectorIndex(op0.reg.value);
+        if (mnemonic == ZYDIS_MNEMONIC_INSERTQ || mnemonic == ZYDIS_MNEMONIC_EXTRQ) return EmitBitField(decoded, mnemonic, d);
         if (IsFlagCompare(mnemonic)) {
             EmitFlagCompare(decoded, mnemonic);
             return true;

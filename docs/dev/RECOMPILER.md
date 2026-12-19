@@ -133,7 +133,8 @@ SSE through SSE4.2 in its legacy (non-VEX) encoding, with the helpers in `includ
 - scalar and packed float and double arithmetic (`addss` … `divpd`, `sqrt*`, `min*`, `max*`, `hadd*`), compares (`cmp*` with all eight predicates, `ucomis*`, `comis*`), rounding (`round*`) and every conversion between integers, floats and doubles;
 - the moves between lanes and memory (`movss`, `movsd`, `movhps` … `movlpd`, `movlhps`, `movhlps`, `movddup`, `movsldup`, `movshdup`, `lddqu`, the non-temporal stores);
 - shuffles, unpacks, blends, `insertps`, `extractps`, `pinsr*`, `pextr*`, `pshufb`, `palignr`;
-- integer SIMD: add and subtract (plain and saturating), compares, multiplies (`pmullw`, `pmulld`, `pmulhw`, `pmulhuw`, `pmuludq`, `pmaddwd`), `pmin*`, `pmax*`, `pavg*`, `pabs*`, `phadd*`, `psadbw`, shifts by immediate or register, byte shifts, packs with saturation, `pmovzx*`, `pmovsx*`, `pmovmskb`, `movmskps`, `movmskpd` and `ptest`.
+- integer SIMD: add and subtract (plain and saturating), compares, multiplies (`pmullw`, `pmulld`, `pmulhw`, `pmulhuw`, `pmuludq`, `pmaddwd`), `pmin*`, `pmax*`, `pavg*`, `pabs*`, `phadd*`, `psadbw`, shifts by immediate or register, byte shifts, packs with saturation, `pmovzx*`, `pmovsx*`, `pmovmskb`, `movmskps`, `movmskpd`, `ptest` and `phminposuw`;
+- AMD's SSE4a bit-field instructions `insertq` and `extrq`, with immediate or register fields, which the PS5's Zen 2 has and compilers emit when they target it. They are written inline in the generated code rather than in a helper, so a translation that starts using them changes only the parts that contain them. The upper 64 bits, which AMD leaves undefined, are kept.
 
 Where x86 and ARM disagree, the helpers do what x86 does: `minps`/`maxps` return the second operand when either is NaN or both are zero, and a float-to-integer conversion that is NaN or out of range gives the x86 "integer indefinite" (the smallest signed value) instead of ARM's saturated result. The recompiled code is built with `-ffp-contract=off`, because a compiler that fuses a multiply and an add into one ARM `fmadd` rounds once instead of twice and gives a different result from the console.
 
@@ -148,7 +149,7 @@ AVX, AVX2, FMA, F16C, BMI1 and BMI2, the VEX-encoded extensions the PS5's Zen 2 
 
 The upper half of each `ymm` register lives in its own local (`h0` … `h15`) next to `v0` … `v15`. A function only gets these locals when it uses VEX instructions; plain SSE code leaves the upper halves alone, exactly as the CPU does. A VEX instruction that writes an `xmm` register clears the upper half, as on the CPU.
 
-Not translated yet: the gathers (`vgather*`, `vpgather*`), whose memory operand indexes with a vector register, `vmpsadbw`, `phminposuw`, the SSE4.2 string instructions (`pcmpestri` and relatives) and `crc32`.
+Not translated yet: the gathers (`vgather*`, `vpgather*`), whose memory operand indexes with a vector register, `vmpsadbw`, the SSE4.2 string instructions (`pcmpestri` and relatives) and `crc32`.
 
 Anything else becomes a call to `rx::Unimplemented`, which stops with the instruction's text, and `rx --report` counts them by mnemonic.
 
@@ -172,6 +173,7 @@ Three sets of C functions cover the translated instructions:
 - `rx_integer_split` runs the `tests/Functions.c` cases again from a translation split into three parts;
 - `rx_integer_image` and `rx_bridge_image` run the integer and bridge cases on a copy of the test library placed by `rx_image` and linked into the test program, instead of on the library the harness loads. With the import slots of the bridge image set to zero, the first bridge case branches to address 0;
 - `tests/UnwindFunctions.cmake`: strips the section headers from the integer test library and checks that every function its symbol table lists is found again from the unwind table;
+- `tests/Sse4a.c`: `insertq` and `extrq` with immediate and register fields, written as raw bytes. Intel CPUs lack SSE4a, so the harness compares the recompiled function with a portable C reference in the same library: a case written `name=reference` runs `reference` natively and `name` recompiled;
 - `tests/Avx.c`: the same kinds of loops vectorized for AVX2, plus functions written with intrinsics so that each cross-half permute, broadcast, insert, extract, variable shift, masked load and store, FMA form, F16C conversion and BMI instruction runs at least once.
 
 The test builds each set as an x86-64 shared library, recompiles that library with `rx`, then runs each function both natively and recompiled with the same 400 inputs (random values and edge cases such as 0, -1 and the smallest signed values) and compares the results, the memory each one changed, `rsp` and the callee-saved registers. The harness takes the functions to run on its command line; a `:bytes`, `:floats` or `:pointers` suffix gives the function a buffer filled with random bytes or floats, `:threads` runs it on four threads sharing one zeroed buffer, and `--require=avx2,fma,f16c,bmi2` skips the test (exit code 77, which CTest reports as skipped) on a CPU without those features. It needs an x86-64 Linux machine, where the native run is possible:

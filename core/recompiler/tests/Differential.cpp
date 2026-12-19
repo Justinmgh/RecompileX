@@ -23,11 +23,18 @@ enum class Input { Scalars, Bytes, Floats, Pointers, Threads };
 struct Case {
     std::string name;
     Input input = Input::Scalars;
+    std::string reference;
 };
 
-Case ParseCase(const std::string& argument) {
+Case ParseCase(const std::string& text) {
+    std::string argument = text;
+    std::string reference;
+    if (const auto equals = argument.find('='); equals != std::string::npos) {
+        reference = argument.substr(equals + 1);
+        argument = argument.substr(0, equals);
+    }
     const auto colon = argument.find(':');
-    Case test{argument.substr(0, colon), Input::Scalars};
+    Case test{argument.substr(0, colon), Input::Scalars, reference};
     if (colon == std::string::npos) return test;
     const std::string kind = argument.substr(colon + 1);
     if (kind == "bytes") test.input = Input::Bytes;
@@ -124,8 +131,9 @@ int main(int argc, char** argv) {
     int failures = 0;
     std::size_t runs = 0;
     for (const auto& test : cases) {
-        const auto native = reinterpret_cast<Native>(dlsym(library, test.name.c_str()));
-        const rx::GuestFunction recompiled = native != nullptr ? rx_lookup(reinterpret_cast<std::uint64_t>(native) - nativeBase + rx_module_base) : nullptr;
+        void* const symbol = dlsym(library, test.name.c_str());
+        const auto native = reinterpret_cast<Native>(test.reference.empty() ? symbol : dlsym(library, test.reference.c_str()));
+        const rx::GuestFunction recompiled = symbol != nullptr && native != nullptr ? rx_lookup(reinterpret_cast<std::uint64_t>(symbol) - nativeBase + rx_module_base) : nullptr;
         if (native == nullptr || recompiled == nullptr) {
             std::fprintf(stderr, "FAIL %s: missing %s\n", test.name.c_str(), native == nullptr ? "native function" : "translation");
             ++failures;
