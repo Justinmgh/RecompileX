@@ -56,7 +56,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
 endif()
 
 if(NOT CMAKE_CROSSCOMPILING)
-    add_executable(rx src/main.cpp src/ElfImage.cpp src/Translator.cpp)
+    add_executable(rx src/main.cpp src/ElfImage.cpp src/Translator.cpp src/GuestImage.cpp)
     target_compile_features(rx PRIVATE cxx_std_20)
     target_link_libraries(rx PRIVATE Zydis)
     add_executable(rx_image src/image_main.cpp src/GuestImage.cpp)
@@ -168,6 +168,13 @@ if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_PROCESSOR MATCHES
         HOST BridgeHost.cpp
         OPTIONS -O2
         CASES rx_bridge_integers rx_bridge_floats rx_bridge_structs rx_bridge_sort:bytes rx_bridge_callbacks rx_bridge_pointers rx_bridge_variadic rx_bridge_forward)
+    rx_differential_test(jump Jumps.c
+        OPTIONS -O2 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0
+        CASES rx_jump_basic rx_jump_zero rx_jump_saved rx_jump_signal)
+    rx_differential_test(jump_split Jumps.c
+        PARTS 2
+        OPTIONS -O2 -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0
+        CASES rx_jump_basic rx_jump_zero rx_jump_saved rx_jump_signal)
     rx_differential_test(integer_image Functions.c
         IMAGE
         OPTIONS -O2 -fno-tree-vectorize

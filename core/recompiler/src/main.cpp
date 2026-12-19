@@ -1,4 +1,5 @@
 #include "ElfImage.hpp"
+#include "GuestImage.hpp"
 #include "Translator.hpp"
 
 #include <algorithm>
@@ -40,6 +41,7 @@ int main(int argc, char** argv) {
         if (input.empty() || output.empty() == directory.empty() || directory.empty() != (parts == 0)) return Usage();
 
         const auto image = rx::ElfImage::Load(input);
+        const auto jumps = rx::FindJumpImports(rx::ReadGuestImage(input));
         std::vector<rx::ImageSymbol> functions;
         if (names.empty()) {
             functions = rx::DiscoverFunctions(image, image.Functions());
@@ -57,7 +59,7 @@ int main(int argc, char** argv) {
 
         rx::TranslationReport summary;
         if (directory.empty()) {
-            const auto translation = rx::Translate(image, functions);
+            const auto translation = rx::Translate(image, functions, jumps);
             std::ofstream stream(output, std::ios::binary);
             if (!stream) {
                 std::cerr << "rx: cannot write " << output << "\n";
@@ -66,7 +68,7 @@ int main(int argc, char** argv) {
             stream << translation.source;
             summary = translation.report;
         } else {
-            const auto translation = rx::TranslateSplit(image, functions, parts);
+            const auto translation = rx::TranslateSplit(image, functions, parts, jumps);
             std::filesystem::create_directories(directory);
             for (const auto& file : translation.files) {
                 const auto path = std::filesystem::path(directory) / file.name;

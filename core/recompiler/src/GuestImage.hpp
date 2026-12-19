@@ -1,6 +1,8 @@
 #ifndef CORE_RECOMPILER_SRC_GUESTIMAGE_HPP
 #define CORE_RECOMPILER_SRC_GUESTIMAGE_HPP
 
+#include "Translator.hpp"
+
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -46,6 +48,7 @@ struct GuestImageLayout {
 };
 
 GuestImageLayout ReadGuestImage(const std::filesystem::path& input);
+JumpImports FindJumpImports(const GuestImageLayout& layout);
 void WriteGuestImage(const GuestImageLayout& layout, const std::filesystem::path& directory, ObjectFormat format, std::uint64_t entry);
 
 }

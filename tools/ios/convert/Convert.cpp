@@ -267,7 +267,8 @@ ConvertReport ConvertGame(const std::filesystem::path& game, const std::filesyst
         const auto image = rx::ElfImage::Load(result.application);
         const auto functions = rx::DiscoverFunctions(image, image.Functions());
         const auto parts = options.parts ? options.parts : std::max<std::size_t>(32, static_cast<std::size_t>(options.jobs) * 4);
-        const auto translation = rx::TranslateSplit(image, functions, parts);
+        const auto jumps = rx::FindJumpImports(rx::ReadGuestImage(result.application));
+        const auto translation = rx::TranslateSplit(image, functions, parts, jumps);
         std::filesystem::create_directory(translated);
         for (const auto& file : translation.files) WriteText(translated / file.name, file.source);
         result.functions = translation.report.functions;

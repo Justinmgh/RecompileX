@@ -67,6 +67,10 @@ A call or jump to a PLT stub (`jmp [rip + slot]`, with or without `endbr64`) bec
 
 A jump to another function's start becomes a tail call. A jump or call to an address that is not known when converting goes through `rx_lookup`, a sorted table of every translated function. Inside a function with an indirect jump (a `switch` compiled to a jump table) every instruction gets a label. Each indirect jump stores its target and goes to one `switch` at the end of the function, so a function with many jump tables carries the list of its labels once.
 
+### setjmp and longjmp
+
+A `longjmp` must resume inside the recompiled function that called `setjmp`, with that function's host frame still live, so a library export cannot implement it on ARM64. `FindJumpImports` reads the image's relocations and returns the GOT slots bound to `setjmp`, `_setjmp` and `sigsetjmp` and to `longjmp`, `_longjmp` and `siglongjmp`, by their PS5 NIDs or by name; both converters pass them to the translator. A recompiled call through such a slot, as a PLT stub or `call [rip + slot]`, is not a call at all. For `setjmp` the translator writes back the registers, fills the guest's jump buffer as FreeBSD's `setjmp` lays it out (return address, `rbx`, `rsp` after the call, `rbp`, `r12`–`r15`, the x87 control word at 64 and MXCSR at 68, 0 at 88 for no saved mask), and calls the host's `_setjmp` in the function itself on a per-thread anchor kept for that buffer (`rx/Jumps.hpp`, compiled into each title, so the libraries need no change). It returns 0 in `rax`. A `longjmp`, including a tail jump to it, restores those registers into the context from the buffer, sets `rax` to its value (1 for 0) and calls the host's `_longjmp` to the anchor, after which the function reloads every register it uses from the context and carries on after the `setjmp`. The differential tests `rx_jump` and `rx_jump_split` compare `setjmp`, `longjmp` with 0, callee-saved values and `sigsetjmp`/`siglongjmp` against the native code. Dreaming Sarah has three such `setjmp` calls and one `longjmp`.
+
 ### Memory
 
 Guest addresses are host addresses: the game's data is mapped at its load address in the app, and recompiled code reads and writes it directly. Addresses relative to `rip` become `rx_module_base + <offset>`. Pointers can therefore pass between the game and the native libraries unchanged, as they do on PC.
@@ -183,7 +187,7 @@ All 62 functions match in every run with the test libraries built at each of `-O
 ## Next
 
 1. **Run Dreaming Sarah with its data on Linux**, then on iOS: fix what it reaches next, convert the guest function pointers that libraries read from guest data, and bridge the exports with no prototype.
-2. **Non-local control flow and guest threads**: `setjmp`/`longjmp`, user contexts, fibers and C++ exceptions through recompiled frames, `__tls_get_addr` for modules, and guest stacks of the size libkernel asks for. libc and libkernel already work on the guest context ([IOS](IOS.md#where-the-port-stands)).
+2. **Non-local control flow and guest threads**: user contexts, fibers and C++ exceptions through recompiled frames, `__tls_get_addr` for modules, and guest stacks of the size libkernel asks for. libc and libkernel already work on the guest context ([IOS](IOS.md#where-the-port-stands)).
 3. **x87**: translate the x87 instructions that `long double` code uses, as `double`.
 4. **Faster calls**: pass the argument and return registers in host registers instead of through the context.
 5. **The remaining vector gaps**, when a game needs them: gathers, MXCSR rounding modes and flush-to-zero, and the SSE4.2 string instructions.

@@ -1,0 +1,5 @@
+# recompiler
+
+## add Functional
+
+- [Translator](../../../core/recompiler/src/Translator.cpp) and [Jumps](../../../core/recompiler/include/rx/Jumps.hpp) (rx) - `setjmp`, `_setjmp` and `sigsetjmp` are translated inline only where a recompiled function calls them directly or through its GOT slot; a call through any other function pointer, a tail jump to them, or a call from a native library still reaches libc's or libkernel's export, which stops with `NotImplemented` off x86-64. The translated `setjmp` saves no signal mask (it writes 0 at 88, as `_setjmp` does), so `sigsetjmp(buffer, 1)` and `siglongjmp` leave the mask as it is, and the translated `longjmp` restores the saved MXCSR including its exception flags for all three, where FreeBSD's `_longjmp` keeps the current flags. Each thread remembers 32 jump buffers; a longjmp to a buffer whose anchor was replaced, or that was filled on another thread, stops with `Unimplemented`. Closes when: every setjmp and longjmp a title reaches, however it is called, saves and restores what the console's libc does.

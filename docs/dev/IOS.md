@@ -734,7 +734,7 @@ libc and libkernel no longer depend on running on an x86-64 CPU, and neither do 
 - The variadic exports receive the guest's System V `va_list` through the recompiler's bridges; `HostVaList.hpp` keeps native callers on x86-64 working as before.
 - `PortableSse.hpp` gives `VectorAlgorithms.cpp` the 38 SSE intrinsics it uses with x86 results, checked against the real instructions.
 - Guest threads start through `rx::CallGuest` on ARM64.
-- `setjmp`/`longjmp`, `sigsetjmp`, user contexts and fiber switching stop with `NotImplemented` on ARM64 until the recompiler handles non-local control flow. Their exact limits are in the debt files of each library.
+- `setjmp`, `longjmp` and `sigsetjmp` called directly from recompiled code are translated inline ([RECOMPILER](RECOMPILER.md#setjmp-and-longjmp)); called any other way, and user contexts and fiber switching, they stop with `NotImplemented` on ARM64 until the recompiler handles more non-local control flow. Their exact limits are in the debt files of each library.
 
 These were checked by compiling every source file of these libraries for ARM64 on Linux and by comparing each replacement with the x86 instruction it stands for. The Apple-specific paths are checked by the iOS build.
 

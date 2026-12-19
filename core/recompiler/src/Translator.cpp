@@ -134,8 +134,9 @@ std::string LabelName(std::uint64_t address) {
 
 class FunctionEmitter {
 public:
-    FunctionEmitter(const ElfImage& image, const std::set<std::uint64_t>& starts, const ImageSymbol& function, TranslationReport& report)
-        : image_(image), starts_(starts), function_(function), report_(report) {}
+    FunctionEmitter(const ElfImage& image, const std::set<std::uint64_t>& starts, const ImageSymbol& function, TranslationReport& report,
+                    const JumpImports& jumps)
+        : image_(image), starts_(starts), function_(function), report_(report), jumps_(jumps) {}
 
     std::string Emit(const char* linkage = "static ") {
         Decode();
@@ -418,6 +419,39 @@ private:
         return std::nullopt;
     }
 
+    std::optional<JumpImport> JumpImportAt(std::uint64_t slot) const {
+        const auto found = jumps_.find(slot);
+        if (found == jumps_.end()) return std::nullopt;
+        return found->second;
+    }
+
+    std::optional<JumpImport> JumpImportOf(std::uint64_t target) const {
+        if (const auto slot = PltSlot(target)) return JumpImportAt(*slot);
+        return std::nullopt;
+    }
+
+    std::string ReloadAll() const {
+        std::string text;
+        for (int index = 0; index < 16; ++index) {
+            if (usedGpr_ & (1u << index)) text += std::format("r{0} = ctx->gpr[{0}]; ", index);
+            if (usedVector_ & (1u << index)) text += std::format("v{0} = rx::ContextVector(ctx, {0}); ", index);
+            if (usedUpper_ & (1u << index)) text += std::format("h{0} = rx::ContextUpper(ctx, {0}); ", index);
+        }
+        return text;
+    }
+
+    void EmitJumpImport(JumpImport kind, const std::string& returnAddress) {
+        if (kind == JumpImport::LongJump) {
+            Line(std::format("{}rx::GuestLongJump(ctx, ctx->gpr[rx::Rdi], static_cast<std::int32_t>(ctx->gpr[rx::Rsi]));", SyncOut()));
+            return;
+        }
+        Line("{");
+        Line(std::format("{}const std::uint64_t rx_jump_buffer = ctx->gpr[rx::Rdi];", SyncOut()));
+        Line(std::format("rx::GuestSetJump(ctx, rx_jump_buffer, {});", returnAddress));
+        Line(std::format("if (rx_host_setjmp(rx::JumpAnchorFor(ctx, rx_jump_buffer)) != 0) {{ {}}} else {{ ctx->gpr[rx::Rax] = 0; {}}}", ReloadAll(), SyncIn()));
+        Line("}");
+    }
+
     std::string TargetOf(std::uint64_t target) const {
         if (const auto slot = PltSlot(target)) return std::format("rx::Load<std::uint64_t>(rx_module_base + {})", Literal(*slot));
         return "rx_module_base + " + Literal(target);
@@ -428,6 +462,8 @@ private:
             Line("goto " + LabelName(target) + ";");
         } else if (starts_.contains(target)) {
             Line(std::format("{}{}(ctx); return;", SyncOut(), FunctionName(target)));
+        } else if (JumpImportOf(target) == JumpImport::LongJump) {
+            EmitJumpImport(JumpImport::LongJump, {});
         } else if (PltSlot(target)) {
             Line(std::format("{}rx::Dispatch(ctx, rx_module_base + {}, {}); return;", SyncOut(), Literal(source), TargetOf(target)));
         } else {
@@ -441,6 +477,10 @@ private:
         if (operand.type == ZYDIS_OPERAND_TYPE_IMMEDIATE) {
             std::uint64_t target = 0;
             ZydisCalcAbsoluteAddress(&decoded.instruction, &operand, decoded.address, &target);
+            if (const auto jump = JumpImportOf(target)) {
+                EmitJumpImport(*jump, returnAddress);
+                return;
+            }
             Line(std::format("r4 -= 8; rx::Store<std::uint64_t>(r4, {});", returnAddress));
             if (starts_.contains(target)) {
                 Line(std::format("{}{}(ctx); {}", SyncOut(), FunctionName(target), SyncIn()));
@@ -448,6 +488,12 @@ private:
                 Line(std::format("{}rx::Dispatch(ctx, {}, {}); {}", SyncOut(), Address(decoded), TargetOf(target), SyncIn()));
             }
             return;
+        }
+        if (operand.type == ZYDIS_OPERAND_TYPE_MEMORY && operand.mem.base == ZYDIS_REGISTER_RIP && operand.mem.index == ZYDIS_REGISTER_NONE) {
+            if (const auto jump = JumpImportAt(decoded.Next() + static_cast<std::uint64_t>(operand.mem.disp.value))) {
+                EmitJumpImport(*jump, returnAddress);
+                return;
+            }
         }
         Line(std::format("const std::uint64_t target = {};", Read(operand, 64)));
         Line(std::format("r4 -= 8; rx::Store<std::uint64_t>(r4, {});", returnAddress));
@@ -460,6 +506,11 @@ private:
             std::uint64_t target = 0;
             ZydisCalcAbsoluteAddress(&decoded.instruction, &operand, decoded.address, &target);
             EmitTransfer(decoded.address, target);
+            return;
+        }
+        if (operand.type == ZYDIS_OPERAND_TYPE_MEMORY && operand.mem.base == ZYDIS_REGISTER_RIP && operand.mem.index == ZYDIS_REGISTER_NONE &&
+            JumpImportAt(decoded.Next() + static_cast<std::uint64_t>(operand.mem.disp.value)) == JumpImport::LongJump) {
+            EmitJumpImport(JumpImport::LongJump, {});
             return;
         }
         Line(std::format("rx_jump_target = {};", Read(operand, 64)));
@@ -1764,6 +1815,7 @@ private:
     const std::set<std::uint64_t>& starts_;
     const ImageSymbol& function_;
     TranslationReport& report_;
+    const JumpImports& jumps_;
     std::vector<Decoded> instructions_;
     std::set<std::uint64_t> labels_;
     std::uint32_t usedGpr_ = 0;
@@ -1869,7 +1921,7 @@ std::vector<ImageSymbol> DiscoverFunctions(const ElfImage& image, std::vector<Im
     return functions;
 }
 
-SplitTranslation TranslateSplit(const ElfImage& image, const std::vector<ImageSymbol>& functions, std::size_t parts) {
+SplitTranslation TranslateSplit(const ElfImage& image, const std::vector<ImageSymbol>& functions, std::size_t parts, const JumpImports& jumps) {
     if (parts == 0) throw std::runtime_error("a split translation needs at least one part");
     SplitTranslation output;
     std::set<std::uint64_t> starts;
@@ -1878,14 +1930,14 @@ SplitTranslation TranslateSplit(const ElfImage& image, const std::vector<ImageSy
     definitions.reserve(functions.size());
     std::size_t total = 0;
     for (const auto& function : functions) {
-        FunctionEmitter emitter(image, starts, function, output.report);
+        FunctionEmitter emitter(image, starts, function, output.report, jumps);
         definitions.push_back(emitter.Emit(""));
         total += definitions.back().size();
         ++output.report.functions;
     }
 
     std::ostringstream header;
-    header << "#pragma once\n\n#include \"rx/Vector.hpp\"\n\n";
+    header << "#pragma once\n\n#include \"rx/Vector.hpp\"\n#include \"rx/Jumps.hpp\"\n\n";
     header << "extern \"C\" std::uint64_t rx_module_base;\n\n";
     header << "#pragma GCC visibility push(hidden)\n";
     header << "namespace rx_guest {\n\n";
@@ -1924,17 +1976,17 @@ SplitTranslation TranslateSplit(const ElfImage& image, const std::vector<ImageSy
     return output;
 }
 
-TranslationOutput Translate(const ElfImage& image, const std::vector<ImageSymbol>& functions) {
+TranslationOutput Translate(const ElfImage& image, const std::vector<ImageSymbol>& functions, const JumpImports& jumps) {
     TranslationOutput output;
     std::set<std::uint64_t> starts;
     for (const auto& function : functions) starts.insert(function.address);
     std::ostringstream source;
-    source << "#include \"rx/Vector.hpp\"\n\n";
+    source << "#include \"rx/Vector.hpp\"\n#include \"rx/Jumps.hpp\"\n\n";
     source << "extern \"C\" std::uint64_t rx_module_base = 0;\n\n";
     for (const auto& function : functions) source << "static void " << FunctionName(function.address) << "(rx::GuestContext* ctx);\n";
     source << "\n";
     for (const auto& function : functions) {
-        FunctionEmitter emitter(image, starts, function, output.report);
+        FunctionEmitter emitter(image, starts, function, output.report, jumps);
         source << emitter.Emit();
         ++output.report.functions;
     }

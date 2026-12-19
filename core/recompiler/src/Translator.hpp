@@ -33,9 +33,16 @@ struct SplitTranslation {
     TranslationReport report;
 };
 
+enum class JumpImport {
+    SetJump,
+    LongJump,
+};
+
+using JumpImports = std::map<std::uint64_t, JumpImport>;
+
 std::vector<ImageSymbol> DiscoverFunctions(const ElfImage& image, std::vector<ImageSymbol> functions);
-TranslationOutput Translate(const ElfImage& image, const std::vector<ImageSymbol>& functions);
-SplitTranslation TranslateSplit(const ElfImage& image, const std::vector<ImageSymbol>& functions, std::size_t parts);
+TranslationOutput Translate(const ElfImage& image, const std::vector<ImageSymbol>& functions, const JumpImports& jumps = {});
+SplitTranslation TranslateSplit(const ElfImage& image, const std::vector<ImageSymbol>& functions, std::size_t parts, const JumpImports& jumps = {});
 
 }
 

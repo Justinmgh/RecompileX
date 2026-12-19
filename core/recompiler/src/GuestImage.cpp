@@ -212,6 +212,22 @@ GuestImageLayout ReadGuestImage(const std::filesystem::path& input) {
     return layout;
 }
 
+JumpImports FindJumpImports(const GuestImageLayout& layout) {
+    static const std::map<std::string, JumpImport> names{
+        {"gNQ1V2vfXDE", JumpImport::SetJump}, {"sjpkrhugvVI", JumpImport::SetJump}, {"aRo9AhFUXcM", JumpImport::SetJump},
+        {"lKEN2IebgJ0", JumpImport::LongJump}, {"+F+9hhi6k9Q", JumpImport::LongJump}, {"pebqbE5ws8s", JumpImport::LongJump},
+        {"setjmp", JumpImport::SetJump}, {"_setjmp", JumpImport::SetJump}, {"sigsetjmp", JumpImport::SetJump}, {"__sigsetjmp", JumpImport::SetJump},
+        {"longjmp", JumpImport::LongJump}, {"_longjmp", JumpImport::LongJump}, {"siglongjmp", JumpImport::LongJump}, {"__longjmp_chk", JumpImport::LongJump},
+    };
+    JumpImports jumps;
+    for (const auto& fixup : layout.fixups) {
+        if (fixup.kind != FixupKind::Symbol || fixup.addend != 0) continue;
+        const auto name = fixup.symbol.substr(0, fixup.symbol.find('#'));
+        if (const auto found = names.find(name); found != names.end()) jumps[layout.low + fixup.offset] = found->second;
+    }
+    return jumps;
+}
+
 void WriteGuestImage(const GuestImageLayout& layout, const std::filesystem::path& directory, ObjectFormat format, std::uint64_t entry) {
     std::filesystem::create_directories(directory);
     for (const auto& entry : std::filesystem::directory_iterator(directory)) {
