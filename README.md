@@ -13,7 +13,7 @@ Games can be converted on the iPhone itself or on a computer, and the resulting 
 
 RecompileX converts a PS5 game you own into a native iPhone app. Your files stay on your device; RecompileX does not decrypt, download or share games.
 
-- **[Download the preview](https://github.com/icbto09/RecompileX/releases)**: the converter app and the player for iPhone. This first release makes one app per converted game.
+- **[Download the preview](https://github.com/icbto09/RecompileX/releases)**: the converter app and the player for iPhone. The December 18 preview adds the game library, games added as files in LiveContainer, faster reconversions and full screen on unfolded foldables.
 - **[Convert and play a game on your iPhone](docs/user/IOS-PLAY.md)**: no computer needed.
 - **[Convert a game on a PC](docs/user/PC-CONVERT.md)**: Linux, or Windows with WSL.
 
@@ -28,7 +28,7 @@ On December 15, 2026, physical iPhone Duo testing demonstrated interactive gamep
 | --- | --- | --- | --- | --- |
 | Dreaming Sarah (PPSA02929) | Working | Working | Working | Playable in tested scenes |
 
-Known issue: launching with the device unfolded may produce a black screen with audio. Launching closed in landscape before unfolding works in physical testing. Full playthrough, save/load persistence and broader compatibility remain to be validated.
+Full playthrough, save/load persistence and broader compatibility remain to be validated.
 
 ## Architecture
 

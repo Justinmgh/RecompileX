@@ -13,7 +13,7 @@ RecompileX turns the code of a PS5 game you own into a native iPhone app, right 
   - **RxProbe** (`RxProbe-unsigned.ipa`), the converter app. *(It will be renamed and get the RecompileX icon soon.)*
   - **The RxPlayer base** (`RxPlayer-unsigned.ipa`), the empty player your game gets built into.
 
-  *Download both from the [Releases page](https://github.com/icbto09/RecompileX/releases). The first release, the December 17 preview, makes one app per converted game.*
+  *Download both from the [Releases page](https://github.com/icbto09/RecompileX/releases). Use the newest release, the December 18 preview or later; the December 17 preview made one app per converted game.*
 - **About 1 GB of free space,** more for bigger games.
 - **A charger.** Plug in while converting.
 
@@ -61,7 +61,7 @@ The app holds the game's code. The game's pictures, sounds and other data go int
 
 1. Launch **RecompileX** from LiveContainer.
 2. Connect a controller (a GameSir G8+ and a DualShock 4 have been tested). On-screen controls are coming.
-3. **Foldable iPhones:** if RecompileX or a game shows a black screen when opened unfolded, close the app, open it folded in landscape and unfold it afterwards. A fix is being tested.
+3. **Foldable iPhones:** RecompileX from the December 18 preview or newer fills the screen when opened unfolded. If yours shows a black screen, update it with RxProbe's **8. Update RecompileX**.
 
 ## Your game library
 

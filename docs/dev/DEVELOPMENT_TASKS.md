@@ -72,9 +72,9 @@ reset or discard unique commits or edits to recover repository access.
   remain validated. Earlier guest-memory, formatting, save-data and AGC
   relocation corrections remain validated.
 
-  **Known display issue:** launching with the iPhone unfolded may produce a
-  black screen with audio. Launching closed in landscape before unfolding is
-  the reported workaround. An earlier portrait launch rendered in the upper
+  **Display issue resolved:** the unfolded-launch black screen with audio is
+  fixed in the December 18 preview (user-confirmed after **8. Update
+  RecompileX**); the PC route's player base still predates the fix. An earlier portrait launch rendered in the upper
   left; landscape-before-launch restored centered fullscreen. Preserve both
   reports and investigate the lifecycle root cause without hardcoded device
   dimensions. Earlier crash logs record an unbridged libc
