@@ -11,6 +11,7 @@
 #endif
 #if defined(RXPROBE_CONVERT)
 #include "Convert.hpp"
+#include "../../../core/recompiler/player/LiveContainerTweaks.hpp"
 #endif
 #include <dlfcn.h>
 #include <cstdlib>
@@ -341,10 +342,10 @@ static std::atomic_bool conversionCancelled{false};
                 [self](const std::string& message) { [self report:[NSString stringWithUTF8String:message.c_str()]]; }, &conversionCancelled);
             NSString* added = nil;
             NSString* addFailure = nil;
-            const char* tweaks = getenv("LC_GLOBAL_TWEAKS_FOLDER");
-            if (tweaks != nullptr && *tweaks != '\0' && result.package.libraryLayout) {
+            const auto tweaks = rx::player::LiveContainerTweaksFolder();
+            if (tweaks && result.package.libraryLayout) {
                 try {
-                    const auto installed = RxIpa::InstallGameFile(result.gameLibrary, {result.titleId, result.title}, tweaks, result.package.base.frameworks);
+                    const auto installed = RxIpa::InstallGameFile(result.gameLibrary, {result.titleId, result.title}, *tweaks, result.package.base.frameworks);
                     added = [NSString stringWithUTF8String:installed.library.filename().c_str()];
                 } catch (const std::exception& error) {
                     addFailure = [NSString stringWithUTF8String:error.what()];

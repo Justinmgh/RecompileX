@@ -3,6 +3,7 @@
 #import <objc/runtime.h>
 
 #include "DisplayMode.hpp"
+#include "LiveContainerTweaks.hpp"
 
 #include <crt_externs.h>
 #include <dlfcn.h>
@@ -40,9 +41,13 @@ NSString* const DisplayModeKey = @"RXDisplayMode";
 NSString* const DisplayZoomKey = @"RXDisplayZoom";
 
 NSString* LiveContainerTweaks() {
-    const char* folder = getenv("LC_GLOBAL_TWEAKS_FOLDER");
-    if (folder == nullptr || *folder == '\0') return nil;
-    return [NSFileManager.defaultManager stringWithFileSystemRepresentation:folder length:strlen(folder)];
+    static NSString* const tweaks = [] () -> NSString* {
+        const auto folder = rx::player::LiveContainerTweaksFolder();
+        if (!folder) return nil;
+        const std::string text = folder->string();
+        return [NSFileManager.defaultManager stringWithFileSystemRepresentation:text.c_str() length:text.size()];
+    }();
+    return tweaks;
 }
 
 NSString* LibraryStamp(NSString* path) {
