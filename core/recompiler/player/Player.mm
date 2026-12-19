@@ -146,6 +146,58 @@ void Report(NSString* message) {
     std::fprintf(stderr, "player: %s\n", message.UTF8String);
 }
 
+UIWindowScene* ActiveWindowScene() {
+    UIWindowScene* fallback = nil;
+    for (UIScene* scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+        if (scene.activationState == UISceneActivationStateForegroundActive) return (UIWindowScene*)scene;
+        if (fallback == nil || scene.activationState == UISceneActivationStateForegroundInactive) fallback = (UIWindowScene*)scene;
+    }
+    return fallback;
+}
+
+NSString* SceneState(UISceneActivationState state) {
+    switch (state) {
+    case UISceneActivationStateForegroundActive: return @"active";
+    case UISceneActivationStateForegroundInactive: return @"inactive";
+    case UISceneActivationStateBackground: return @"background";
+    default: return @"unattached";
+    }
+}
+
+void ReportGeometry(NSString* moment, NSArray<UIWindow*>* windows) {
+    UIScreen* screen = UIScreen.mainScreen;
+    NSMutableString* text = [NSMutableString stringWithFormat:@"geometry %@: main screen %@ native %@ scale %.1f", moment,
+        NSStringFromCGRect(screen.bounds), NSStringFromCGRect(screen.nativeBounds), screen.scale];
+    for (UIScene* scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+        UIWindowScene* windowScene = (UIWindowScene*)scene;
+        [text appendFormat:@"; scene %p %@ bounds %@ orientation %ld screen %@ windows %lu", windowScene, SceneState(scene.activationState),
+            NSStringFromCGRect(windowScene.coordinateSpace.bounds), static_cast<long>(windowScene.effectiveGeometry.interfaceOrientation),
+            NSStringFromCGRect(windowScene.screen.bounds), static_cast<unsigned long>(windowScene.windows.count)];
+    }
+    for (UIWindow* window in windows)
+        [text appendFormat:@"; window %@ %p frame %@ scene %p hidden %d key %d", NSStringFromClass([window class]), window,
+            NSStringFromCGRect(window.frame), window.windowScene, window.hidden, window.isKeyWindow];
+    Report(text);
+}
+
+BOOL AttachWindow(UIWindow* window) {
+    UIWindowScene* scene = ActiveWindowScene();
+    if (window == nil || scene == nil) return NO;
+    BOOL changed = NO;
+    if (window.windowScene != scene) {
+        window.windowScene = scene;
+        changed = YES;
+    }
+    const CGRect bounds = scene.coordinateSpace.bounds;
+    if (!CGRectEqualToRect(window.frame, bounds)) {
+        window.frame = bounds;
+        changed = YES;
+    }
+    return changed;
+}
+
 }
 
 @interface RxGame : NSObject
@@ -682,7 +734,8 @@ void Report(NSString* message) {
     CountPresentedFrames();
     self.watchedWindows = [NSHashTable weakObjectsHashTable];
     self.diagnostics = [[RxDiagnostics alloc] init];
-    self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    UIWindowScene* scene = ActiveWindowScene();
+    self.window = scene ? [[UIWindow alloc] initWithWindowScene:scene] : [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
     self.window.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     self.window.tintColor = AccentColor();
     RxLibraryController* library = [[RxLibraryController alloc] init];
@@ -692,7 +745,27 @@ void Report(NSString* message) {
     };
     self.window.rootViewController = library;
     [self.window makeKeyAndVisible];
+    for (NSNotificationName name in @[UISceneDidActivateNotification, UISceneWillEnterForegroundNotification, UISceneWillConnectNotification])
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(sceneChanged:) name:name object:nil];
+    ReportGeometry(@"launch", @[self.window]);
     return YES;
+}
+
+- (NSArray<UIWindow*>*)ownedWindows {
+    NSMutableArray<UIWindow*>* windows = [NSMutableArray array];
+    if (self.window) [windows addObject:self.window];
+    for (UIWindow* window in self.watchedWindows)
+        if (window != self.window && [NSStringFromClass([window class]) hasPrefix:@"SDL_"]) [windows addObject:window];
+    if (self.menuWindow) [windows addObject:self.menuWindow];
+    if (self.diagnostics.window) [windows addObject:self.diagnostics.window];
+    return windows;
+}
+
+- (void)sceneChanged:(NSNotification*)notification {
+    if (![notification.object isKindOfClass:[UIWindowScene class]]) return;
+    BOOL changed = NO;
+    for (UIWindow* window in [self ownedWindows]) changed = AttachWindow(window) || changed;
+    ReportGeometry(changed ? [notification.name stringByAppendingString:@", windows moved"] : notification.name, [self ownedWindows]);
 }
 
 - (void)showStarting:(RxGame*)game {
@@ -727,9 +800,13 @@ void Report(NSString* message) {
     if (![notification.object isKindOfClass:[UIWindow class]]) return;
     UIWindow* window = notification.object;
     [self watchWindow:window];
-    if (window != self.window && !self.window.hidden && [NSStringFromClass([window class]) hasPrefix:@"SDL_"]) {
-        Report(@"game window shown; hiding the starting screen");
-        self.window.hidden = YES;
+    if (window != self.window && [NSStringFromClass([window class]) hasPrefix:@"SDL_"]) {
+        const BOOL moved = AttachWindow(window);
+        if (!self.window.hidden) {
+            Report(@"game window shown; hiding the starting screen");
+            self.window.hidden = YES;
+        }
+        ReportGeometry(moved ? @"game window, moved to the active scene" : @"game window", [self ownedWindows]);
     }
 }
 
