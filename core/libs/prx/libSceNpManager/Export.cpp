@@ -1242,11 +1242,11 @@ int APS5_VABI sceNpUnregisterGamePresenceCallbackA(int callbackId) {
     return SCE_NP_ERROR_CALLBACK_NOT_REGISTERED;
 }
 
-int APS5_VABI sceNpRegisterNpReachabilityStateCallback(void* callback, void* userdata) {
+int APS5_VABI sceNpRegisterNpReachabilityStateCallback(NpReachabilityStateCallback callback, void* userdata) {
     if (!callback) return SCE_NP_ERROR_INVALID_ARGUMENT;
     std::lock_guard lock(reachabilityMutex);
     if (reachabilityCallback) return SCE_NP_ERROR_CALLBACK_ALREADY_REGISTERED;
-    reachabilityCallback = reinterpret_cast<NpReachabilityStateCallback>(callback);
+    reachabilityCallback = callback;
     reachabilityUserdata = userdata;
     reachabilityPending = true;
     return 0;

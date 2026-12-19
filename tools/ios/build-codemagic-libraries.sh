@@ -19,7 +19,8 @@ case "${IOS_BUILD_TARGET:-all}" in
     all) cmake_target=libs; manifest_mode=all; skip_ffmpeg=OFF; build_dir=build-ios ;;
     libSceAgcDriver) cmake_target=libs_libSceAgcDriver; manifest_mode=libSceAgcDriver; skip_ffmpeg=ON; build_dir=build-ios-agc-targeted ;;
     libc) cmake_target=libs_libc; manifest_mode=libc; skip_ffmpeg=ON; build_dir=build-ios-libc-targeted ;;
-    *) echo "IOS_BUILD_TARGET must be all, libSceAgcDriver or libc" >&2; exit 2 ;;
+    libSceNpManager) cmake_target=libs_libSceNpManager; manifest_mode=libSceNpManager; skip_ffmpeg=ON; build_dir=build-ios-npmanager-targeted ;;
+    *) echo "IOS_BUILD_TARGET must be all, libSceAgcDriver, libc or libSceNpManager" >&2; exit 2 ;;
 esac
 
 rm -f ios-build-manifest.json ios-build-summary.md

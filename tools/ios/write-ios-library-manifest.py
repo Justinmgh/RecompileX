@@ -10,7 +10,7 @@ from macho_inspect import MachOError, inspect
 from submodule_status import validate_checkout
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--mode", choices=("all", "libSceAgcDriver", "libc"), required=True)
+parser.add_argument("--mode", choices=("all", "libSceAgcDriver", "libc", "libSceNpManager"), required=True)
 parser.add_argument("--build", type=pathlib.Path, required=True)
 parser.add_argument("--output", type=pathlib.Path, required=True)
 args = parser.parse_args()
@@ -22,7 +22,7 @@ library_dir = build / "core/libs/libs"
 if args.mode == "all":
     libraries = sorted(library_dir.glob("*.prx"))
 else:
-    libraries = [library_dir / ("libSceAgcDriver.prx" if args.mode == "libSceAgcDriver" else "libc.prx")]
+    libraries = [library_dir / f"{args.mode}.prx"]
 if not libraries or any(not path.is_file() for path in libraries):
     sys.exit(f"library output missing for build mode {args.mode}: {library_dir}")
 
@@ -66,7 +66,7 @@ for path in libraries:
     archs = [info["architecture"]]
     dependencies = info["dependencies"]
     exports = info["exports"]
-    selected_name = "libSceAgcDriver.prx" if args.mode == "libSceAgcDriver" else "libc.prx" if args.mode == "libc" else None
+    selected_name = None if args.mode == "all" else f"{args.mode}.prx"
     if path.name == selected_name and not exports:
         sys.exit(f"{path.name} has no readable external defined symbols")
     data = path.read_bytes()

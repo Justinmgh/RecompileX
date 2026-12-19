@@ -27,7 +27,7 @@ static void APS5_VABI UnregisteringCallback(int, uint32_t, void*) {
 
 int main() {
     int userdata = 0;
-    auto* callback = reinterpret_cast<void*>(&Callback);
+    const NpReachabilityStateCallback callback = &Callback;
     Require(sceNpUnregisterNpReachabilityStateCallback() == ErrorNotRegistered);
     Require(sceNpRegisterNpReachabilityStateCallback(nullptr, &userdata) == ErrorArgument);
     Require(sceNpRegisterNpReachabilityStateCallback(callback, &userdata) == 0);
@@ -52,7 +52,7 @@ int main() {
     Require(sceNpCheckCallbackForLib() == 0);
     Require(g_calls == 2 && g_userdata == nullptr);
     Require(sceNpUnregisterNpReachabilityStateCallback() == 0);
-    Require(sceNpRegisterNpReachabilityStateCallback(reinterpret_cast<void*>(&UnregisteringCallback), nullptr) == 0);
+    Require(sceNpRegisterNpReachabilityStateCallback(&UnregisteringCallback, nullptr) == 0);
     Require(sceNpCheckCallback() == 0);
     Require(g_calls == 3);
     Require(sceNpUnregisterNpReachabilityStateCallback() == ErrorNotRegistered);

@@ -16,7 +16,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--ipa", type=pathlib.Path, required=True)
 parser.add_argument("--base-manifest", type=pathlib.Path)
 parser.add_argument("--target-manifest", type=pathlib.Path, required=True)
-parser.add_argument("--library", choices=("libSceAgcDriver", "libc"), default="libSceAgcDriver")
+parser.add_argument("--library", choices=("libSceAgcDriver", "libc", "libSceNpManager"), default="libSceAgcDriver")
 parser.add_argument("--replacement", type=pathlib.Path, required=True)
 parser.add_argument("--output", type=pathlib.Path, required=True)
 parser.add_argument("--repository", type=pathlib.Path, default=pathlib.Path(__file__).resolve().parents[2])
@@ -199,7 +199,9 @@ if effective_commit != target.get("source_commit"):
     changed = [path for path in subprocess.run(["git", "-C", repository, "diff", "--name-only", effective_commit, target["source_commit"]], check=True, text=True, stdout=subprocess.PIPE).stdout.splitlines() if not optional_gitlink_at(repository, target["source_commit"], path)]
     allowed_common = ("tools/", "docs/", "website/", "README.md", "AGENTS.md", "codemagic.yaml", "CMakeLists.txt", ".gitignore", ".gitmodules", ".github/workflows/",
         "core/recompiler/player/", "core/recompiler/tests/", "core/recompiler/src/Translator.", "core/recompiler/src/GuestImage.", "core/recompiler/src/main.cpp", "core/recompiler/CMakeLists.txt")
-    if args.library == "libSceAgcDriver":
+    if args.library == "libSceNpManager":
+        allowed_specific = ("core/libs/prx/libSceNpManager/", "core/libs/tests/GuestNpManager.cpp", "core/libs/tests/GuestNpReachability.cpp")
+    elif args.library == "libSceAgcDriver":
         allowed_specific = ("core/libs/prx/libSceAgcDriver/", "core/shader/recompiler/Optimization/include/Optimization/ResourceProgram.hpp", "core/libs/prx/libSceAgc/tests/StaticBuffer.cpp")
     else:
         allowed_specific = ("core/libs/prx/libc/src/LocaleSupport.cpp", "core/libs/prx/libc/src/LibcxxLocale.cpp", "core/libs/prx/libc/src/RuneLocale.cpp", "core/libs/prx/libc/src/LibcxxLocaleFacet.cpp", "core/libs/tests/GuestLocale.cpp", "core/libs/CMakeLists.txt", "core/libs/prx/libSceVideoOut/src/VideoOutDriver.cpp", "core/libs/prx/libSceAgcDriver/Execution/src/VulkanDevice.cpp", "core/libs/prx/libSceAgcDriver/Execution/src/PresentationPass.cpp",
@@ -238,6 +240,8 @@ if removed_exports:
 if args.library == "libSceAgcDriver" and not added_exports.issubset(AGC_ADDITIVE_EXPORTS):
     unexpected_exports = ", ".join(sorted(added_exports - AGC_ADDITIVE_EXPORTS))
     sys.exit(f"replacement adds unapproved {args.library} exports; refusing incompatible IPA replacement: {unexpected_exports}")
+if args.library == "libSceNpManager" and added_exports:
+    sys.exit(f"replacement adds {args.library} exports; refusing incompatible IPA replacement: {', '.join(sorted(added_exports))}")
 if args.library == "libc" and not added_exports.issubset(LIBC_ADDITIVE_EXPORTS):
     unexpected_exports = ", ".join(sorted(added_exports - LIBC_ADDITIVE_EXPORTS))
     sys.exit(f"replacement adds {args.library} exports; refusing incompatible IPA replacement: {unexpected_exports}")
