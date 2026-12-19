@@ -4,7 +4,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-from submodule_status import parse_submodule_status, validate_checkout
+from submodule_status import parse_submodule_status, submodules_compatible, validate_checkout
 
 
 def git(path, *args):
@@ -92,6 +92,12 @@ with tempfile.TemporaryDirectory(prefix="recompilex-submodule-status-") as tmp:
     git(outer, "commit", "-qm", "pin optional top-level llvm")
     _, records = validate_checkout(outer)
     assert {item["path"] for item in records} == {"3rdparty/quickjs", "3rdparty/quickjs/test262", "3rdparty/llvm"}
+    without_llvm = [item for item in records if item["path"] != "3rdparty/llvm"]
+    assert submodules_compatible(without_llvm, records, outer)
+    assert submodules_compatible(records, without_llvm, outer)
+    assert not submodules_compatible(without_llvm, [dict(item, commit=wrong_pin) if item["path"] == "3rdparty/llvm" else item for item in records], outer)
+    assert not submodules_compatible([item for item in records if item["path"] != "3rdparty/quickjs"], records, outer)
+    assert not submodules_compatible(records, [dict(item, commit=wrong_pin) if item["path"] == "3rdparty/quickjs" else item for item in records], outer)
     (outer / ".gitmodules").write_text(f'[submodule "quickjs"]\n\tpath = 3rdparty/quickjs\n\turl = {parent}\n'
                                        '[submodule "llvm"]\n\tpath = 3rdparty/llvm\n\turl = https://example.invalid/llvm.git\n')
     git(outer, "add", ".gitmodules")
@@ -103,4 +109,4 @@ with tempfile.TemporaryDirectory(prefix="recompilex-submodule-status-") as tmp:
     else:
         raise AssertionError("uninitialized required top-level submodule was accepted")
 
-print("submodule status fixtures passed: initialized suffixes, optional nested and top-level update=none gitlinks, and required/uninitialized/mismatched/conflicted rejection")
+print("submodule status fixtures passed: initialized suffixes, optional nested and top-level update=none gitlinks, baselines that differ only by an optional gitlink, and required/uninitialized/mismatched/conflicted rejection")

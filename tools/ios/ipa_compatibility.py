@@ -8,6 +8,7 @@ LIBC_ADDITIVE_EXPORTS = frozenset((
     "__ZN2rx6BridgeIXadL_Z30DeleteSceV2Locimp_nid_no_patchEEEEvPNS_12GuestContextE",
     "__ZN2rx6BridgeIXadL_Z31DestroySceV2Locimp_nid_no_patchEEEEvPNS_12GuestContextE",
     "__ZZN2rx7PartsOfIN11GuestLocale14OutputIteratorEEERKNSt3__15arrayINS_13ArgumentClassELm2EEEvE5parts_0",
+    "_LibcLocalTimeWithZone_nid_no_patch",
 ))
 
 

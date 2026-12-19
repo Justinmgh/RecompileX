@@ -33,6 +33,21 @@ def _optional_gitlink(root, path, revision):
     return False
 
 
+def submodules_compatible(base, target, root):
+    root = pathlib.Path(root).resolve()
+    base_records = {item["path"]: item["commit"] for item in base}
+    target_records = {item["path"]: item["commit"] for item in target}
+    if len(base_records) != len(base) or len(target_records) != len(target):
+        return False
+    for path in base_records.keys() & target_records.keys():
+        if base_records[path] != target_records[path]:
+            return False
+    for path in base_records.keys() ^ target_records.keys():
+        if not _optional_gitlink(root, path, base_records.get(path) or target_records[path]):
+            return False
+    return True
+
+
 def parse_submodule_status(lines, root=None):
     root = pathlib.Path(root).resolve() if root is not None else None
     records = []

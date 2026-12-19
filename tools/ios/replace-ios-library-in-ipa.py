@@ -9,6 +9,7 @@ import subprocess
 import sys
 import zipfile
 from macho_inspect import MachOError, inspect
+from submodule_status import submodules_compatible
 from ipa_compatibility import AGC_ADDITIVE_EXPORTS, LIBC_ADDITIVE_EXPORTS, verify_agc_export_recovery, external_baseline_matches
 
 parser = argparse.ArgumentParser()
@@ -20,6 +21,19 @@ parser.add_argument("--replacement", type=pathlib.Path, required=True)
 parser.add_argument("--output", type=pathlib.Path, required=True)
 parser.add_argument("--repository", type=pathlib.Path, default=pathlib.Path(__file__).resolve().parents[2])
 args = parser.parse_args()
+
+
+def optional_gitlink_at(repository, commit, path):
+    tree = subprocess.run(["git", "-C", repository, "ls-tree", commit, "--", path], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if tree.returncode != 0 or not re.fullmatch(rf"160000 commit [0-9a-f]{{40}}\t{re.escape(path)}\n?", tree.stdout):
+        return False
+    sections = subprocess.run(["git", "-C", repository, "config", "--blob", f"{commit}:.gitmodules", "--get-regexp", r"^submodule\..*\.path$"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    for line in sections.stdout.splitlines():
+        key, configured = line.split(None, 1)
+        if configured == path:
+            update = subprocess.run(["git", "-C", repository, "config", "--blob", f"{commit}:.gitmodules", "--get", f"{key[:-len('.path')]}.update"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            return update.stdout.strip() == "none"
+    return False
 
 ipa_path = args.ipa.resolve()
 output_path = args.output.resolve()
@@ -140,7 +154,7 @@ base_target = base_manifest.get("target", {})
 for field in ("architecture", "triple", "platform", "deployment_target", "sdk_version"):
     if base_target.get(field) != target["target"].get(field):
         sys.exit(f"baseline and targeted build disagree on target {field}: {base_target.get(field)} vs {target['target'].get(field)}")
-if base_manifest.get("submodules") != target.get("submodules"):
+if not isinstance(base_manifest.get("submodules"), list) or not isinstance(target.get("submodules"), list) or not submodules_compatible(base_manifest["submodules"], target["submodules"], args.repository):
     sys.exit("baseline and targeted build have different recursive submodule revisions")
 effective_commit = base_manifest["source_commit"]
 latest_records = {}
@@ -179,14 +193,19 @@ if effective_commit != target.get("source_commit"):
     git_check = subprocess.run(["git", "-C", repository, "merge-base", "--is-ancestor", effective_commit, target["source_commit"]], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if git_check.returncode != 0:
         sys.exit("target source revision is not a descendant of the effective IPA artifact revision in the local repository")
-    if subprocess.run(["git", "-C", repository, "diff", "--quiet", effective_commit, target["source_commit"], "--", "3rdparty"]).returncode != 0:
+    changed = subprocess.run(["git", "-C", repository, "diff", "--name-only", effective_commit, target["source_commit"], "--", "3rdparty"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if changed.returncode != 0 or any(not optional_gitlink_at(repository, target["source_commit"], path) for path in changed.stdout.splitlines()):
         sys.exit("third-party dependency revisions changed since the baseline; a partial library replacement is unsafe")
-    changed = subprocess.run(["git", "-C", repository, "diff", "--name-only", effective_commit, target["source_commit"]], check=True, text=True, stdout=subprocess.PIPE).stdout.splitlines()
-    allowed_common = ("tools/ios/", "tools/install-debian13-deps.sh", "docs/", "AGENTS.md", "codemagic.yaml", "CMakeLists.txt", ".gitignore", ".github/workflows/ios-libs.yml")
+    changed = [path for path in subprocess.run(["git", "-C", repository, "diff", "--name-only", effective_commit, target["source_commit"]], check=True, text=True, stdout=subprocess.PIPE).stdout.splitlines() if not optional_gitlink_at(repository, target["source_commit"], path)]
+    allowed_common = ("tools/", "docs/", "website/", "README.md", "AGENTS.md", "codemagic.yaml", "CMakeLists.txt", ".gitignore", ".gitmodules", ".github/workflows/",
+        "core/recompiler/player/", "core/recompiler/tests/", "core/recompiler/src/Translator.", "core/recompiler/src/GuestImage.", "core/recompiler/src/main.cpp", "core/recompiler/CMakeLists.txt")
     if args.library == "libSceAgcDriver":
         allowed_specific = ("core/libs/prx/libSceAgcDriver/", "core/shader/recompiler/Optimization/include/Optimization/ResourceProgram.hpp", "core/libs/prx/libSceAgc/tests/StaticBuffer.cpp")
     else:
-        allowed_specific = ("core/libs/prx/libc/src/LocaleSupport.cpp", "core/libs/prx/libc/src/LibcxxLocale.cpp", "core/libs/prx/libc/src/RuneLocale.cpp", "core/libs/prx/libc/src/LibcxxLocaleFacet.cpp", "core/libs/tests/GuestLocale.cpp", "core/libs/CMakeLists.txt", "core/libs/prx/libSceVideoOut/src/VideoOutDriver.cpp", "core/libs/prx/libSceAgcDriver/Execution/src/VulkanDevice.cpp", "core/libs/prx/libSceAgcDriver/Execution/src/PresentationPass.cpp")
+        allowed_specific = ("core/libs/prx/libc/src/LocaleSupport.cpp", "core/libs/prx/libc/src/LibcxxLocale.cpp", "core/libs/prx/libc/src/RuneLocale.cpp", "core/libs/prx/libc/src/LibcxxLocaleFacet.cpp", "core/libs/tests/GuestLocale.cpp", "core/libs/CMakeLists.txt", "core/libs/prx/libSceVideoOut/src/VideoOutDriver.cpp", "core/libs/prx/libSceAgcDriver/Execution/src/VulkanDevice.cpp", "core/libs/prx/libSceAgcDriver/Execution/src/PresentationPass.cpp",
+            "core/libs/prx/libc/src/Time.cpp", "core/libs/prx/libc/src/TimeExtras.cpp", "core/libs/prx/libc/src/Strptime.cpp", "core/libs/prx/libc/include/GuestTime.hpp",
+            "core/libs/prx/libSceNKWebKit/src/WtfTime.cpp", "core/libs/prx/libSceNKWebKit/tests/JscDateParsing.cpp", "core/libs/tests/GuestMktime.cpp", "core/libs/tests/GuestNKWebKitDates.cpp",
+            "core/libs/tests/GuestStrptime.cpp", "core/libs/tests/GuestTimeConversion.cpp", "core/libs/tests/GuestTimeExtras.cpp", "core/recompiler/include/rx/")
     allowed = allowed_common + allowed_specific
     if any(not any(path == prefix or path.startswith(prefix) for prefix in allowed) for path in changed):
         scope = "AGC" if args.library == "libSceAgcDriver" else args.library
