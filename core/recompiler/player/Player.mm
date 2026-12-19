@@ -755,6 +755,7 @@ BOOL AttachWindow(UIWindow* window) {
 @property(nonatomic, strong) UIWindow* menuWindow;
 @property(nonatomic, strong) NSHashTable<UIWindow*>* watchedWindows;
 @property(nonatomic, strong) UIView* displayParent;
+@property(nonatomic, strong) UIView* displayMetal;
 @property(nonatomic, copy) NSString* displayReport;
 @property(nonatomic, assign) NSInteger displayAttempts;
 @end
@@ -824,11 +825,24 @@ BOOL AttachWindow(UIWindow* window) {
     [self applyDisplay];
 }
 
+- (void)observeDisplayContainer:(UIView*)container metal:(UIView*)metal {
+    if (container == self.displayParent && metal == self.displayMetal) return;
+    [self.displayParent.layer removeObserver:self forKeyPath:@"bounds"];
+    [self.displayMetal.layer removeObserver:self forKeyPath:@"bounds"];
+    [self.displayMetal.layer removeObserver:self forKeyPath:@"position"];
+    self.displayParent = container;
+    self.displayMetal = metal;
+    [container.layer addObserver:self forKeyPath:@"bounds" options:0 context:nil];
+    [metal.layer addObserver:self forKeyPath:@"bounds" options:0 context:nil];
+    [metal.layer addObserver:self forKeyPath:@"position" options:0 context:nil];
+}
+
 - (void)applyDisplay {
-    UIView* parent = [self gameWindow].rootViewController.view;
-    if (parent == nil) return;
-    UIView* metal = MetalView(parent);
-    if (metal == nil || metal == parent) {
+    UIWindow* window = [self gameWindow];
+    if (window == nil) return;
+    UIView* metal = MetalView(window);
+    UIView* container = metal.superview;
+    if (metal == nil || container == nil) {
         if (self.displayAttempts++ < 20) [self performSelector:@selector(applyDisplay) withObject:nil afterDelay:0.5];
         else if (![self.displayReport isEqualToString:@"display: no Metal view"]) {
             self.displayReport = @"display: no Metal view";
@@ -836,22 +850,21 @@ BOOL AttachWindow(UIWindow* window) {
         }
         return;
     }
-    if (parent != self.displayParent) {
-        [self.displayParent.layer removeObserver:self forKeyPath:@"bounds"];
-        self.displayParent = parent;
-        [parent.layer addObserver:self forKeyPath:@"bounds" options:0 context:nil];
-    }
-    const CGRect bounds = parent.bounds;
+    [self observeDisplayContainer:container metal:metal];
+    const CGRect bounds = container.bounds;
     const auto mode = [self displayMode];
     const double zoom = [self displayZoom];
     const auto scale = rx::player::ComputeDisplayScale(mode, zoom, bounds.size.width, bounds.size.height);
-    parent.clipsToBounds = YES;
-    metal.autoresizingMask = UIViewAutoresizingNone;
-    metal.transform = CGAffineTransformIdentity;
-    metal.bounds = CGRectMake(0, 0, bounds.size.width, bounds.size.height);
-    metal.center = CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds));
-    metal.transform = CGAffineTransformMakeScale(scale.x, scale.y);
-    NSString* text = [NSString stringWithFormat:@"display %@: scale %.3f x %.3f in %@", DisplayTitle(mode, zoom), scale.x, scale.y, NSStringFromCGSize(bounds.size)];
+    const CGRect metalBounds = CGRectMake(0, 0, bounds.size.width, bounds.size.height);
+    const CGPoint center = CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds));
+    const CGAffineTransform transform = CGAffineTransformMakeScale(scale.x, scale.y);
+    if (!container.clipsToBounds) container.clipsToBounds = YES;
+    if (metal.autoresizingMask != UIViewAutoresizingNone) metal.autoresizingMask = UIViewAutoresizingNone;
+    if (!CGRectEqualToRect(metal.bounds, metalBounds)) metal.bounds = metalBounds;
+    if (!CGPointEqualToPoint(metal.center, center)) metal.center = center;
+    if (!CGAffineTransformEqualToTransform(metal.transform, transform)) metal.transform = transform;
+    NSString* text = [NSString stringWithFormat:@"display %@: scale %.3f x %.3f in %@ (%@ in %@)", DisplayTitle(mode, zoom), scale.x, scale.y,
+        NSStringFromCGSize(bounds.size), NSStringFromClass([metal class]), NSStringFromClass([container class])];
     if (![text isEqualToString:self.displayReport]) {
         self.displayReport = text;
         Report(text);
