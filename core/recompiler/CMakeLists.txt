@@ -127,6 +127,12 @@ function(rx_differential_test name source)
     set_tests_properties(rx_${name} PROPERTIES SKIP_RETURN_CODE 77)
 endfunction()
 
+if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING)
+    add_executable(rx_display_mode_test tests/DisplayMode.cpp)
+    target_compile_features(rx_display_mode_test PRIVATE cxx_std_20)
+    add_test(NAME rx_display_mode COMMAND rx_display_mode_test)
+endif()
+
 if(BUILD_TESTING AND NOT CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND UNIX AND NOT APPLE)
     find_package(Threads REQUIRED)
     find_program(RX_OBJCOPY NAMES llvm-objcopy objcopy)

@@ -1,5 +1,8 @@
+#import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+
+#include "DisplayMode.hpp"
 
 #include <crt_externs.h>
 #include <dlfcn.h>
@@ -33,6 +36,8 @@ NSString* const DiagnosticsKey = @"RXShowDiagnostics";
 NSString* const HiddenGamesKey = @"RXHiddenGames";
 NSString* const FileGamePrefix = @"RecompileX-Game-";
 NSString* const FileGameSuffix = @".dylib.disabled";
+NSString* const DisplayModeKey = @"RXDisplayMode";
+NSString* const DisplayZoomKey = @"RXDisplayZoom";
 
 NSString* LiveContainerTweaks() {
     const char* folder = getenv("LC_GLOBAL_TWEAKS_FOLDER");
@@ -180,6 +185,29 @@ void ReportGeometry(NSString* moment, NSArray<UIWindow*>* windows) {
         [text appendFormat:@"; window %@ %p frame %@ scene %p hidden %d key %d", NSStringFromClass([window class]), window,
             NSStringFromCGRect(window.frame), window.windowScene, window.hidden, window.isKeyWindow];
     Report(text);
+}
+
+NSString* DisplayKey(NSString* base, NSString* titleId) {
+    return [NSString stringWithFormat:@"%@.%@", base, titleId.length ? titleId : @"Game"];
+}
+
+NSString* DisplayTitle(rx::player::DisplayMode mode, double zoom) {
+    switch (mode) {
+    case rx::player::DisplayMode::Fill: return @"Fill";
+    case rx::player::DisplayMode::Stretch: return @"Stretch";
+    case rx::player::DisplayMode::Zoom: return [NSString stringWithFormat:@"Zoom %.0f%%", rx::player::ClampZoom(zoom) * 100.0];
+    default: return @"Fit";
+    }
+}
+
+UIView* MetalView(UIView* view) {
+    if (view == nil) return nil;
+    if ([view.layer isKindOfClass:[CAMetalLayer class]]) return view;
+    for (UIView* child in view.subviews) {
+        UIView* found = MetalView(child);
+        if (found != nil) return found;
+    }
+    return nil;
 }
 
 BOOL AttachWindow(UIWindow* window) {
@@ -600,7 +628,7 @@ BOOL AttachWindow(UIWindow* window) {
 
 - (NSString*)tableView:(UITableView*)tableView titleForFooterInSection:(NSInteger)section {
     if (section == 0) return @"Copy each game's folder, the one with eboot.bin and sce_sys, into this app's Documents folder. Swipe left on a game to remove it. Pull down to refresh.";
-    return @"In a game, tap the screen with three fingers for the RecompileX menu: diagnostics and quitting to this library.";
+    return @"In a game, tap the screen with three fingers for the RecompileX menu: display size, diagnostics and quitting to this library.";
 }
 
 - (UITableViewCell*)tableView:(UITableView*)tableView cellForRowAtIndexPath:(NSIndexPath*)indexPath {
@@ -726,6 +754,9 @@ BOOL AttachWindow(UIWindow* window) {
 @property(nonatomic, strong) RxDiagnostics* diagnostics;
 @property(nonatomic, strong) UIWindow* menuWindow;
 @property(nonatomic, strong) NSHashTable<UIWindow*>* watchedWindows;
+@property(nonatomic, strong) UIView* displayParent;
+@property(nonatomic, copy) NSString* displayReport;
+@property(nonatomic, assign) NSInteger displayAttempts;
 @end
 
 @implementation RxPlayerDelegate
@@ -766,6 +797,106 @@ BOOL AttachWindow(UIWindow* window) {
     BOOL changed = NO;
     for (UIWindow* window in [self ownedWindows]) changed = AttachWindow(window) || changed;
     ReportGeometry(changed ? [notification.name stringByAppendingString:@", windows moved"] : notification.name, [self ownedWindows]);
+    [self applyDisplay];
+}
+
+- (UIWindow*)gameWindow {
+    for (UIWindow* window in self.watchedWindows)
+        if (window != self.window && !window.hidden && [NSStringFromClass([window class]) hasPrefix:@"SDL_"]) return window;
+    return nil;
+}
+
+- (rx::player::DisplayMode)displayMode {
+    NSString* saved = [NSUserDefaults.standardUserDefaults stringForKey:DisplayKey(DisplayModeKey, self.game.titleId)];
+    return rx::player::ParseDisplayMode(saved.UTF8String ?: "");
+}
+
+- (double)displayZoom {
+    NSNumber* saved = [NSUserDefaults.standardUserDefaults objectForKey:DisplayKey(DisplayZoomKey, self.game.titleId)];
+    return [saved isKindOfClass:[NSNumber class]] ? rx::player::ClampZoom(saved.doubleValue) : rx::player::MinimumZoom;
+}
+
+- (void)saveDisplayMode:(rx::player::DisplayMode)mode zoom:(double)zoom {
+    const auto name = rx::player::DisplayModeName(mode);
+    NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
+    [defaults setObject:[[NSString alloc] initWithBytes:name.data() length:name.size() encoding:NSUTF8StringEncoding] forKey:DisplayKey(DisplayModeKey, self.game.titleId)];
+    [defaults setObject:@(rx::player::ClampZoom(zoom)) forKey:DisplayKey(DisplayZoomKey, self.game.titleId)];
+    [self applyDisplay];
+}
+
+- (void)applyDisplay {
+    UIView* parent = [self gameWindow].rootViewController.view;
+    if (parent == nil) return;
+    UIView* metal = MetalView(parent);
+    if (metal == nil || metal == parent) {
+        if (self.displayAttempts++ < 20) [self performSelector:@selector(applyDisplay) withObject:nil afterDelay:0.5];
+        else if (![self.displayReport isEqualToString:@"display: no Metal view"]) {
+            self.displayReport = @"display: no Metal view";
+            Report(self.displayReport);
+        }
+        return;
+    }
+    if (parent != self.displayParent) {
+        [self.displayParent.layer removeObserver:self forKeyPath:@"bounds"];
+        self.displayParent = parent;
+        [parent.layer addObserver:self forKeyPath:@"bounds" options:0 context:nil];
+    }
+    const CGRect bounds = parent.bounds;
+    const auto mode = [self displayMode];
+    const double zoom = [self displayZoom];
+    const auto scale = rx::player::ComputeDisplayScale(mode, zoom, bounds.size.width, bounds.size.height);
+    parent.clipsToBounds = YES;
+    metal.autoresizingMask = UIViewAutoresizingNone;
+    metal.transform = CGAffineTransformIdentity;
+    metal.bounds = CGRectMake(0, 0, bounds.size.width, bounds.size.height);
+    metal.center = CGPointMake(CGRectGetMidX(bounds), CGRectGetMidY(bounds));
+    metal.transform = CGAffineTransformMakeScale(scale.x, scale.y);
+    NSString* text = [NSString stringWithFormat:@"display %@: scale %.3f x %.3f in %@", DisplayTitle(mode, zoom), scale.x, scale.y, NSStringFromCGSize(bounds.size)];
+    if (![text isEqualToString:self.displayReport]) {
+        self.displayReport = text;
+        Report(text);
+    }
+}
+
+- (void)observeValueForKeyPath:(NSString*)keyPath ofObject:(id)object change:(NSDictionary*)change context:(void*)context {
+    __weak RxPlayerDelegate* weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [weakSelf applyDisplay];
+    });
+}
+
+- (void)showDisplayMenu {
+    const auto mode = [self displayMode];
+    const double zoom = [self displayZoom];
+    const CGSize size = (self.displayParent ?: [self gameWindow].rootViewController.view).bounds.size;
+    UIAlertController* sheet = [UIAlertController alertControllerWithTitle:@"Display"
+        message:[NSString stringWithFormat:@"Now: %@. Saved for %@.", DisplayTitle(mode, zoom), [self.game displayTitle]]
+        preferredStyle:UIAlertControllerStyleAlert];
+    __weak RxPlayerDelegate* weakSelf = self;
+    const auto choose = ^(NSString* title, rx::player::DisplayMode chosen) {
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+            [weakSelf saveDisplayMode:chosen zoom:zoom];
+            [weakSelf closeMenu];
+        }]];
+    };
+    choose(@"Fit: whole picture, with bars", rx::player::DisplayMode::Fit);
+    choose(@"Fill: no bars, edges cropped", rx::player::DisplayMode::Fill);
+    choose(@"Stretch: no bars, picture stretched", rx::player::DisplayMode::Stretch);
+    for (const int direction : {1, -1}) {
+        const double next = rx::player::StepZoom(mode, zoom, size.width, size.height, direction);
+        [sheet addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"%@ (%.0f%%)", direction > 0 ? @"Zoom in" : @"Zoom out", next * 100.0]
+            style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+            [weakSelf saveDisplayMode:rx::player::DisplayMode::Zoom zoom:next];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [weakSelf showDisplayMenu];
+            });
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Done" style:UIAlertActionStyleCancel handler:^(UIAlertAction*) {
+        [weakSelf closeMenu];
+    }]];
+    self.menuWindow.hidden = NO;
+    [self.menuWindow.rootViewController presentViewController:sheet animated:YES completion:nil];
 }
 
 - (void)showStarting:(RxGame*)game {
@@ -807,6 +938,8 @@ BOOL AttachWindow(UIWindow* window) {
             self.window.hidden = YES;
         }
         ReportGeometry(moved ? @"game window, moved to the active scene" : @"game window", [self ownedWindows]);
+        self.displayAttempts = 0;
+        [self applyDisplay];
     }
 }
 
@@ -845,6 +978,10 @@ BOOL AttachWindow(UIWindow* window) {
     [menu addAction:[UIAlertAction actionWithTitle:showing ? @"Hide diagnostics" : @"Show diagnostics" style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
         [weakSelf setDiagnosticsVisible:!showing];
         [weakSelf closeMenu];
+    }]];
+    [menu addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"Display: %@", DisplayTitle([self displayMode], [self displayZoom])]
+        style:UIAlertActionStyleDefault handler:^(UIAlertAction*) {
+        [weakSelf showDisplayMenu];
     }]];
     [menu addAction:[UIAlertAction actionWithTitle:@"Quit to library" style:UIAlertActionStyleDestructive handler:^(UIAlertAction*) {
         [weakSelf confirmQuit];
