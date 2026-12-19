@@ -634,7 +634,7 @@ extern "C" char* APS5_VABI strptime_nid_postfix(const char* buf, const char* for
         return nullptr;
     }
     GuestTm tm{};
-    if (!GuestCopyIn_nid_no_patch(&tm, timeptr, sizeof(tm))) {
+    if (!GuestCopyIn_nid_no_patch(&tm, timeptr, GuestTmFieldBytes)) {
         return nullptr;
     }
 
@@ -644,7 +644,7 @@ extern "C" char* APS5_VABI strptime_nid_postfix(const char* buf, const char* for
         return nullptr;
     }
 
-    if (!GuestCopyOut_nid_no_patch(timeptr, &tm, sizeof(tm))) {
+    if (!GuestCopyOut_nid_no_patch(timeptr, &tm, GuestTmFieldBytes)) {
         return nullptr;
     }
     const std::size_t consumed = static_cast<std::size_t>(end - input.c_str());

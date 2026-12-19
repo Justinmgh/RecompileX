@@ -58,7 +58,7 @@ static void CheckTimegm(const TimegmCase& test) {
         std::abort();
     }
     Require(time.tm_mday == test.normalizedMday && time.tm_mon == test.normalizedMon && time.tm_year == test.normalizedYear
-        && time.tm_wday == test.wday && time.tm_yday == test.yday && time.tm_isdst == 0 && time.tm_gmtoff == 0,
+        && time.tm_wday == test.wday && time.tm_yday == test.yday && time.tm_isdst == 0 && time.tm_gmtoff == 77,
         "timegm did not normalize the calendar fields");
 }
 
@@ -72,8 +72,10 @@ static void CheckReentrantConversions() {
         expected.tm_isdst = 0;
         Require(gmtime_r_nid_postfix(&timer, &actual) == &actual && Equal(actual, expected), "gmtime_r differs from gmtime_s");
         Require(localtime_s_nid_postfix(&timer, &expected) == &expected, "localtime_s rejected a representable time");
-        Require(localtime_r_nid_postfix(&timer, &actual) == &actual && Equal(actual, expected) && actual.tm_gmtoff == 7200,
+        Require(localtime_r_nid_postfix(&timer, &actual) == &actual && Equal(actual, expected),
             "localtime_r differs from localtime_s");
+        Require(LibcLocalTimeWithZone_nid_no_patch(&timer, &expected) == &expected && expected.tm_gmtoff == 7200,
+            "the zoned local conversion lost the offset");
     }
     const std::int64_t epoch = 0;
     Require(gmtime_r_nid_postfix(&epoch, nullptr) == nullptr, "gmtime_r accepted a null result");
@@ -205,6 +207,65 @@ static void CheckXtime() {
         "_Xtime_diff_to_ts did not borrow a second for a negative nsec");
 }
 
+struct FieldsOnly {
+    alignas(8) unsigned char bytes[sizeof(GuestTm) + 8];
+
+    FieldsOnly() {
+        std::memset(bytes, 0x5A, sizeof(bytes));
+        const int fields[9]{30, 15, 12, 18, 11, 126, 0, 0, -1};
+        std::memcpy(bytes, fields, sizeof(fields));
+    }
+
+    GuestTm* Tm() { return reinterpret_cast<GuestTm*>(bytes); }
+
+    bool Untouched() const {
+        for (std::size_t index = GuestTmFieldBytes; index < sizeof(bytes); ++index) {
+            if (bytes[index] != 0x5A) return false;
+        }
+        return true;
+    }
+};
+
+static void CheckCallerFieldsOnly() {
+    static_assert(GuestTmFieldBytes == 9 * sizeof(int));
+    const std::int64_t timer = 1797595200;
+    {
+        FieldsOnly tm;
+        Require(mktime_nid_postfix(tm.Tm()) != -1 && tm.Untouched(), "mktime wrote past the nine struct tm fields");
+    }
+    {
+        FieldsOnly tm;
+        Require(timegm_nid_postfix(tm.Tm()) != -1 && tm.Untouched(), "timegm wrote past the nine struct tm fields");
+    }
+    {
+        FieldsOnly tm;
+        Require(localtime_r_nid_postfix(&timer, tm.Tm()) == tm.Tm() && tm.Untouched(), "localtime_r wrote past the nine struct tm fields");
+    }
+    {
+        FieldsOnly tm;
+        Require(gmtime_r_nid_postfix(&timer, tm.Tm()) == tm.Tm() && tm.Untouched(), "gmtime_r wrote past the nine struct tm fields");
+    }
+    {
+        FieldsOnly tm;
+        Require(localtime_s_nid_postfix(&timer, tm.Tm()) == tm.Tm() && tm.Untouched(), "localtime_s wrote past the nine struct tm fields");
+    }
+    {
+        FieldsOnly tm;
+        Require(gmtime_s_nid_postfix(&timer, tm.Tm()) == tm.Tm() && tm.Untouched(), "gmtime_s wrote past the nine struct tm fields");
+    }
+    {
+        FieldsOnly tm;
+        Require(strptime_nid_postfix("2026-12-18 20:05:14 +0100", "%Y-%m-%d %H:%M:%S %z", tm.Tm()) != nullptr && tm.Untouched(),
+            "strptime wrote past the nine struct tm fields");
+    }
+    {
+        FieldsOnly tm;
+        char text[64]{};
+        Require(strftime_nid_postfix(text, sizeof(text), "%Y-%m-%d %H:%M:%S %Z", tm.Tm()) != 0 && std::strncmp(text, "2026-12-18 12:15:30", 19) == 0,
+            "strftime misread a struct tm of nine fields");
+    }
+}
+
 static void CheckGuardedGuestPointers() {
     struct GuardedPages {
         unsigned char* base = nullptr;
@@ -331,6 +392,7 @@ int main() {
     tzset_nid_postfix();
 
     CheckGuardedGuestPointers();
+    CheckCallerFieldsOnly();
     CheckReentrantConversions();
     CheckTimegmCases();
     CheckCtimeR();

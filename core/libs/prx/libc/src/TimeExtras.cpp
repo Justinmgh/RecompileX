@@ -22,13 +22,17 @@ struct ErrnoGuard {
     ~ErrnoGuard() { errno = saved; }
 };
 
-template <typename T>
-bool CopyIn(const void* source, T& out) {
+bool CopyInBytes(void* destination, const void* source, std::size_t size) {
     if (source == nullptr) return false;
     const ErrnoGuard savedErrno;
-    GuestArena::GuestArenaPrepareHostRead_nid_no_patch(source, sizeof(T));
-    return GuestReadable_nid_no_patch(source, sizeof(T)) &&
-        GuestCopyIn_nid_no_patch(&out, source, sizeof(T));
+    GuestArena::GuestArenaPrepareHostRead_nid_no_patch(source, size);
+    return GuestReadable_nid_no_patch(source, size) &&
+        GuestCopyIn_nid_no_patch(destination, source, size);
+}
+
+template <typename T>
+bool CopyIn(const void* source, T& out) {
+    return CopyInBytes(&out, source, sizeof(T));
 }
 
 bool CopyOutBytes(void* destination, const void* source, std::size_t size) {
@@ -81,7 +85,7 @@ GuestTm* APS5_VABI gmtime_r_nid_postfix(const std::int64_t* timer, GuestTm* resu
     GuestTm local{};
     if (gmtime_s_nid_postfix(&timerValue, &local) == nullptr) return nullptr;
     local.tm_isdst = 0;
-    if (!CopyOut(result, local)) {
+    if (!CopyOutBytes(result, &local, GuestTmFieldBytes)) {
         errno = EFAULT;
         return nullptr;
     }
@@ -97,7 +101,7 @@ GuestTm* APS5_VABI localtime_r_nid_postfix(const std::int64_t* timer, GuestTm* r
     }
     GuestTm local{};
     if (localtime_s_nid_postfix(&timerValue, &local) == nullptr) return nullptr;
-    if (!CopyOut(result, local)) {
+    if (!CopyOutBytes(result, &local, GuestTmFieldBytes)) {
         errno = EFAULT;
         return nullptr;
     }
@@ -119,7 +123,7 @@ char* APS5_VABI ctime_r_nid_postfix(const std::int64_t* timer, char* buffer) {
 
 std::int64_t APS5_VABI timegm_nid_postfix(GuestTm* time) {
     GuestTm guest{};
-    if (!CopyIn(time, guest)) {
+    if (!CopyInBytes(&guest, time, GuestTmFieldBytes)) {
         errno = EFAULT;
         return -1;
     }
@@ -131,7 +135,7 @@ std::int64_t APS5_VABI timegm_nid_postfix(GuestTm* time) {
     GuestTm normalized{};
     if (gmtime_s_nid_postfix(&seconds, &normalized) == nullptr) return -1;
     normalized.tm_isdst = 0;
-    if (!CopyOut(time, normalized)) {
+    if (!CopyOutBytes(time, &normalized, GuestTmFieldBytes)) {
         errno = EFAULT;
         return -1;
     }
