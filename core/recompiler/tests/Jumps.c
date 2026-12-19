@@ -6,11 +6,11 @@
 static jmp_buf rx_jump_buffer;
 static sigjmp_buf rx_jump_signal_buffer;
 
-__attribute__((noinline)) static void rx_jump_out(int value) {
+static void rx_jump_out(int value) {
     longjmp(rx_jump_buffer, value);
 }
 
-__attribute__((noinline)) static uint64_t rx_jump_dive(uint64_t depth, uint64_t value) {
+static uint64_t rx_jump_dive(uint64_t depth, uint64_t value) {
     if (depth == 0) rx_jump_out((int)value);
     return rx_jump_dive(depth - 1, value) * 3 + depth;
 }
@@ -46,7 +46,7 @@ TEST uint64_t rx_jump_saved(uint64_t a, uint64_t b, uint64_t c) {
     return x * 3 + y * 5 + z * 7 + (uint64_t)(unsigned)result;
 }
 
-__attribute__((noinline)) static void rx_jump_signal_out(int value) {
+static void rx_jump_signal_out(int value) {
     siglongjmp(rx_jump_signal_buffer, value);
 }
 

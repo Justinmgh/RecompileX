@@ -7,7 +7,7 @@
 #define RX_HOST_SYMBOL_EXPAND(prefix, name) RX_HOST_SYMBOL_TEXT(prefix, name)
 #define RX_HOST_SYMBOL(name) RX_HOST_SYMBOL_EXPAND(__USER_LABEL_PREFIX__, name)
 
-extern "C" int rx_host_setjmp(void* buffer) __asm__(RX_HOST_SYMBOL("_setjmp")) __attribute__((returns_twice));
+extern "C" [[gnu::returns_twice]] int rx_host_setjmp(void* buffer) __asm__(RX_HOST_SYMBOL("_setjmp"));
 extern "C" [[noreturn]] void rx_host_longjmp(void* buffer, int value) __asm__(RX_HOST_SYMBOL("_longjmp"));
 
 namespace rx {
