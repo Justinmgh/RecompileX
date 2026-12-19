@@ -384,7 +384,7 @@ static std::atomic_bool conversionCancelled{false};
                 [self report:[NSString stringWithFormat:@"Converted %@ (%@) in %.0f s: game library SHA-256 %@, IPA SHA-256 %@.",
                     title, record[@"titleId"], seconds, record[@"gameLibrarySHA256"], record[@"ipaSHA256"]]];
                 if (added) {
-                    [self report:[NSString stringWithFormat:@"Added %@ to RecompileX as a file (%@ in LiveContainer's Tweaks folder). Close RecompileX if it is open, then open it from LiveContainer's app list: LiveContainer signs the game as RecompileX opens, and the library lists it. Copy the game's folder into RecompileX's Documents folder if it is not there yet. Nothing to import, unless your RecompileX is older than this RxProbe and does not list the game: then import %@ from RxProbe's Documents folder once.",
+                    [self report:[NSString stringWithFormat:@"Added %@ to RecompileX as a file (%@ in LiveContainer's Tweaks folder). Sign it once: in LiveContainer's Tweaks tab, tap the signing button at the top right and leave the game switched off. Then close RecompileX if it is open and open it from LiveContainer's app list; the library lists the game. Copy the game's folder into RecompileX's Documents folder if it is not there yet. Nothing to import, unless your RecompileX is older than this RxProbe and does not list the game: then import %@ from RxProbe's Documents folder once.",
                         title.length ? title : record[@"titleId"], added, zipURL.lastPathComponent]];
                     return;
                 }

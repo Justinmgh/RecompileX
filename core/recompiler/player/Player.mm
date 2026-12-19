@@ -1066,7 +1066,7 @@ BOOL AttachWindow(UIWindow* window) {
     if (handle == nullptr) {
         NSString* reason = [NSString stringWithUTF8String:dlerror() ?: "unknown error"];
         if (game.file)
-            reason = [reason stringByAppendingString:@"\n\nThis game was added as a file. LiveContainer signs it when you open RecompileX from LiveContainer's app list: close RecompileX and open it from there. A home-screen shortcut may skip that step."];
+            reason = [reason stringByAppendingString:@"\n\nThis game was added as a file and is not signed yet. In LiveContainer's Tweaks tab, tap the signing button at the top right, leave the game switched off, then close RecompileX and open it again from LiveContainer's app list."];
         [self report:[NSString stringWithFormat:@"Cannot load the game library: %@", reason]];
         return;
     }
