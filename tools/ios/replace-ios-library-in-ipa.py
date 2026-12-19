@@ -84,8 +84,8 @@ with zipfile.ZipFile(ipa_path) as archive:
     signature_members = [item for item in infos if re.search(r"/[^/]+\.app/(?:_CodeSignature/|embedded\.mobileprovision)", item.filename)]
     if len(prx_members) != 1 or len(player_members) != 1 or len(runtime_members) != 1 or len(moltenvk_members) != 1:
         sys.exit(f"IPA must contain exactly one RxPlayer executable, runtime, MoltenVK and {library_name}")
-    if len(game_members) != 1:
-        sys.exit("title IPA must contain exactly one Frameworks/Game.dylib")
+    if len(game_members) > 1:
+        sys.exit("IPA must contain at most one Frameworks/Game.dylib")
     if signature_members:
         sys.exit("input IPA contains signing material; replace the PRX only in the unsigned build artifact before LiveContainer signing")
     base_member = prx_members[0]

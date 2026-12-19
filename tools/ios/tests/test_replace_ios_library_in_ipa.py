@@ -315,6 +315,31 @@ with tempfile.TemporaryDirectory(prefix="recompilex-ipa-test-") as temporary:
     libc_result = subprocess.run([sys.executable, str(script), "--ipa", str(libc_ipa), "--base-manifest", str(libc_baseline_path), "--target-manifest", str(libc_target_manifest_path), "--library", "libc", "--replacement", str(libc_replacement_path), "--output", str(libc_output), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if libc_result.returncode != 0:
         sys.exit(f"targeted libc replacement fixture failed: {libc_result.stdout}\n{libc_result.stderr}")
+    empty_members = {name: content for name, content in libc_original_members.items() if not name.endswith("/Frameworks/Game.dylib")}
+    empty_ipa = work / "RxPlayer-empty-libc.ipa"
+    with zipfile.ZipFile(empty_ipa, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, content in empty_members.items():
+            archive.writestr(name, content)
+    empty_baseline = work / "RxPlayer-empty-libc-baseline.json"
+    empty_baseline_result = subprocess.run([sys.executable, str(baseline_script), "--ipa", str(empty_ipa), "--source-commit", libc_base_commit, "--target-manifest", str(libc_target_manifest_path), "--library", "libc", "--output", str(empty_baseline), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if empty_baseline_result.returncode != 0:
+        sys.exit(f"targeted libc baseline refused a player base without a game: {empty_baseline_result.stdout}\n{empty_baseline_result.stderr}")
+    empty_output = work / "RxPlayer-empty-libc-repacked.ipa"
+    empty_result = subprocess.run([sys.executable, str(script), "--ipa", str(empty_ipa), "--base-manifest", str(empty_baseline), "--target-manifest", str(libc_target_manifest_path), "--library", "libc", "--replacement", str(libc_replacement_path), "--output", str(empty_output), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if empty_result.returncode != 0:
+        sys.exit(f"targeted libc replacement refused a player base without a game: {empty_result.stdout}\n{empty_result.stderr}")
+    with zipfile.ZipFile(empty_output) as archive:
+        if any(name.endswith("/Frameworks/Game.dylib") for name in archive.namelist()) or archive.read(f"{libc_app}/Frameworks/libc.prx") != libc_target_prx:
+            sys.exit("targeted libc replacement of a player base added a game or kept the old libc")
+    double_ipa = work / "RxPlayer-two-games.ipa"
+    with zipfile.ZipFile(double_ipa, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, content in libc_original_members.items():
+            archive.writestr(name, content)
+        archive.writestr("Payload/Other.app/Frameworks/Game.dylib", b"game")
+    double_output = work / "RxPlayer-two-games-repacked.ipa"
+    double_result = subprocess.run([sys.executable, str(script), "--ipa", str(double_ipa), "--base-manifest", str(libc_baseline_path), "--target-manifest", str(libc_target_manifest_path), "--library", "libc", "--replacement", str(libc_replacement_path), "--output", str(double_output), "--repository", str(libc_repo)], env=environment, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if double_result.returncode == 0 or double_output.exists() or "at most one Frameworks/Game.dylib" not in double_result.stderr:
+        sys.exit("targeted libc replacement accepted an IPA with two Game.dylib files")
     with zipfile.ZipFile(libc_output) as archive:
         if archive.testzip() is not None:
             sys.exit("targeted libc fixture ZIP failed integrity validation")

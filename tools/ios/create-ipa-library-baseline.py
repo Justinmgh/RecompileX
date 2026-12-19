@@ -48,8 +48,8 @@ with zipfile.ZipFile(ipa_path) as archive:
     player = [item for item in infos if re.fullmatch(r"Payload/[^/]+\.app/RxPlayer", item.filename)]
     runtime = [item for item in infos if item.filename.endswith("/Frameworks/librx_runtime.dylib")]
     moltenvk = [item for item in infos if item.filename.endswith("/Frameworks/libMoltenVK.dylib")]
-    if len(prx) != 1 or len(game) != 1 or len(player) != 1 or len(runtime) != 1 or len(moltenvk) != 1:
-        sys.exit(f"base IPA must contain one player, Game.dylib, runtime, MoltenVK and {args.library} PRX")
+    if len(prx) != 1 or len(game) > 1 or len(player) != 1 or len(runtime) != 1 or len(moltenvk) != 1:
+        sys.exit(f"base IPA must contain one player, runtime, MoltenVK and {args.library} PRX, and at most one Game.dylib")
     binaries = [(item.filename, archive.read(item)) for item in infos if item.filename.endswith(".prx")]
 
 entries = []
