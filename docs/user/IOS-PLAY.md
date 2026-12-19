@@ -61,7 +61,7 @@ The app holds the game's code. The game's pictures, sounds and other data go int
 
 1. Launch **RecompileX** from LiveContainer.
 2. Connect a controller (a GameSir G8+ and a DualShock 4 have been tested). On-screen controls are coming.
-3. **Foldable iPhones:** with the December 17 or 18 preview, if you see a black screen with sound, close the app, then launch it folded in landscape and unfold it afterwards. Later players show the game unfolded too.
+3. **Foldable iPhones:** if RecompileX or a game shows a black screen when opened unfolded, close the app, open it folded in landscape and unfold it afterwards. A fix is being tested.
 
 ## Your game library
 
@@ -72,6 +72,7 @@ RecompileX is one app that holds all your converted games (RxProbe from the Dece
 - **Install it:** import the new ZIP in LiveContainer, or install the IPA with your signing app, and replace the existing **RecompileX** app. Your saves and game folders are in its Documents folder, which LiveContainer normally keeps when you replace an app. If your games don't show up, check that their folders are in the Documents folder of the data folder RecompileX uses.
 - **Game data:** copy each game's folder into the app's **Documents** folder as it is; there's no need to rename it. A Dreaming Sarah folder already named `app0` keeps working, saves included.
 - **Play:** RecompileX opens on a **library** with each game's title and icon. Tap a game to start it.
+- **Converting again is faster:** RxProbe keeps each game's compiled parts in its Documents folder (`ConvertCache`). If a conversion is cancelled or fails, or a later RxProbe only changes how games are put together, converting the same game again reuses them and takes minutes. Deleting `ConvertCache` frees the space; the next conversion then starts from scratch.
 - **Update RecompileX without converting:** when a new RxProbe comes out, install it, tap **8. Update RecompileX** and choose your current RecompileX IPA (the last `RecompileX-Game-….ipa` you made). In about a minute it makes a copy with the new player and all your games, ready to import or install like any other conversion. You only need to convert a game again when a release says that game needs it.
 - **Remove a game:** swipe left on it and tap **Remove**. **Remove game** keeps its folder and saves, so adding it again brings it back as it was; **Remove game and its files** also deletes the game's folder and its saves. Outside LiveContainer, RecompileX can't change its own files, so a removed game is hidden from the library and its code still takes space until you install a RecompileX converted again.
 - **In-game menu:** tap the screen with **three fingers**. You can show or hide the **diagnostics**, **quit to the library** or resume. Quitting closes RecompileX; open it again from LiveContainer to pick another game. Save in the game first, because unsaved progress is lost.

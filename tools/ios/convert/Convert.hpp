@@ -17,6 +17,7 @@ struct ConvertOptions {
     std::size_t parts = 0;
     std::string executableName = "RxPlayer";
     std::filesystem::path playerUpdate;
+    std::filesystem::path cache;
 };
 
 struct StageTime {
@@ -35,6 +36,7 @@ struct ConvertReport {
     std::size_t instructions = 0;
     std::size_t untranslated = 0;
     std::size_t sources = 0;
+    std::size_t reused = 0;
     RxIpa::LinkInputs link;
     RxIpa::GamePackage package;
     RxIpa::StoredArchive stored;

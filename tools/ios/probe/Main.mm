@@ -329,6 +329,9 @@ static std::atomic_bool conversionCancelled{false};
         try {
             RxConvert::ConvertOptions options;
             options.jobs = jobs;
+            NSURL* cacheRoot = [[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject
+                URLByAppendingPathComponent:@"ConvertCache" isDirectory:YES];
+            options.cache = cacheRoot.fileSystemRepresentation;
 #if defined(RXPROBE_PLAYER_UPDATE)
             NSString* playerUpdate = [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"PlayerUpdate.zip"];
             if ([NSFileManager.defaultManager fileExistsAtPath:playerUpdate]) options.playerUpdate = playerUpdate.fileSystemRepresentation;
@@ -366,7 +369,7 @@ static std::atomic_bool conversionCancelled{false};
                                      @"jobs": @(jobs), @"seconds": @(seconds), @"stages": stages,
                                      @"functions": @(result.functions), @"instructions": @(result.instructions),
                                      @"untranslatedInstructions": @(result.untranslated), @"compiledFiles": @(result.sources),
-                                     @"linkedLibraries": libraries, @"neededSymbols": @(result.link.neededSymbols), @"missingImports": missing,
+                                     @"linkedLibraries": libraries, @"neededSymbols": @(result.link.neededSymbols), @"missingImports": missing, @"reusedObjects": @(result.reused),
                                      @"gameLibrarySHA256": [NSString stringWithUTF8String:result.package.library.sha256.c_str()],
                                      @"gameLibraryBytes": @(result.package.library.bytes),
                                      @"ipaSHA256": [NSString stringWithUTF8String:result.package.ipaSHA256.c_str()],

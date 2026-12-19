@@ -10,6 +10,7 @@
 #include "clang/Frontend/TextDiagnosticPrinter.h"
 #include "clang/FrontendTool/Utils.h"
 #include "lld/Common/Driver.h"
+#include "llvm/Config/llvm-config.h"
 #include "llvm/ADT/IntrusiveRefCntPtr.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include "llvm/Support/TargetSelect.h"
@@ -58,6 +59,10 @@ std::vector<const char*> Pointers(const std::vector<std::string>& arguments) {
     return pointers;
 }
 
+}
+
+std::string CompilerVersion() {
+    return std::string("LLVM ") + LLVM_VERSION_STRING;
 }
 
 std::vector<VirtualFile> LoadHeaders(const std::filesystem::path& rxIncludeDirectory) {

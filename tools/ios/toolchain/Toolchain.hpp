@@ -25,6 +25,7 @@ struct Result {
 inline constexpr const char* HeaderRoot = "/recompilex/include";
 inline constexpr const char* GameTarget = "arm64-apple-ios18.0";
 
+std::string CompilerVersion();
 std::vector<VirtualFile> LoadHeaders(const std::filesystem::path& rxIncludeDirectory);
 std::vector<std::string> GameCompileArguments(const std::filesystem::path& source, const std::filesystem::path& object,
                                               const std::filesystem::path& generatedDirectory);

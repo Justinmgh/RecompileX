@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <mutex>
+#include <set>
 #include <optional>
 #include <stdexcept>
 #include <string_view>
@@ -48,6 +50,17 @@ void CopyBase(const std::filesystem::path& from, const std::filesystem::path& to
     std::error_code error;
     if (!std::filesystem::copy_file(from, to, error) || error)
         throw std::runtime_error("cannot copy the base IPA " + from.filename().string() + ": " + error.message());
+}
+
+void Add(RxIpa::Sha256& hash, const std::string& text) {
+    hash.Update(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()));
+}
+
+std::string Relative(const std::string& argument, const std::filesystem::path& root) {
+    const auto prefix = root.string();
+    auto text = argument;
+    for (auto at = text.find(prefix); at != std::string::npos; at = text.find(prefix, at + 1)) text.replace(at, prefix.size(), "@");
+    return text;
 }
 
 std::string Seconds(double seconds) {
@@ -281,23 +294,82 @@ ConvertReport ConvertGame(const std::filesystem::path& game, const std::filesyst
         });
         sources.push_back(imageDirectory / "Image.cpp");
         std::filesystem::create_directory(objects);
+        std::vector<std::vector<std::string>> all;
+        std::vector<std::filesystem::path> outputs;
+        for (const auto& source : sources) {
+            outputs.push_back(objects / (source.stem().string() + ".o"));
+            all.push_back(RxToolchain::GameCompileArguments(source, outputs.back(), translated));
+        }
+        outputs.push_back(objects / "Image_s.o");
+        all.push_back(RxToolchain::GameAssembleArguments(imageDirectory / "Image.s", outputs.back(), imageDirectory));
+        result.sources = all.size();
+        const auto cache = options.cache.empty() ? std::filesystem::path() : options.cache / result.titleId;
+        std::vector<std::string> keys(all.size());
+        if (!cache.empty()) {
+            std::filesystem::create_directories(cache);
+            RxIpa::Sha256 shared;
+            Add(shared, "recompilex-object-cache 1\n" + RxToolchain::CompilerVersion() + "\n");
+            for (const auto& header : headers) Add(shared, header.path + "\n" + std::to_string(header.contents.size()) + "\n" + header.contents);
+            std::vector<std::filesystem::path> included;
+            for (const auto& entry : std::filesystem::directory_iterator(translated))
+                if (entry.path().extension() != ".cpp") included.push_back(entry.path());
+            std::sort(included.begin(), included.end());
+            for (const auto& file : included) {
+                Add(shared, file.filename().string() + "\n" + std::to_string(std::filesystem::file_size(file)) + "\n");
+                Add(shared, RxIpa::FileSha256(file) + "\n");
+            }
+            const auto common = shared.HexDigest();
+            for (std::size_t index = 0; index + 1 < all.size(); ++index) {
+                RxIpa::Sha256 key;
+                Add(key, common + "\n" + RxIpa::FileSha256(sources[index]) + "\n");
+                for (const auto& argument : all[index]) Add(key, Relative(argument, root) + "\n");
+                keys[index] = key.HexDigest();
+            }
+        }
         std::vector<std::vector<std::string>> commands;
-        for (const auto& source : sources)
-            commands.push_back(RxToolchain::GameCompileArguments(source, objects / (source.stem().string() + ".o"), translated));
-        commands.push_back(RxToolchain::GameAssembleArguments(imageDirectory / "Image.s", objects / "Image_s.o", imageDirectory));
-        result.sources = commands.size();
+        std::vector<std::size_t> positions;
+        for (std::size_t index = 0; index < all.size(); ++index) {
+            const auto cached = keys[index].empty() ? std::filesystem::path() : cache / (keys[index] + ".o");
+            std::error_code missing;
+            if (!cached.empty() && std::filesystem::is_regular_file(cached, missing) && std::filesystem::file_size(cached, missing) > 0) {
+                std::filesystem::copy_file(cached, outputs[index]);
+                ++result.reused;
+                continue;
+            }
+            commands.push_back(all[index]);
+            positions.push_back(index);
+        }
+        if (result.reused)
+            say("reusing " + std::to_string(result.reused) + " of " + std::to_string(all.size()) + " compiled files from an earlier conversion of this game");
+        std::mutex saving;
         std::size_t done = 0;
         const auto results = RxToolchain::CompileAll(commands, headers, std::max(1u, options.jobs), cancelled,
             [&](std::size_t index, const RxToolchain::Result& compiled) {
+                const auto position = positions[index];
+                std::lock_guard lock(saving);
                 ++done;
-                say("compiled " + std::to_string(done) + "/" + std::to_string(commands.size()) + " " +
-                    std::filesystem::path(commands[index][commands[index].size() - 3]).filename().string() + (compiled.success ? "" : " FAILED"));
+                if (compiled.success && !keys[position].empty()) {
+                    const auto part = cache / (keys[position] + ".o.part");
+                    std::error_code ignored;
+                    std::filesystem::copy_file(outputs[position], part, std::filesystem::copy_options::overwrite_existing, ignored);
+                    if (!ignored) std::filesystem::rename(part, cache / (keys[position] + ".o"), ignored);
+                    if (ignored) std::filesystem::remove(part, ignored);
+                }
+                say("compiled " + std::to_string(done + result.reused) + "/" + std::to_string(all.size()) + " " +
+                    std::filesystem::path(all[position][all[position].size() - 3]).filename().string() + (compiled.success ? "" : " FAILED"));
             });
         CheckCancelled(cancelled);
         for (std::size_t index = 0; index < results.size(); ++index)
             if (!results[index].success)
-                throw std::runtime_error("compiling " + std::filesystem::path(commands[index][commands[index].size() - 3]).filename().string() +
+                throw std::runtime_error("compiling " + std::filesystem::path(all[positions[index]][all[positions[index]].size() - 3]).filename().string() +
                                          " failed:\n" + results[index].diagnostics);
+        if (!cache.empty()) {
+            std::set<std::string> used;
+            for (const auto& key : keys) if (!key.empty()) used.insert(key + ".o");
+            std::error_code ignored;
+            for (const auto& entry : std::filesystem::directory_iterator(cache, ignored))
+                if (!used.contains(entry.path().filename().string())) std::filesystem::remove(entry.path(), ignored);
+        }
     });
 
     std::vector<std::filesystem::path> objectFiles;

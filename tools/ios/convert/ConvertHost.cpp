@@ -1,5 +1,6 @@
 #include "Convert.hpp"
 #include <chrono>
+#include <cstdlib>
 #include <iostream>
 #include <string>
 
@@ -13,12 +14,13 @@ int main(int argc, char** argv) {
         options.jobs = static_cast<unsigned>(std::stoul(argv[7]));
         if (argc >= 9) options.parts = std::stoul(argv[8]);
         if (argc == 10) options.playerUpdate = argv[9];
+        if (const char* cache = std::getenv("RX_CONVERT_CACHE"); cache != nullptr && *cache != '\0') options.cache = cache;
         const auto headers = RxToolchain::LoadHeaders(std::filesystem::path(argv[6]) / "rx");
         const auto start = std::chrono::steady_clock::now();
         const auto report = RxConvert::ConvertGame(argv[1], argv[2], argv[3], argv[4], argv[5], headers, options,
             [](const std::string& message) { std::cerr << message << '\n'; });
         std::cout << "{\"titleId\":\"" << report.titleId << "\",\"libraryLayout\":" << (report.package.libraryLayout ? "true" : "false") << ",\"functions\":" << report.functions << ",\"instructions\":" << report.instructions
-                  << ",\"untranslated\":" << report.untranslated << ",\"sources\":" << report.sources << ",\"libraries\":" << report.link.plan.libraries.size()
+                  << ",\"untranslated\":" << report.untranslated << ",\"sources\":" << report.sources << ",\"reused\":" << report.reused << ",\"libraries\":" << report.link.plan.libraries.size()
                   << ",\"ipaSHA256\":\"" << report.package.ipaSHA256 << "\",\"librarySHA256\":\"" << report.package.library.sha256
                   << "\",\"zipSHA256\":\"" << report.stored.sha256 << "\",\"stages\":{";
         for (std::size_t index = 0; index < report.stages.size(); ++index)
