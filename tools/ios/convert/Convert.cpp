@@ -344,20 +344,38 @@ ConvertReport ConvertGame(const std::filesystem::path& game, const std::filesyst
             say("reusing " + std::to_string(result.reused) + " of " + std::to_string(all.size()) + " compiled files from an earlier conversion of this game");
         std::mutex saving;
         std::size_t done = 0;
+        std::vector<Clock::time_point> startedAt(commands.size());
+        const auto sourceFor = [&](std::size_t position) {
+            return position < sources.size() ? sources[position] : imageDirectory / "Image.s";
+        };
+        say("compile plan: " + std::to_string(commands.size()) + " pending, " + std::to_string(result.reused) +
+            " cached, " + std::to_string(std::max(1u, options.jobs)) + " requested jobs");
         const auto results = RxToolchain::CompileAll(commands, headers, std::max(1u, options.jobs), cancelled,
             [&](std::size_t index, const RxToolchain::Result& compiled) {
                 const auto position = positions[index];
                 std::lock_guard lock(saving);
-                ++done;
+                const auto elapsed = std::chrono::duration<double>(Clock::now() - startedAt[index]).count();
+                if (compiled.success) ++done;
                 if (compiled.success && !keys[position].empty()) {
                     const auto part = cache / (keys[position] + ".o.part");
                     std::error_code ignored;
                     std::filesystem::copy_file(outputs[position], part, std::filesystem::copy_options::overwrite_existing, ignored);
                     if (!ignored) std::filesystem::rename(part, cache / (keys[position] + ".o"), ignored);
-                    if (ignored) std::filesystem::remove(part, ignored);
+                    if (ignored) {
+                        say("cache write failed for " + sourceFor(position).filename().string() + ": " + ignored.message());
+                        std::filesystem::remove(part, ignored);
+                    }
                 }
                 say("compiled " + std::to_string(done + result.reused) + "/" + std::to_string(all.size()) + " " +
-                    std::filesystem::path(all[position][all[position].size() - 3]).filename().string() + (compiled.success ? "" : " FAILED"));
+                    sourceFor(position).filename().string() + " in " + Seconds(elapsed) + " s" + (compiled.success ? "" : " FAILED"));
+            },
+            [&](std::size_t index) {
+                std::lock_guard lock(saving);
+                const auto source = sourceFor(positions[index]);
+                std::error_code error;
+                const auto bytes = std::filesystem::file_size(source, error);
+                say("compiling " + source.filename().string() + (error ? "" : " (" + std::to_string(bytes) + " bytes)"));
+                startedAt[index] = Clock::now();
             });
         CheckCancelled(cancelled);
         for (std::size_t index = 0; index < results.size(); ++index)
