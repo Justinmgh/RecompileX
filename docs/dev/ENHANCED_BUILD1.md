@@ -38,6 +38,32 @@ Physical-device acceptance, after an authorized iOS build:
 6. Retry with 2 or 3 jobs only if the single-job run is healthy and memory allows. Measure total time and compare.
 7. Only a successful link, export, installation and game startup establishes end-to-end success.
 
+## Manual public GitHub Actions build
+
+The downstream **Enhanced RxProbe toolchain IPA** workflow is registered on the
+default branch as well as this feature branch. Its job is restricted to this
+public fork and `feature/m5-build1-diagnostics`; selecting main intentionally
+skips the build. No Copilot or Codemagic is needed. Use a standard
+`macos-26-intel` runner (Intel host, ARM64 iOS output), two LLVM build workers,
+and the six-hour job timeout. Public standard runners are free under GitHub's
+current billing rules, subject to service limits and availability.
+
+1. Open Actions and enable workflows for the public fork if prompted.
+2. Select **Enhanced RxProbe toolchain IPA**, then **Run workflow**.
+3. Select `feature/m5-build1-diagnostics` in the branch dropdown and run it.
+4. Download the `Enhanced-RxProbe-Build1` artifact after success. Preserve
+   `RxProbe-unsigned.ipa` and import `RxProbe-unsigned.zip` via LiveContainer.
+5. Apply the physical-device acceptance procedure above.
+
+The pinned LLVM sources and Zydis are retrieved from the recorded revisions.
+The installed iOS compiler prefix is cached by LLVM revision, build scripts
+and the Apple toolchain fingerprint, saved before the application build.
+The temporary LLVM build directory is removed before linking RxProbe.
+The compiler and app build log artifacts are separate and do not contain game
+files. The first cold build may take hours or fail if the hosted runner has
+insufficient disk space, memory or time. The workflow is syntax-checked only
+until a real GitHub-hosted run succeeds; no device compatibility is implied.
+
 ## Deferred
 
-Smaller translation units or function-level splitting, optional optimization profiles, intra-Clang cancellation and deeper LLVM profiling are separate changes. Changing partitioning or compiler flags can invalidate the object cache; measure the baseline first. No iOS cloud build, merge or device compatibility claim is made by this diagnostic batch.
+Smaller translation units or function-level splitting, optional optimization profiles, intra-Clang cancellation and deeper LLVM profiling are separate changes. Changing partitioning or compiler flags can invalidate the object cache; measure the baseline first. No successful iOS cloud build, app-code merge or device compatibility claim is made by this diagnostic batch.
