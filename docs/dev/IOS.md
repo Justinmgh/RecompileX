@@ -6,7 +6,13 @@ RecompileX is a fork of AnyPS5 that aims to run PS5 games natively on an iPhone.
 2. **A static recompiler** that turns the game's x86-64 code into ARM64 when it is converted, and small bridges where recompiled code calls a library, since the two follow different calling conventions (System V x86-64 and AAPCS64). How it works and where it stands: [RECOMPILER](RECOMPILER.md).
 3. **An iOS app** that holds the recompiled game and the libraries, with the game's data imported on the device.
 
-## P0: fully offline on-device game conversion
+## P0: native PS5 PKG ingestion, leading to offline on-device conversion
+
+Phase E package handling is the current P0. Phases A–D and physical Dreaming
+Sarah gameplay remain completed milestones; the acceptance target is still a
+fresh native ARM64 conversion from the original local game files on iPhone.
+On-screen touch controls are deferred in favor of package handling and
+PRAGMATA compatibility.
 
 The current Dreaming Sarah gameplay milestone used a desktop-generated
 `Game.dylib`; it is not the on-device conversion acceptance test. The required
@@ -411,6 +417,88 @@ screen on, and shares
 `RecompileX-Game-<id>.ipa`, its ZIP and a JSON record of the stages, times and
 hashes; tapping the button again cancels at the next checkpoint. The bundle
 identifier is the base's, so importing the ZIP replaces the installed game.
+
+## Phase E: PS5 package inspection
+
+RxProbe's **Inspect PS5 PKG** action opens a local document with read access
+without copying a potentially large package. `tools/ios/probe/PkgInspector.*`
+identifies formats from their bytes. It recognizes PS5 finalized FIH packages,
+LIH patch images and standalone CNT metadata containers; it reports common ZIP,
+7z, RAR, gzip, bzip2, xz, zstd and tar signatures as ordinary archives,
+identifies PS4 PKG content types, and reports unknown signatures as unsupported. It checks declared
+64-bit ranges against the actual file and distinguishes incomplete inputs
+(including a header that points past the available file) from malformed
+metadata. A PS5 file is not identified by a `.pkg` suffix.
+
+The inspector itself performs no network operations. iOS document providers
+can materialize cloud-backed files, so an offline inspection must select a
+package already stored on the device.
+
+When the CNT layer is present and readable, inspection reports Content ID,
+the Title ID parsed from that identifier, the FIH format version, a
+`contentVersion` or `version` from an accessible `param.json` entry, entry
+count, raw content type/flags and a conservative content class. Update flags
+take precedence; the current known mappings are CNT content type `0x20` for a
+base game and `0x21`/`0x22` for DLC. Other values remain unknown. PS4 type
+values `0x1A`, `0x1B`, `0x1C` and `0x1E` identify a PS4 package; that does not
+enable PS4 conversion. Metadata state and payload state are reported
+separately. A readable title or Content ID never makes a package convertible.
+
+The current E2 API, `RxPkg::ExtractPlaintextMetadata`, streams only named,
+unencrypted files in an accessible standalone CNT metadata container. It uses
+checked offsets, bounded chunks, free-space preflight, cancellation/progress,
+safe relative paths, overlap and duplicate checks, symlink-root rejection,
+private staging and cleanup on failure. It leaves the source untouched and
+rejects protected entries rather than producing a partial directory. Its
+hard ceilings are 65,536 entries, 64 MiB of parsed metadata and 4 MiB per
+streaming chunk. Its output is metadata, not a game folder.
+`ValidateGameDirectory` requires a nonempty `eboot.bin` and
+`sce_sys/param.json` with a valid Title ID. The
+existing **7. Convert Game** route still accepts a local game folder and
+unsigned base IPA; the metadata extractor cannot feed conversion until a
+verified complete plaintext game payload format is supported.
+
+Metadata extraction currently does not resume across app termination because
+the supported CNT metadata containers are small and extraction commits as one
+transaction. A future full payload extractor must bind checkpoints to the
+source file identity and a cryptographic source fingerprint, and must recheck
+every completed output's path, size and digest before resuming. A path-only
+resume marker is not sufficient.
+
+The inspector does not parse, decrypt or extract the PFS game filesystem.
+Retail/protected payloads are labeled protected; other unparsed PFS payloads
+are unsupported. It adds no key handling, DRM bypass, Python or .NET runtime.
+User-reported PRAGMATA details (`PPSA02530`, a roughly 33 GB main package, a
+roughly 1.1 MB DLC and folder name
+`UP0102-PPSA02530_00-PRAGMATA00000000-A01200-V01200`) are research leads only.
+No package was supplied or inspected, and no extraction or compatibility
+claim is made for PRAGMATA.
+
+### Format sources and licenses
+
+The implementation is independent C++ and does not copy project code.
+Packwright's `PkgPackage.cs`, `Ps5PkgReader.cs`, `Ps5PkgModels.cs` and
+`LibraryItem.cs` at commit
+[`216d0b18968a1642db8bad326b2da3666bda6455`](https://github.com/itsmemac/Packwright/tree/216d0b18968a1642db8bad326b2da3666bda6455)
+were reviewed for FIH/LIH/CNT layout and public content classification. The
+project is GPL-3.0 and its package reader depends on LibProsperoPkg; neither
+its implementation nor dependency was reused. LibProsperoPKG's README and
+license at commit
+[`748eabf1b7d17819528cabf367d8e27109d8fce3`](https://github.com/SvenGDK/LibProsperoPKG/tree/748eabf1b7d17819528cabf367d8e27109d8fce3)
+were reviewed; it is GPL-3.0-or-later and was not reused. PKG Viewer was
+reviewed at commit
+[`a52cd3e3cb00fbfb284044112a5a2ce41217d1ca`](https://github.com/Loopayeh/pkg-viewer/tree/a52cd3e3cb00fbfb284044112a5a2ce41217d1ca);
+its license is MIT, but its README describes PS5 packages as view-only and
+its Python/Tk/Pillow implementation is not part of the native runtime. PS4
+header/content-type facts were checked against the `PS4PKG.bt` format
+description in GPL-3.0-family LibOrbisPkg; no source was copied. RecompileX
+remains GPL-2.0-only and adds no third-party runtime dependency.
+
+Synthetic host fixtures cover PS4, FIH, LIH and CNT, metadata-only and
+protected states, malformed/truncated and split-like inputs, 64-bit sparse
+offsets above 4 GiB and 32 GiB, range overflow, safe extraction, storage
+preflight and cancellation cleanup. These Linux tests do not establish iOS
+compilation, retail package access or physical PRAGMATA compatibility.
 
 On Linux, `convert_host` converted Dreaming Sarah's original `eboot.bin`
 against the RxPlayer base IPA in one process in 3,955 s with two jobs:

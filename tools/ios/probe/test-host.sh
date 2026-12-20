@@ -22,7 +22,7 @@ common=( -std=c++20 -Wall -Wextra -Werror -O2 )
 strict=( -std=c++20 -Wall -Wextra -Wconversion -Wsign-conversion -Werror -fsyntax-only )
 includes=( -I"$repo_root/core/relinker/domain/include" -I"$repo_root/core/relinker/elfpatcher/include" )
 signature="$repo_root/core/relinker/elfpatcher/src/macos/MacOsCodeSignature.cpp"
-probe_sources=( "$script_dir/Probe.cpp" "$script_dir/Signature.cpp" "$script_dir/IpaArchive.cpp" "$script_dir/GamePackage.cpp" "$script_dir/LinkInputs.cpp" "$signature" )
+probe_sources=( "$script_dir/Probe.cpp" "$script_dir/Signature.cpp" "$script_dir/IpaArchive.cpp" "$script_dir/GamePackage.cpp" "$script_dir/LinkInputs.cpp" "$script_dir/PkgInspector.cpp" "$signature" )
 
 for shell_script in \
     "$repo_root/tools/ios/build-rx-probe.sh" \
@@ -34,7 +34,7 @@ for shell_script in \
     "$repo_root/tools/ios/prepare-hosted-runner.sh"; do
     bash -n "$shell_script"
 done
-python3 -m py_compile "$script_dir/app_provenance.py" "$script_dir/preflight.py" "$script_dir/test_preflight.py" "$script_dir/recovery_archive.py" "$script_dir/test_recovery_archive.py" "$script_dir/test_build_directory.py" "$script_dir/verify_artifacts.py" "$script_dir/test_verify_artifacts.py" "$script_dir/test_package_rx_probe_app.py" "$script_dir/test_app_provenance.py" "$script_dir/test_probe.py" "$script_dir/test_ipa_archive.py" "$script_dir/test_game_package.py" "$script_dir/test_link_inputs.py" "$repo_root/tools/ios/convert/test_self_unwrap.py"
+python3 -m py_compile "$script_dir/app_provenance.py" "$script_dir/preflight.py" "$script_dir/test_preflight.py" "$script_dir/recovery_archive.py" "$script_dir/test_recovery_archive.py" "$script_dir/test_build_directory.py" "$script_dir/verify_artifacts.py" "$script_dir/test_verify_artifacts.py" "$script_dir/test_package_rx_probe_app.py" "$script_dir/test_app_provenance.py" "$script_dir/test_probe.py" "$script_dir/test_ipa_archive.py" "$script_dir/test_game_package.py" "$script_dir/test_link_inputs.py" "$script_dir/test_pkg_inspector.py" "$repo_root/tools/ios/convert/test_self_unwrap.py"
 python3 "$script_dir/preflight.py" --root "$repo_root"
 python3 "$script_dir/test_build_directory.py"
 python3 "$script_dir/test_preflight.py"
@@ -47,6 +47,7 @@ python3 "$script_dir/test_package_rx_probe_app.py"
 "$cxx" "${strict[@]}" "$script_dir/GamePackage.cpp"
 "$cxx" "${strict[@]}" "$script_dir/LinkInputs.cpp"
 "$cxx" "${strict[@]}" "$script_dir/LinkInputsHost.cpp"
+"$cxx" "${strict[@]}" "$script_dir/PkgInspector.cpp"
 "$cxx" "${strict[@]}" "$repo_root/tools/ios/convert/SelfUnwrap.cpp"
 "$cxx" "${strict[@]}" "${includes[@]}" "$script_dir/Probe.cpp"
 
@@ -61,6 +62,9 @@ python3 "$script_dir/test_game_package.py" "$build_dir/game_package_host"
 
 "$cxx" "${common[@]}" "$script_dir/IpaArchive.cpp" "$script_dir/GamePackage.cpp" "$script_dir/LinkInputs.cpp" "$script_dir/LinkInputsHost.cpp" -lz -o "$build_dir/link_inputs_host"
 python3 "$script_dir/test_link_inputs.py" "$build_dir/link_inputs_host"
+
+"$cxx" "${common[@]}" "$script_dir/PkgInspector.cpp" "$script_dir/PkgInspectorHost.cpp" -o "$build_dir/pkg_inspector_host"
+python3 "$script_dir/test_pkg_inspector.py" "$build_dir/pkg_inspector_host"
 
 "$cxx" "${common[@]}" "$repo_root/tools/ios/convert/SelfUnwrap.cpp" "$repo_root/tools/ios/convert/SelfUnwrapHost.cpp" -o "$build_dir/unwrap_self_host"
 python3 "$repo_root/tools/ios/convert/test_self_unwrap.py" "$build_dir/unwrap_self_host"

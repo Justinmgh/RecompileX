@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 project(RxProbe LANGUAGES CXX)
 
 set(relinker "${CMAKE_CURRENT_SOURCE_DIR}/../../../core/relinker")
-add_library(probe_image STATIC Probe.cpp Signature.cpp IpaArchive.cpp GamePackage.cpp LinkInputs.cpp "${relinker}/elfpatcher/src/macos/MacOsCodeSignature.cpp")
+add_library(probe_image STATIC Probe.cpp Signature.cpp IpaArchive.cpp GamePackage.cpp LinkInputs.cpp PkgInspector.cpp "${relinker}/elfpatcher/src/macos/MacOsCodeSignature.cpp")
 target_include_directories(probe_image PRIVATE "${relinker}/domain/include" "${relinker}/elfpatcher/include")
 target_compile_features(probe_image PUBLIC cxx_std_20)
 target_link_libraries(probe_image PUBLIC z)
@@ -123,5 +123,9 @@ else()
         target_link_libraries(link_inputs_host PRIVATE probe_image)
         add_test(NAME link_inputs COMMAND Python3::Interpreter
             "${CMAKE_CURRENT_SOURCE_DIR}/test_link_inputs.py" $<TARGET_FILE:link_inputs_host>)
+        add_executable(pkg_inspector_host PkgInspectorHost.cpp)
+        target_link_libraries(pkg_inspector_host PRIVATE probe_image)
+        add_test(NAME pkg_inspector COMMAND Python3::Interpreter
+            "${CMAKE_CURRENT_SOURCE_DIR}/test_pkg_inspector.py" $<TARGET_FILE:pkg_inspector_host>)
     endif()
 endif()

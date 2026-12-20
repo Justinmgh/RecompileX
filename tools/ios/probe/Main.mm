@@ -6,6 +6,7 @@
 #include "Probe.hpp"
 #include "IpaArchive.hpp"
 #include "GamePackage.hpp"
+#include "PkgInspector.hpp"
 #if defined(RXPROBE_TOOLCHAIN)
 #include "Toolchain.hpp"
 #endif
@@ -56,6 +57,7 @@ static std::atomic_bool conversionCancelled{false};
 @property(nonatomic) std::uint16_t generatedChallenge;
 @property(nonatomic) BOOL packagedChallengeChecked;
 @property(nonatomic) BOOL pickingGame;
+@property(nonatomic) BOOL pickingPackage;
 @property(nonatomic) BOOL pickingPart;
 @property(nonatomic) BOOL compiledChallenge;
 @property(nonatomic) BOOL pickingConvertFolder;
@@ -213,13 +215,69 @@ static std::atomic_bool conversionCancelled{false};
     [self presentViewController:picker animated:YES completion:nil];
 }
 
+- (void)inspectPs5Package:(UIButton*)sender {
+    (void)sender;
+    if (compilingInProgress.load(std::memory_order_acquire) || packagingInProgress.load(std::memory_order_acquire)) {
+        [self report:@"Wait for the active package or conversion task to finish before inspecting another input."];
+        return;
+    }
+    [self report:[NSString stringWithFormat:@"\n%@ · Read-only PS5 package inspection", NSDate.date]];
+    [self report:@"Choose a local package. Inspection reads headers and bounded metadata only; protected payloads are not decrypted or extracted."];
+    UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeData] asCopy:NO];
+    picker.delegate = self;
+    self.pickingPackage = YES;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (void)inspectPackageURL:(NSURL*)url {
+    if (!url) {
+        [self report:@"No package was selected."];
+        return;
+    }
+    const BOOL scoped = [url startAccessingSecurityScopedResource];
+    if (![NSFileManager.defaultManager isReadableFileAtPath:url.path]) {
+        if (scoped) [url stopAccessingSecurityScopedResource];
+        [self report:@"The selected package is no longer readable. Reopen it from Files and try again."];
+        return;
+    }
+    NSURL* selected = url;
+    [self report:[NSString stringWithFormat:@"Inspecting %@ without copying it.", selected.lastPathComponent]];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+      @autoreleasepool {
+        try {
+            const auto result = RxPkg::InspectPackage(selected.fileSystemRepresentation);
+            NSString* contentId = [NSString stringWithUTF8String:result.contentId.c_str()] ?: @"unavailable";
+            NSString* titleId = [NSString stringWithUTF8String:result.titleId.c_str()] ?: @"unavailable";
+            NSString* version = [NSString stringWithUTF8String:result.version.c_str()] ?: @"unavailable";
+            NSString* diagnostic = [NSString stringWithUTF8String:result.diagnostic.c_str()] ?: @"no additional diagnostic";
+            const auto bytes = static_cast<unsigned long long>(result.fileBytes);
+            NSString* summary = [NSString stringWithFormat:@"Package: %@ (%llu bytes). State: %@. Metadata: %@. Payload: %@. Content: %@. Title ID: %@. Content ID: %@. Version: %@. Entries: %lu. %@. Payload conversion is not enabled by metadata inspection.",
+                [NSString stringWithUTF8String:RxPkg::FormatName(result.format).c_str()], bytes,
+                [NSString stringWithUTF8String:RxPkg::AccessName(result.state).c_str()],
+                [NSString stringWithUTF8String:RxPkg::AccessName(result.metadata).c_str()],
+                [NSString stringWithUTF8String:RxPkg::AccessName(result.payload).c_str()],
+                [NSString stringWithUTF8String:RxPkg::ContentClassName(result.contentClass).c_str()],
+                titleId.length ? titleId : @"unavailable", contentId.length ? contentId : @"unavailable",
+                version.length ? version : @"unavailable", static_cast<unsigned long>(result.entries.size()), diagnostic];
+            dispatch_async(dispatch_get_main_queue(), ^{ [self report:summary]; });
+        } catch (const std::exception& error) {
+            NSString* message = [NSString stringWithUTF8String:error.what()] ?: @"unknown inspection error";
+            dispatch_async(dispatch_get_main_queue(), ^{ [self report:[@"Package inspection stopped: " stringByAppendingString:message]]; });
+        }
+        if (scoped) [selected stopAccessingSecurityScopedResource];
+      }
+    });
+}
+
 - (void)documentPickerWasCancelled:(UIDocumentPickerViewController*)controller {
     (void)controller;
     if (self.pickingGame) [self report:@"Game file selection cancelled."];
+    if (self.pickingPackage) [self report:@"Package inspection selection cancelled."];
     if (self.pickingPart) [self report:@"Part selection cancelled."];
     if (self.pickingConvertFolder || self.pickingConvertBase) [self report:@"Conversion cancelled before it started."];
     if (self.pickingUpdateBase) [self report:@"Update cancelled."];
     self.pickingGame = NO;
+    self.pickingPackage = NO;
     self.pickingPart = NO;
     self.pickingConvertFolder = NO;
     self.pickingConvertBase = NO;
@@ -674,6 +732,11 @@ static std::atomic_bool conversionCancelled{false};
 }
 
 - (void)documentPicker:(UIDocumentPickerViewController*)controller didPickDocumentsAtURLs:(NSArray<NSURL*>*)urls {
+    if (self.pickingPackage) {
+        self.pickingPackage = NO;
+        [self inspectPackageURL:urls.firstObject];
+        return;
+    }
     if (self.pickingGame) {
         self.pickingGame = NO;
         [self packageGameWithURLs:urls];
@@ -961,7 +1024,8 @@ static std::atomic_bool conversionCancelled{false};
         reference, [self button:@"2. Generate" action:@selector(runProbe:)],
         [self button:@"3. Package IPA" action:@selector(packageChallenge:)]]];
     UIStackView* games = [[UIStackView alloc] initWithArrangedSubviews:@[
-        [self button:@"4. Package Game" action:@selector(packageGame:)]]];
+        [self button:@"4. Package Game" action:@selector(packageGame:)],
+        [self button:@"Inspect PS5 PKG" action:@selector(inspectPs5Package:)]]];
     UIStackView* sharing = [[UIStackView alloc] initWithArrangedSubviews:@[
         [self button:@"Copy" action:@selector(copyReport)], [self button:@"Export" action:@selector(exportReport:)]]];
     tests.distribution = UIStackViewDistributionFillEqually;

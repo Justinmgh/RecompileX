@@ -1,0 +1,456 @@
+import hashlib
+import json
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+HOST = None
+TITLE_ID = "PPSA02530"
+CONTENT_ID = "UP0102-PPSA02530_00-PRAGMATA00000000"
+
+
+def be32(value):
+    return struct.pack(">I", value)
+
+
+def be64(value):
+    return struct.pack(">Q", value)
+
+
+def le32(value):
+    return struct.pack("<I", value)
+
+
+def le64(value):
+    return struct.pack("<Q", value)
+
+
+def build_cnt(files=None, content_type=0x20, content_flags=0, encrypted=False, content_id=CONTENT_ID):
+    files = files or {"sce_sys/param.json": b'{"titleId":"PPSA02530","contentVersion":"01.02"}'}
+    names = bytearray(b"\0")
+    records = []
+    for name in files:
+        records.append((name, len(names)))
+        names.extend(name.encode("ascii") + b"\0")
+    count = len(files) + 1
+    table_offset = 0x5A0
+    payload_offset = table_offset + count * 0x20
+    file_offsets = {}
+    names_offset = payload_offset
+    payload_offset += len(names)
+    payload = bytearray(names)
+    for name, data in files.items():
+        file_offsets[name] = payload_offset
+        payload.extend(data)
+        payload_offset += len(data)
+    header = bytearray(0x5A0)
+    header[:4] = b"\x7fCNT"
+    header[0x10:0x14] = be32(count)
+    header[0x18:0x1c] = be32(table_offset)
+    header[0x20:0x28] = be64(table_offset + count * 0x20)
+    header[0x28:0x30] = be64(len(payload))
+    header[0x40:0x40 + len(content_id)] = content_id.encode("ascii")
+    header[0x70:0x74] = be32(0)
+    header[0x74:0x78] = be32(content_type)
+    header[0x78:0x7c] = be32(content_flags)
+    table = bytearray()
+    table += be32(0x0200) + be32(0) + be32(0) + be32(0) + be32(names_offset) + be32(len(names)) + bytes(8)
+    for name, name_offset in records:
+        data = files[name]
+        table += be32(0x1000 + len(table) // 0x20) + be32(name_offset)
+        table += be32(0x80000000 if encrypted else 0) + be32(0)
+        table += be32(file_offsets[name]) + be32(len(data)) + bytes(8)
+    return bytes(header + table + payload)
+
+
+def build_fih(cnt, signed=0, pfs_size=0x1000, cnt_offset=None):
+    cnt_offset = 0x11000 if cnt_offset is None else cnt_offset
+    header = bytearray(0x10000)
+    header[:4] = b"\x7fFIH"
+    header[5] = signed
+    header[6:8] = b"\x01\x00"
+    header[0x10:0x18] = le64(0x10000)
+    header[0x18:0x20] = le64(pfs_size)
+    header[0x58:0x60] = le64(cnt_offset)
+    return bytes(header), cnt
+
+
+def write_pkg(path, cnt=None, signed=0, content_type=0x20, content_flags=0, pfs_size=0x1000, cnt_offset=None):
+    container = build_cnt(content_type=content_type, content_flags=content_flags) if cnt is None else cnt
+    header, _ = build_fih(container, signed, pfs_size, cnt_offset)
+    offset = 0x11000 if cnt_offset is None else cnt_offset
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("wb") as target:
+        target.write(header)
+        target.truncate(offset)
+        target.seek(offset)
+        target.write(container)
+    return container
+
+
+def write_lih(path, cnt):
+    fih_offset = 0x1000
+    fih_size = 0x10000
+    cnt_offset = fih_offset + fih_size + 0x1000
+    data = bytearray(cnt_offset + len(cnt))
+    data[:4] = b"\x7fLIH"
+    data[16:20] = le32(fih_offset)
+    data[32:40] = le64(0x1000)
+    data[40:48] = le64(fih_size)
+    data[48:56] = le64(cnt_offset)
+    data[56:64] = le64(len(cnt))
+    data[64:72] = le64(cnt_offset + len(cnt))
+    inner = bytearray(fih_size)
+    inner[:4] = b"\x7fFIH"
+    inner[5] = 0x80
+    inner[0x10:0x18] = le64(fih_offset + fih_size)
+    inner[0x18:0x20] = le64(0x1000)
+    data[fih_offset:fih_offset + fih_size] = inner
+    data[cnt_offset:] = cnt
+    path.write_bytes(data)
+
+
+def run(*args):
+    return subprocess.run([HOST, *map(str, args)], capture_output=True, text=True)
+
+
+class PkgInspectorTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.source = self.root / "no-extension"
+        self.output = self.root / "metadata-out"
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def inspect(self):
+        result = run("inspect", self.source)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_inspects_fih_metadata_without_calling_payload_convertible(self):
+        write_pkg(self.source)
+        result = self.inspect()
+        self.assertEqual(result["format"], "PS5 finalized PKG")
+        self.assertEqual(result["metadata"], "accessible")
+        self.assertEqual(result["payload"], "unsupported")
+        self.assertEqual(result["titleId"], TITLE_ID)
+        self.assertEqual(result["contentId"], CONTENT_ID)
+        self.assertEqual(result["version"], "01.02")
+        self.assertEqual(result["contentClass"], "base-game")
+
+    def test_inspects_metadata_only_container(self):
+        self.source.write_bytes(build_cnt())
+        result = self.inspect()
+        self.assertEqual(result["format"], "PS5 CNT metadata container")
+        self.assertEqual(result["payload"], "not-present")
+        self.assertIn("metadata-only", result["diagnostic"])
+
+    def test_recognizes_ps4_by_content_metadata(self):
+        self.source.write_bytes(build_cnt(content_type=0x1A))
+        result = self.inspect()
+        self.assertEqual(result["format"], "PS4 PKG")
+        self.assertEqual(result["state"], "unsupported")
+
+    def test_classifies_update_and_dlc_from_reviewed_metadata(self):
+        self.source.write_bytes(build_cnt(content_type=0x20, content_flags=0x00100000))
+        self.assertEqual(self.inspect()["contentClass"], "update")
+        self.source.write_bytes(build_cnt(content_type=0x21))
+        self.assertEqual(self.inspect()["contentClass"], "dlc")
+
+    def test_protected_retail_payload_and_encrypted_entries_are_separate(self):
+        write_pkg(self.source, signed=0x80)
+        result = self.inspect()
+        self.assertEqual(result["metadata"], "accessible")
+        self.assertEqual(result["payload"], "protected")
+        self.source.write_bytes(build_cnt(encrypted=True))
+        result = self.inspect()
+        self.assertEqual(result["metadata"], "protected")
+        self.assertEqual(result["payload"], "not-present")
+
+    def test_recognizes_patch_image(self):
+        write_lih(self.source, build_cnt(content_type=0x20, content_flags=0x00200000))
+        result = self.inspect()
+        self.assertEqual(result["format"], "PS5 patch PKG")
+        self.assertEqual(result["contentClass"], "update")
+        self.assertEqual(result["payload"], "protected")
+
+    def test_ordinary_and_unknown_formats(self):
+        for signature in (b"PK\x03\x04", b"7z\xbc\xaf\x27\x1c", b"\x1f\x8b",
+                          b"Rar!\x1a\x07\x00", b"\xfd7zXZ\x00", b"\x28\xb5\x2f\xfd", b"BZh9"):
+            with self.subTest(signature=signature):
+                self.source.write_bytes(signature + bytes(300))
+                self.assertEqual(self.inspect()["format"], "ordinary archive")
+        tar = bytearray(512)
+        tar[257:262] = b"ustar"
+        self.source.write_bytes(tar)
+        self.assertEqual(self.inspect()["format"], "ordinary archive")
+        self.source.write_bytes(b"unknown-data")
+        self.assertEqual(self.inspect()["format"], "unknown")
+        self.assertEqual(self.inspect()["state"], "unsupported")
+
+    def test_truncated_fih_and_cnt_are_incomplete_or_malformed(self):
+        self.source.write_bytes(b"\x7fFIH" + bytes(40))
+        self.assertEqual(self.inspect()["state"], "incomplete")
+        self.source.write_bytes(b"\x7fCNT" + bytes(20))
+        self.assertEqual(self.inspect()["state"], "incomplete")
+        truncated = bytearray(0x5A0)
+        truncated[:4] = b"\x7fCNT"
+        truncated[0x10:0x14] = be32(1)
+        truncated[0x18:0x1C] = be32(0x5A0)
+        truncated[0x40:0x40 + len(CONTENT_ID)] = CONTENT_ID.encode("ascii")
+        self.source.write_bytes(truncated)
+        self.assertEqual(self.inspect()["state"], "incomplete")
+
+    def test_declared_payload_out_of_bounds_and_overflow_are_rejected(self):
+        header = bytearray(0x10000)
+        header[:4] = b"\x7fFIH"
+        header[5] = 0
+        header[0x10:0x18] = le64((1 << 64) - 32)
+        header[0x18:0x20] = le64(0x1000)
+        self.source.write_bytes(header)
+        self.assertEqual(self.inspect()["state"], "malformed")
+        write_pkg(self.source, pfs_size=0x100000)
+        self.assertEqual(self.inspect()["state"], "incomplete")
+        container = bytearray(build_cnt())
+        container[0x20:0x28] = be64((1 << 64) - 2)
+        container[0x28:0x30] = be64(8)
+        self.source.write_bytes(container)
+        self.assertEqual(self.inspect()["state"], "malformed")
+
+    def test_metadata_table_and_payload_segment_overlaps_are_rejected(self):
+        container = bytearray(build_cnt())
+        table = 0x5A0
+        container[table + 0x20 + 16:table + 0x20 + 20] = be32(table)
+        self.source.write_bytes(container)
+        self.assertEqual(self.inspect()["state"], "malformed")
+        write_pkg(self.source, pfs_size=0x1100)
+        self.assertEqual(self.inspect()["state"], "malformed")
+        write_lih(self.source, build_cnt())
+        with self.source.open("r+b") as package:
+            package.seek(0x1000 + 0x10)
+            package.write(le64(0x10000))
+        self.assertEqual(self.inspect()["state"], "malformed")
+        write_lih(self.source, build_cnt())
+        with self.source.open("r+b") as package:
+            package.seek(56)
+            package.write(le64(0x5A0))
+        self.assertEqual(self.inspect()["state"], "malformed")
+        write_lih(self.source, build_cnt())
+        with self.source.open("r+b") as package:
+            package.seek(64)
+            package.write(le64(0x1000))
+            package.write(le64(0x100))
+        self.assertEqual(self.inspect()["state"], "malformed")
+
+    def test_patch_segment_overflow_and_truncation_are_distinguished(self):
+        header = bytearray(80)
+        header[:4] = b"\x7fLIH"
+        header[16:20] = le32(0x1000)
+        header[40:48] = le64(0x10000)
+        header[48:56] = le64((1 << 64) - 8)
+        header[56:64] = le64(16)
+        self.source.write_bytes(header)
+        self.assertEqual(self.inspect()["state"], "malformed")
+        header[48:56] = le64(0x20000)
+        header[56:64] = le64(0x1000)
+        self.source.write_bytes(header)
+        self.assertEqual(self.inspect()["state"], "incomplete")
+
+    def test_invalid_content_id_metadata_is_rejected(self):
+        self.source.write_bytes(build_cnt(content_id="not-a-content-id"))
+        self.assertEqual(self.inspect()["state"], "malformed")
+        self.assertEqual(self.inspect()["titleId"], "")
+
+    def test_malformed_param_json_is_rejected(self):
+        self.source.write_bytes(build_cnt(files={"sce_sys/param.json": b'{"titleId":"PPSA02530"'}))
+        info = self.inspect()
+        self.assertEqual(info["state"], "malformed")
+        game = self.root / "malformed-game"
+        game.mkdir()
+        (game / "eboot.bin").write_bytes(b"native")
+        (game / "sce_sys").mkdir()
+        (game / "sce_sys/param.json").write_text('{"titleId":"PPSA02530"')
+        self.assertEqual(run("validate-game", game).stdout.strip(), "false")
+
+    def test_nested_string_text_does_not_supply_root_metadata_fields(self):
+        content = b'{"note":"\\\"titleId\\\":\\\"PPSA02530\\\"","sce_sys":{"param.json":{"titleId":"PPSA02530"}}}'
+        self.source.write_bytes(build_cnt(files={"sce_sys/param.json": content}))
+        info = self.inspect()
+        self.assertEqual(info["state"], "accessible")
+        self.assertEqual(info["version"], "")
+
+    def test_sparse_metadata_offsets_above_four_and_thirty_two_gib(self):
+        cnt = build_cnt()
+        for offset in ((1 << 32) + 0x11000, (32 << 30) + 0x11000):
+            with self.subTest(offset=offset):
+                header = bytearray(0x10000)
+                header[:4] = b"\x7fFIH"
+                header[5] = 0
+                header[0x10:0x18] = le64(0x10000)
+                header[0x18:0x20] = le64(0x1000)
+                header[0x58:0x60] = le64(offset)
+                with self.source.open("wb") as target:
+                    target.write(header)
+                    target.truncate(offset)
+                    target.seek(offset)
+                    target.write(cnt)
+                info = self.inspect()
+                self.assertEqual(info["metadata"], "accessible")
+                self.assertEqual(info["titleId"], TITLE_ID)
+
+    def test_missing_metadata_is_reported_as_incomplete_for_debug(self):
+        header = bytearray(0x10000)
+        header[:4] = b"\x7fFIH"
+        header[5] = 0
+        header[0x10:0x18] = le64(0x10000)
+        header[0x18:0x20] = le64(0x1000)
+        header[0x58:0x60] = le64(0x20000)
+        self.source.write_bytes(header + bytes(0x1000))
+        info = self.inspect()
+        self.assertEqual(info["metadata"], "unavailable")
+        self.assertEqual(info["state"], "incomplete")
+        self.assertIn("split part", info["diagnostic"])
+
+    def test_missing_retail_metadata_is_incomplete_while_payload_remains_protected(self):
+        header = bytearray(0x10000)
+        header[:4] = b"\x7fFIH"
+        header[5] = 0x80
+        header[0x10:0x18] = le64(0x10000)
+        header[0x18:0x20] = le64(0x1000)
+        header[0x58:0x60] = le64(0x20000)
+        self.source.write_bytes(header + bytes(0x1000))
+        info = self.inspect()
+        self.assertEqual(info["state"], "incomplete")
+        self.assertEqual(info["metadata"], "unavailable")
+        self.assertEqual(info["payload"], "protected")
+        self.assertIn("incomplete or split", info["diagnostic"])
+
+    def test_extracts_only_plaintext_metadata_transactionally(self):
+        data = {"sce_sys/param.json": b'{"titleId":"PPSA02530","contentVersion":"01.02"}',
+                "sce_sys/icon0.png": b"synthetic-image"}
+        self.source.write_bytes(build_cnt(files=data))
+        before = hashlib.sha256(self.source.read_bytes()).hexdigest()
+        result = run("extract", self.source, self.output)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["files"], 2)
+        self.assertFalse(report["gameDirectoryReady"])
+        self.assertEqual((self.output / "sce_sys/param.json").read_bytes(), data["sce_sys/param.json"])
+        self.assertEqual((self.output / "sce_sys/icon0.png").read_bytes(), data["sce_sys/icon0.png"])
+        self.assertEqual(hashlib.sha256(self.source.read_bytes()).hexdigest(), before)
+
+    def test_complete_plaintext_fixture_is_validated_before_conversion(self):
+        data = {"eboot.bin": b"native-elf", "sce_sys/param.json": b'{"titleId":"PPSA02530"}'}
+        self.source.write_bytes(build_cnt(files=data))
+        result = run("extract", self.source, self.output)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertTrue(report["gameDirectoryReady"])
+        self.assertTrue(run("validate-game", self.output, TITLE_ID).stdout.strip() == "true")
+
+    def test_refuses_encrypted_and_traversal_entries(self):
+        self.source.write_bytes(build_cnt(encrypted=True))
+        result = run("extract", self.source, self.output)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.output.exists())
+        unsafe = build_cnt(files={"../escape": b"x"})
+        self.source.write_bytes(unsafe)
+        result = run("extract", self.source, self.output)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.output.exists())
+        self.assertFalse((self.root.parent / "escape").exists())
+
+    def test_rejects_duplicate_and_conflicting_paths(self):
+        self.source.write_bytes(build_cnt(files={"sce_sys": b"file", "sce_sys/param.json": b"nested"}))
+        result = run("extract", self.source, self.output)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.output.exists())
+        duplicate = bytearray(build_cnt(files={"one": b"a", "two": b"b"}))
+        table = 0x5A0
+        duplicate[table + 2 * 0x20 + 4:table + 2 * 0x20 + 8] = duplicate[table + 1 * 0x20 + 4:table + 1 * 0x20 + 8]
+        self.source.write_bytes(duplicate)
+        result = run("extract", self.source, self.output)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.output.exists())
+        overlap = bytearray(build_cnt(files={"one": b"abcd", "two": b"efgh"}))
+        overlap[table + 2 * 0x20 + 16:table + 2 * 0x20 + 20] = overlap[table + 1 * 0x20 + 16:table + 1 * 0x20 + 20]
+        self.source.write_bytes(overlap)
+        self.assertEqual(self.inspect()["state"], "malformed")
+
+    def test_cancellation_cleans_staging_directory(self):
+        self.source.write_bytes(build_cnt(files={"large.bin": bytes(20000)}))
+        result = run("extract-cancel", self.source, self.output)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.output.exists())
+        self.assertEqual(list(self.root.glob("*.rxpkg-stage*")), [])
+
+    def test_inspection_cancellation_is_structured(self):
+        write_pkg(self.source)
+        result = run("inspect-cancel", self.source)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["state"], "cancelled")
+
+    def test_existing_output_is_preserved(self):
+        self.source.write_bytes(build_cnt())
+        self.output.mkdir()
+        (self.output / "keep").write_text("existing")
+        result = run("extract", self.source, self.output)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual((self.output / "keep").read_text(), "existing")
+
+    def test_storage_preflight_rejects_before_staging(self):
+        self.source.write_bytes(build_cnt())
+        result = run("extract-no-space", self.source, self.output)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("insufficient free storage", result.stderr)
+        self.assertFalse(self.output.exists())
+        self.assertEqual(list(self.root.glob("*.rxpkg-stage*")), [])
+
+    def test_extraction_chunk_limit_is_hard_bounded(self):
+        self.source.write_bytes(build_cnt())
+        result = run("extract-large-chunk", self.source, self.output)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("between 1 byte and 4 MiB", result.stderr)
+        self.assertFalse(self.output.exists())
+
+    def test_rejects_symlink_source_and_output_parent(self):
+        self.source.write_bytes(build_cnt())
+        real = self.root / "real.pkg"
+        real.write_bytes(self.source.read_bytes())
+        self.source.unlink()
+        self.source.symlink_to(real)
+        self.assertEqual(self.inspect()["state"], "malformed")
+        self.source.unlink()
+        self.source.write_bytes(real.read_bytes())
+        target = self.root / "real-output"
+        target.mkdir()
+        parentLink = self.root / "linked-parent"
+        parentLink.symlink_to(target, target_is_directory=True)
+        output = parentLink / "metadata"
+        result = run("extract", self.source, output)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((target / "metadata").exists())
+
+    def test_game_directory_validation_requires_original_inputs(self):
+        empty = self.root / "game"
+        empty.mkdir()
+        self.assertEqual(run("validate-game", empty).stdout.strip(), "false")
+        (empty / "sce_sys").mkdir()
+        (empty / "sce_sys/param.json").write_text('{"titleId":"PPSA02530"}')
+        (empty / "eboot.bin").write_bytes(b"synthetic")
+        self.assertEqual(run("validate-game", empty, TITLE_ID).stdout.strip(), "true")
+        self.assertEqual(run("validate-game", empty, "PPSA00000").stdout.strip(), "false")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        sys.exit("usage: test_pkg_inspector.py <pkg_inspector_host>")
+    HOST = sys.argv.pop(1)
+    unittest.main(verbosity=2)
