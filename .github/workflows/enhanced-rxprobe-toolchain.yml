@@ -1,0 +1,138 @@
+name: Enhanced RxProbe toolchain IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: enhanced-rxprobe-toolchain
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # Only this public downstream fork and the reviewed diagnostic branch.
+    if: github.repository == 'Justinmgh/RecompileX' && github.event.repository.private == false && github.ref == 'refs/heads/feature/m5-build1-diagnostics'
+    runs-on: macos-26-intel
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: bash
+    env:
+      IOS_BUILD_JOBS: "2"
+      CCACHE_DISABLE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Install build tools
+        run: brew install cmake ninja ccache pkg-config
+
+      - name: Identify Xcode and SDK
+        id: runner
+        run: bash tools/ios/prepare-hosted-runner.sh macos-26-intel
+
+      - name: Identify pinned LLVM and build paths
+        id: llvm
+        run: |
+          set -euo pipefail
+          revision=$(git ls-tree HEAD 3rdparty/llvm-project | awk '$2 == "commit" {print $3}')
+          test -n "$revision"
+          printf 'revision=%s\n' "$revision" >> "$GITHUB_OUTPUT"
+          printf 'RX_LLVM_IOS_PREFIX=%s\n' "$RUNNER_TEMP/rx-llvm-ios-prefix" >> "$GITHUB_ENV"
+          printf 'RX_LLVM_IOS_WORK=%s\n' "$RUNNER_TEMP/rx-llvm-work" >> "$GITHUB_ENV"
+          df -h "$RUNNER_TEMP"
+          sysctl hw.memsize hw.ncpu
+
+      - name: Restore installed iOS toolchain
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ env.RX_LLVM_IOS_PREFIX }}
+          key: enhanced-rx-llvm-v1-${{ steps.llvm.outputs.revision }}-${{ steps.runner.outputs.toolchain }}-${{ hashFiles('tools/ios/build-llvm-ios.sh', 'tools/ios/fetch-llvm-source.sh') }}
+
+      - name: Prepare pinned LLVM sources and Zydis
+        run: |
+          git submodule update --init --recursive --depth 1 3rdparty/zydis
+          bash tools/ios/fetch-llvm-source.sh
+
+      - name: Build or verify cached iOS LLVM, Clang and LLD
+        run: |
+          set -euo pipefail
+          # The upstream builder writes detailed logs to files. Show progress
+          # and available space while its foreground build runs.
+          (
+            while sleep 60; do
+              date -u
+              df -h "$RUNNER_TEMP"
+              for log in "$RX_LLVM_IOS_WORK"/host-build.log "$RX_LLVM_IOS_WORK"/ios-build.log; do
+                if [ -f "$log" ]; then tail -n 2 "$log"; fi
+              done
+            done
+          ) &
+          monitor=$!
+          trap 'kill "$monitor" 2>/dev/null || true' EXIT
+          bash tools/ios/build-llvm-ios.sh "$RX_LLVM_IOS_PREFIX"
+          test -s "$RX_LLVM_IOS_PREFIX/manifest.json"
+          test -s "$RX_LLVM_IOS_PREFIX/lib/libclangFrontendTool.a"
+          test -s "$RX_LLVM_IOS_PREFIX/lib/liblldMachO.a"
+          test -s "$RX_LLVM_IOS_PREFIX/LLVM-LICENSE.txt"
+          cat "$RX_LLVM_IOS_PREFIX/manifest.json"
+          du -sh "$RX_LLVM_IOS_PREFIX"
+
+      - name: Save reusable toolchain before app build
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ env.RX_LLVM_IOS_PREFIX }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Retain compiler build logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Enhanced-RxProbe-LLVM-logs
+          path: |
+            ${{ runner.temp }}/rx-llvm-work/*.log
+            ${{ runner.temp }}/rx-llvm-ios-prefix/manifest.json
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Reclaim temporary LLVM build space
+        run: |
+          # Only delete the dedicated scratch directory after the prefix exists.
+          test "$RX_LLVM_IOS_WORK" = "$RUNNER_TEMP/rx-llvm-work"
+          test -s "$RX_LLVM_IOS_PREFIX/manifest.json"
+          rm -rf -- "$RX_LLVM_IOS_WORK"
+          df -h "$RUNNER_TEMP"
+
+      - name: Test compiler scheduling
+        run: python3 tools/ios/tests/test_compile_scheduler.py
+
+      - name: Build and verify unsigned RxProbe with on-device compiler
+        run: bash tools/ios/build-rx-probe.sh "$RUNNER_TEMP/RxProbe-unsigned.ipa"
+
+      - name: Upload installable unsigned IPA and LiveContainer ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Enhanced-RxProbe-Build1
+          path: |
+            ${{ runner.temp }}/RxProbe-unsigned.ipa
+            ${{ runner.temp }}/RxProbe-unsigned.zip
+            ${{ runner.temp }}/RxProbe-unsigned-manifest.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Retain RxProbe build diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Enhanced-RxProbe-build-logs
+          path: |
+            build-rx-probe/*.log
+            build-rx-probe/rxprobe-app-provenance.json
+          if-no-files-found: warn
+          retention-days: 7
