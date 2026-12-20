@@ -36,7 +36,8 @@ std::vector<std::string> GameLinkArguments(const std::vector<std::filesystem::pa
 Result Compile(const std::vector<std::string>& arguments, const std::vector<VirtualFile>& files);
 std::vector<Result> CompileAll(const std::vector<std::vector<std::string>>& commands, const std::vector<VirtualFile>& files, unsigned jobs,
                                const std::atomic_bool* cancelled = nullptr,
-                               const std::function<void(std::size_t index, const Result& result)>& finished = {});
+                               const std::function<void(std::size_t index, const Result& result)>& finished = {},
+                               const std::function<void(std::size_t index)>& started = {});
 Result Link(const std::vector<std::string>& arguments);
 
 struct Challenge {
