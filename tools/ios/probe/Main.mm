@@ -13,6 +13,9 @@
 #if defined(RXPROBE_CONVERT)
 #include "Convert.hpp"
 #include "../../../core/recompiler/player/LiveContainerTweaks.hpp"
+#include <mach/mach.h>
+#include <os/proc.h>
+#include <sys/resource.h>
 #endif
 #include <dlfcn.h>
 #include <cstdlib>
@@ -64,6 +67,10 @@ static std::atomic_bool conversionCancelled{false};
 @property(nonatomic) BOOL pickingConvertBase;
 @property(nonatomic) BOOL pickingUpdateBase;
 @property(nonatomic, strong) NSURL* convertFolder;
+#if defined(RXPROBE_CONVERT)
+@property(nonatomic, strong) UISegmentedControl* compilerJobs;
+@property(nonatomic, strong) NSTimer* conversionHeartbeat;
+#endif
 @end
 
 @implementation RxProbeController
@@ -286,11 +293,64 @@ static std::atomic_bool conversionCancelled{false};
 }
 
 #if defined(RXPROBE_CONVERT)
+// Cumulative process CPU time, including the compiler's worker threads.
+static double ProcessCPUSeconds() {
+    struct rusage usage{};
+    if (getrusage(RUSAGE_SELF, &usage) != 0) return -1;
+    return static_cast<double>(usage.ru_utime.tv_sec) + static_cast<double>(usage.ru_utime.tv_usec) / 1e6 +
+           static_cast<double>(usage.ru_stime.tv_sec) + static_cast<double>(usage.ru_stime.tv_usec) / 1e6;
+}
+
+static NSString* ThermalDescription() {
+    switch (NSProcessInfo.processInfo.thermalState) {
+        case NSProcessInfoThermalStateNominal: return @"nominal";
+        case NSProcessInfoThermalStateFair: return @"fair";
+        case NSProcessInfoThermalStateSerious: return @"serious";
+        case NSProcessInfoThermalStateCritical: return @"critical";
+    }
+    return @"unknown";
+}
+
+- (void)compilerJobsChanged:(UISegmentedControl*)sender {
+    [NSUserDefaults.standardUserDefaults setInteger:sender.selectedSegmentIndex + 1 forKey:@"RXEnhancedCompilerJobs"];
+}
+
+- (void)startConversionHeartbeat {
+    [self.conversionHeartbeat invalidate];
+    __block double previousCPU = ProcessCPUSeconds();
+    __block NSTimeInterval previousWall = NSProcessInfo.processInfo.systemUptime;
+    const NSTimeInterval began = previousWall;
+    __weak RxProbeController* weakSelf = self;
+    self.conversionHeartbeat = [NSTimer scheduledTimerWithTimeInterval:15.0 repeats:YES block:^(NSTimer* timer) {
+        RxProbeController* controller = weakSelf;
+        if (!controller) {
+            [timer invalidate];
+            return;
+        }
+        const NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+        const double cpuNow = ProcessCPUSeconds();
+        NSString* cpu = previousCPU >= 0 && cpuNow >= previousCPU && now > previousWall
+            ? [NSString stringWithFormat:@"%.0f%%", (cpuNow - previousCPU) * 100.0 / (now - previousWall)]
+            : @"unavailable";
+        previousCPU = cpuNow;
+        previousWall = now;
+
+        task_vm_info_data_t vm{};
+        mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+        NSString* memory = task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&vm), &count) == KERN_SUCCESS
+            ? [NSString stringWithFormat:@"%.0f MiB", static_cast<double>(vm.phys_footprint) / (1024.0 * 1024.0)]
+            : @"unavailable";
+        [controller report:[NSString stringWithFormat:@"Build heartbeat %.0f s: CPU %@ (100%% = one core), footprint %@, available %.0f MiB, thermal %@%@",
+            now - began, cpu, memory, static_cast<double>(os_proc_available_memory()) / (1024.0 * 1024.0), ThermalDescription(),
+            conversionCancelled.load() ? @", cancellation pending" : @""]];
+    }];
+}
+
 - (void)convertGame:(UIButton*)sender {
     (void)sender;
     if (compilingInProgress.load()) {
         conversionCancelled.store(true);
-        [self report:@"Cancellation requested. The conversion stops at its next checkpoint."];
+        [self report:@"Cancellation requested. Active Clang jobs must return before conversion can stop. No new jobs will be scheduled after cancellation is observed."];
         return;
     }
     [self report:[NSString stringWithFormat:@"\n%@ · Convert a game on this iPhone", NSDate.date]];
@@ -379,7 +439,10 @@ static std::atomic_bool conversionCancelled{false};
     NSURL* ipaURL = [documents URLByAppendingPathComponent:[NSString stringWithFormat:@"RecompileX-Game-%@.ipa", stamp]];
     NSURL* zipURL = [ipaURL URLByAppendingPathExtension:@"zip"];
     NSURL* reportURL = [documents URLByAppendingPathComponent:[NSString stringWithFormat:@"RecompileX-Game-%@-convert.json", stamp]];
-    const unsigned jobs = static_cast<unsigned>(std::clamp<NSUInteger>(NSProcessInfo.processInfo.activeProcessorCount, 1, 3));
+    const NSInteger selectedJobs = self.compilerJobs.selectedSegmentIndex + 1;
+    const unsigned jobs = static_cast<unsigned>(std::clamp<NSInteger>(selectedJobs, 1, 3));
+    self.compilerJobs.enabled = NO;
+    [self startConversionHeartbeat];
     [self report:[NSString stringWithFormat:@"Converting %@ with %u jobs. Keep RxProbe open; the screen stays on. Tap 7. Convert Game again to cancel.",
         folder.lastPathComponent, jobs]];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
@@ -463,8 +526,13 @@ static std::atomic_bool conversionCancelled{false};
         }
         [NSFileManager.defaultManager removeItemAtURL:work error:nullptr];
         if (scoped) [folder stopAccessingSecurityScopedResource];
-        compilingInProgress.store(false);
-        dispatch_async(dispatch_get_main_queue(), ^{ UIApplication.sharedApplication.idleTimerDisabled = NO; });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self.conversionHeartbeat invalidate];
+            self.conversionHeartbeat = nil;
+            self.compilerJobs.enabled = YES;
+            UIApplication.sharedApplication.idleTimerDisabled = NO;
+            compilingInProgress.store(false);
+        });
       }
     });
 }
@@ -1040,7 +1108,17 @@ static std::atomic_bool conversionCancelled{false};
     UIStackView* conversion = [[UIStackView alloc] initWithArrangedSubviews:@[[self button:@"7. Convert Game" action:@selector(convertGame:)],
         [self button:@"8. Update RecompileX" action:@selector(updatePlayer:)]]];
     conversion.distribution = UIStackViewDistributionFillEqually;
-    NSArray<UIView*>* rows = @[tests, games, compiler, conversion, self.status, sharing];
+    self.compilerJobs = [[UISegmentedControl alloc] initWithItems:@[@"1 job", @"2 jobs", @"3 jobs"]];
+    const NSInteger savedJobs = [NSUserDefaults.standardUserDefaults integerForKey:@"RXEnhancedCompilerJobs"];
+    self.compilerJobs.selectedSegmentIndex = std::clamp<NSInteger>(savedJobs, 1, 3) - 1;
+    [self.compilerJobs addTarget:self action:@selector(compilerJobsChanged:) forControlEvents:UIControlEventValueChanged];
+    UILabel* compilerLabel = [[UILabel alloc] init];
+    compilerLabel.text = @"Compiler jobs";
+    compilerLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
+    UIStackView* jobControls = [[UIStackView alloc] initWithArrangedSubviews:@[compilerLabel, self.compilerJobs]];
+    jobControls.axis = UILayoutConstraintAxisVertical;
+    jobControls.spacing = 4;
+    NSArray<UIView*>* rows = @[tests, games, compiler, conversion, jobControls, self.status, sharing];
 #else
     NSArray<UIView*>* rows = @[tests, games, compiler, self.status, sharing];
 #endif

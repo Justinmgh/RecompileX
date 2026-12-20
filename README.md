@@ -71,6 +71,17 @@ Each step is checked on a physical iPhone before it is marked done; dates show w
 - [Input mapping](docs/user/INPUT_MAPPING.md)
 - [Contributing](CONTRIBUTING.md)
 
+## Enhanced fork — contributions
+
+This experimental fork is maintained by **[Justinmgh](https://github.com/Justinmgh)** (Justin Schierloh). Its first diagnostic batch focuses on reliable local compilation on iPadOS, using the M5 iPad Pro as the target test device.
+
+- **[icbto09](https://github.com/icbto09/RecompileX)** and RecompileX contributors: the original iOS port, on-device ARM64 recompilation, compiler integration, packaging and player.
+- **[boykopovar](https://github.com/boykopovar/AnyPS5)** and AnyPS5 contributors: the underlying relinker, system libraries and shader recompilation.
+- **Justinmgh:** project direction, device setup, reproduction, logs and physical iPad testing.
+- **ChatGPT:** analysis of the reported compiler stall, implementation of the initial diagnostic changes and documentation with Justin's direction.
+
+Thanks also to the LLVM, Clang, LLD, MoltenVK and LiveContainer communities. The upstream copyright and license notices remain intact. See [Enhanced build 1 diagnostics](docs/dev/ENHANCED_BUILD1.md) for the scope, limitations and test plan.
+
 ## Upstream credits
 
 RecompileX is a fork of [AnyPS5](https://github.com/boykopovar/AnyPS5) by boykopovar and its contributors. Their executable relinking, system library implementations and shader recompilation form the foundation of this project. RecompileX focuses on native ARM64 recompilation, iOS integration and the future on-device workflow. Upstream compatibility and progress statistics are not RecompileX compatibility claims. The original AnyPS5 README and translated versions are preserved in the [upstream documentation archive](docs/upstream/README.md).

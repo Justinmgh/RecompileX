@@ -154,7 +154,8 @@ Result Compile(const std::vector<std::string>& arguments, const std::vector<Virt
 }
 
 std::vector<Result> CompileAll(const std::vector<std::vector<std::string>>& commands, const std::vector<VirtualFile>& files, unsigned jobs,
-                               const std::atomic_bool* cancelled, const std::function<void(std::size_t, const Result&)>& finished) {
+                               const std::atomic_bool* cancelled, const std::function<void(std::size_t, const Result&)>& finished,
+                               const std::function<void(std::size_t)>& started) {
     std::vector<Result> results(commands.size());
     std::atomic_size_t next = 0;
     std::atomic_bool failed = false;
@@ -166,6 +167,10 @@ std::vector<Result> CompileAll(const std::vector<std::vector<std::string>>& comm
             if (index >= commands.size()) return;
             Result result;
             try {
+                {
+                    std::lock_guard lock(reportLock);
+                    if (started) started(index);
+                }
                 result = Compile(commands[index], files);
             } catch (const std::exception& error) {
                 result.diagnostics = std::string("error: ") + error.what() + '\n';
