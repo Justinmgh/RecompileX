@@ -1,8 +1,6 @@
 name: Windows MSYS2
 
 on:
-  schedule:
-    - cron: '23 8 * * *'
   workflow_dispatch:
 
 permissions:
